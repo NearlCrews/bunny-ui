@@ -1,0 +1,96 @@
+.catalog-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-6);
+  border-block-end: 1px solid var(--color-border-subtle);
+  background: var(--color-background-surface);
+}
+.catalog {
+  max-inline-size: 92rem;
+  margin-inline: auto;
+  padding: var(--space-7) var(--space-6);
+}
+.catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+  margin-block-start: var(--space-6);
+}
+.catalog-grid > .panel + .panel {
+  margin-block-start: 0;
+}
+.catalog-grid h2 {
+  margin-block: var(--space-3) var(--space-5);
+}
+.catalog-grid .ui-field + .ui-field,
+.catalog-grid .ui-notice + .ui-notice {
+  margin-block-start: var(--space-5);
+}
+.catalog-grid .actions + .actions {
+  margin-block: var(--space-5);
+}
+.catalog-wide {
+  grid-column: 1 / -1;
+}
+.command-stages {
+  display: grid;
+  gap: var(--space-5);
+  margin: 0 0 var(--space-5);
+  padding-inline-start: var(--space-6);
+}
+.catalog-footer {
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+  margin-block-start: var(--space-6);
+}
+
+@media (max-width: 48rem) {
+  .catalog {
+    padding: var(--space-6) var(--space-5);
+  }
+  .catalog-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.catalog-render-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+}
+.catalog-render-modes label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-controlDefault);
+}
+/* Here no panel covers a part of the map. */
+.catalog-render-stage {
+  --panel-inset: 0px;
+  --layout-panel: 0px;
+  --sheet-cover: 0px;
+  --credit-end: 0px;
+  position: relative;
+  block-size: 32rem;
+  margin-block-start: var(--space-5);
+}
+.catalog-render-alternative {
+  margin-block-start: var(--space-5);
+}
+.catalog-render-alternative ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-3);
+  list-style: none;
+  padding: 0;
+}
+.catalog-render-alternative button {
+  inline-size: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}

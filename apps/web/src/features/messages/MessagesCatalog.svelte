@@ -1,0 +1,151 @@
+<script lang="ts">
+  import type { Conversation, Message } from "../../shared/messages-api";
+  import Composer from "./Composer.svelte";
+  import MessageItem from "./MessageItem.svelte";
+  import { emptyDraft } from "./draft";
+
+  const uid = $props.id();
+  const at = "2026-12-24T12:30:00Z";
+  const ridge = {
+    id: "fictional-ridge",
+    name: "Fictional Ridge",
+    native_id: "!00000001",
+    own: false,
+  };
+  const radio = {
+    id: "fictional-radio",
+    name: "Fictional radio",
+    native_id: "!00000002",
+    own: true,
+  };
+  const received: Message = {
+    id: "reference",
+    sequence: 1,
+    at,
+    sender: ridge,
+    outgoing: false,
+    origin: "radio",
+    text: "The fictional trail is open.",
+    text_state: "stored",
+    verified: true,
+    conflicting: false,
+    tapback: false,
+    answers_packet: false,
+    reply_to: null,
+    delivery: null,
+    decoding: null,
+    receptions: [
+      {
+        source_id: "fictional-radio",
+        source_name: "Fictional radio",
+        received_at: at,
+        hops_away: 2,
+        via_mqtt: false,
+        snr_db: 6.25,
+        rssi_dbm: -92,
+        ingest_class: "live",
+      },
+    ],
+  };
+  const sent = (
+    state: NonNullable<Message["delivery"]>["state"],
+    reason: string | null = null,
+  ): Message => ({
+    ...received,
+    sender: radio,
+    outgoing: true,
+    origin: "web",
+    text: "Thank you. We start at noon.",
+    verified: false,
+    receptions: [],
+    delivery: {
+      command_id: "fictional-command",
+      source_id: "fictional-radio",
+      state,
+      reason,
+      changed_at: at,
+    },
+  });
+  const stories: Array<{ name: string; message: Message }> = [
+    { name: "Received", message: received },
+    {
+      name: "Received, text not stored",
+      message: { ...received, text: null, text_state: "not_stored" },
+    },
+    { name: "Waiting", message: sent("waiting") },
+    { name: "Delivered", message: sent("delivered") },
+    { name: "Not confirmed", message: sent("no_confirmation") },
+    { name: "Not sent", message: sent("refused", "no_verified_radio_session") },
+    { name: "May have been sent", message: sent("unknown") },
+  ];
+  const conversation: Conversation = {
+    id: "reference",
+    kind: "direct",
+    channel: null,
+    everyone: false,
+    latest: null,
+    network_id: "fictional-network",
+    nodes: [radio, ridge],
+    latest_at: at,
+    read_sequence: 1,
+    revision: 1,
+    stores_text: true,
+    unread: 0,
+  };
+  let selected = $state(0);
+  let draft = $state({ ...emptyDraft(), sourceId: "fictional-radio" });
+  const story = $derived(stories[selected]);
+</script>
+
+<p class="lede">
+  Fictional messages in the production components. Nothing is stored or sent.
+</p>
+<div class="ui-field">
+  <label for={uid}>Message state</label>
+  <select id={uid} bind:value={selected}>
+    {#each stories as option, index (option.name)}
+      <option value={index}>{option.name}</option>
+    {/each}
+  </select>
+</div>
+{#if story}
+  <ol class="messages-items">
+    <MessageItem
+      message={story.message}
+      answered={undefined}
+      tapbacks={[]}
+      canAct={false}
+      canCancel={false}
+      canDelete={false}
+      busy={false}
+      onreply={() => {}}
+      onreact={() => {}}
+      oncancel={() => {}}
+      ondelete={() => {}}
+    />
+  </ol>
+{/if}
+<Composer
+  textId={`${uid}-text`}
+  {conversation}
+  senders={{
+    epoch: "reference",
+    max_bytes: 200,
+    paused: false,
+    senders: [
+      {
+        source_id: "fictional-radio",
+        name: "Fictional radio",
+        physical_id: "!00000002",
+        ready: false,
+        reason: "no_verified_radio_session",
+        channel_index: 0,
+        over_mqtt: false,
+      },
+    ],
+  }}
+  canSend
+  bind:draft
+  onsend={() => Promise.resolve()}
+  onerror={() => ""}
+/>

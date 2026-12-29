@@ -1,0 +1,10 @@
+# Explicit opt-in to let Meshtastic apps outside the container reach a virtual node.
+# The port has no password. Every device that reaches the host address can read the radio's
+# messages and send as the radio. The default host address accepts this computer only.
+services:
+  connectors:
+    environment:
+      # Inside the container, "Local network" in Sources means every container interface.
+      BUNNY_UI_VIRTUAL_NODE_LAN_ADDRESS: 0.0.0.0
+    ports:
+      - "${BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS:-127.0.0.1}:${BUNNY_UI_VIRTUAL_NODE_PORT:-4403}:${BUNNY_UI_VIRTUAL_NODE_PORT:-4403}"

@@ -1,0 +1,65 @@
+# Explicit opt-in to look for radios and to add one that a person picks.
+# The finder names what is present. It runs on the network of the host, because the radios of a
+# home network announce themselves there, and it has no database, secret, or published port.
+# The connectors open only the picked radio, and of all devices only USB serial ports.
+services:
+  app:
+    environment:
+      BUNNY_UI_FINDER_DIR: /run/bunnyui-finder
+    volumes:
+      - "${BUNNY_UI_FINDER_DIR:?Select a private directory for the finder}:/run/bunnyui-finder"
+
+  connectors:
+    environment:
+      BUNNY_UI_DEVICE_ROOT: /dev/bunny-ui-host
+    volumes:
+      # The whole directory, because a radio can be plugged in later. The mounts inside it stay
+      # out: they hold the open terminals and the shared memory of the host.
+      - type: bind
+        source: /dev
+        target: /dev/bunny-ui-host
+        read_only: true
+        bind: {recursive: disabled, create_host_path: false}
+    # The names in the directory give no access. These two rules do: ttyACM and ttyUSB.
+    device_cgroup_rules:
+      - "c 166:* rw"
+      - "c 188:* rw"
+    group_add:
+      - "${BUNNY_UI_SERIAL_GID:?Select the group that may use serial ports}"
+
+  finder:
+    image: "bunny-ui-fixture:${BUNNY_UI_PROJECT:?Use the fixture harness}"
+    platform: linux/amd64
+    user: "${BUNNY_UI_UID:?}:${BUNNY_UI_GID:?}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 32
+    restart: "no"
+    network_mode: host
+    entrypoint: [python, -m, bunnyui.runtime.finder]
+    command: []
+    environment:
+      BUNNY_UI_FINDER_DIR: /run/bunnyui-finder
+      BUNNY_UI_DEVICE_ROOT: /dev/bunny-ui-host
+    volumes:
+      - "${BUNNY_UI_FINDER_DIR:?Select a private directory for the finder}:/run/bunnyui-finder"
+      - type: bind
+        source: /dev
+        target: /dev/bunny-ui-host
+        read_only: true
+        bind: {recursive: disabled, create_host_path: false}
+    healthcheck:
+      test: [CMD, python, -m, bunnyui.runtime.finder, health]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    logging:
+      driver: json-file
+      options: {max-size: 2m, max-file: "2"}

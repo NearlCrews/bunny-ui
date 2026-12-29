@@ -1,0 +1,37 @@
+# Optional source-build route. The official digest-pinned image is the tested route.
+FROM docker.io/library/python@sha256:8548aabd3961a19911cca28aabb3791b9301a018a99af27e5105b49db1b15b12 AS builder
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PIP_ROOT_USER_ACTION=ignore
+
+# Freeze Debian inputs to one archive snapshot. PlatformIO's transitive Python
+# dependencies and upstream library archives still need a complete artifact lock.
+RUN printf '%s\n' \
+    'Types: deb' \
+    'URIs: https://snapshot.debian.org/archive/debian/20261222T000000Z/' \
+    'Suites: trixie' \
+    'Components: main' \
+    'Check-Valid-Until: no' \
+    'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+    > /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
+    && apt-get install --no-install-recommends --yes \
+      g++ git ca-certificates pkg-config \
+      libgpiod-dev libyaml-cpp-dev libjsoncpp-dev libbluetooth-dev libi2c-dev libuv1-dev \
+      libusb-1.0-0-dev libulfius-dev liborcania-dev libssl-dev libavahi-client-dev \
+      libx11-dev libinput-dev libxkbcommon-x11-dev libsqlite3-dev libsdl2-dev libnotify-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir platformio==6.1.19
+
+WORKDIR /firmware
+COPY . /firmware
+RUN test "$(git rev-parse HEAD)" = 65961e2cd524f1746e855357c1991a9d3f639892 \
+    && pio run --environment native --jobs 2 \
+    && mkdir /artifact \
+    && cp .pio/build/native/meshtasticd /artifact/meshtasticd \
+    && dpkg-query --show > /artifact/debian-packages.txt \
+    && pip freeze --all > /artifact/python-packages.txt \
+    && pio pkg list --environment native > /artifact/platformio-packages.txt
+
+FROM scratch AS artifact
+COPY --from=builder /artifact/ /

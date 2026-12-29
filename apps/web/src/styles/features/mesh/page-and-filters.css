@@ -1,0 +1,62 @@
+.mesh-page {
+  container-type: inline-size;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+.mesh-filter-form {
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+}
+.mesh-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  padding-block: var(--space-5);
+}
+.mesh-filter-grid input[type="datetime-local"] {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+.mesh-query-status {
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+  margin-block-end: var(--space-3);
+}
+.mesh-query-status:empty {
+  margin: 0;
+}
+.mesh-window-label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  margin-block: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+  font-variant-numeric: tabular-nums;
+}
+.mesh-statistics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+  padding-block: var(--space-5);
+  border-block: 1px solid var(--color-border-subtle);
+  margin: 0;
+}
+.mesh-statistics dd {
+  margin-block-start: var(--space-2);
+  font-size: var(--typography-role-title-size);
+  line-height: 1.25;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.mesh-filter-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+/* Without a border, the text of the button ends where other text ends. */
+.mesh-filter-state > .button-quiet {
+  margin-inline-end: calc(-1 * var(--space-5));
+}

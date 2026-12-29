@@ -1,0 +1,29 @@
+/* A question and its scope */
+.scope-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--space-3);
+}
+.scope-bar select {
+  inline-size: auto;
+}
+.conversation > .link-rows {
+  margin: 0;
+}
+.question-form .ui-button {
+  justify-self: start;
+}
+.scope-actions,
+.evidence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.evidence-actions .ui-button {
+  padding: var(--space-2);
+  font-size: var(--typography-role-caption-size);
+}
+.evidence-actions .ui-button:first-child {
+  margin-inline-start: calc(var(--space-2) * -1);
+}

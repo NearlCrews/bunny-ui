@@ -1,0 +1,47 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+  "files": {
+    "includes": [
+      "scripts/**/*.mjs",
+      "apps/web/**/*.ts",
+      "apps/web/**/*.css",
+      "experiments/rendering/**/*.ts",
+      "experiments/rendering/**/*.css",
+      "tests/browser/**/*.ts",
+      "playwright.config.ts",
+      "*.json",
+      "!package-lock.json",
+      "!apps/web/src/styles/tokens.css",
+      "!apps/web/src/styles/themes",
+      "!contracts",
+      "!docs",
+      "!!**/dist",
+      "!!**/node_modules",
+      "!!**/.cache",
+      "!!**/test-results",
+      "tests/foundation/**/*.ts",
+      "playwright.foundation.config.ts",
+      "tests/mqtt-browser/**/*.ts",
+      "playwright.mqtt.config.ts"
+    ]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2
+  },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "suspicious": {
+        "noFocusedTests": "error"
+      }
+    }
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  }
+}

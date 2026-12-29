@@ -1,0 +1,26 @@
+.app-header {
+  position: relative;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-block-size: var(--layout-header);
+  padding: var(--space-2) var(--space-5);
+  border-block-end: 1px solid var(--color-border-subtle);
+  background: var(--color-background-surface);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-3);
+  color: var(--color-text-primary);
+  font-size: var(--typography-role-section-size);
+  font-weight: 600;
+  text-decoration: none;
+  min-block-size: var(--size-controlDefault);
+}
+.brand img {
+  flex-shrink: 0;
+}

@@ -1,0 +1,9 @@
+# Map only the specifically handed-off device, using its persistent host alias.
+services:
+  connectors:
+    environment:
+      BUNNY_UI_SERIAL_DEVICES: /dev/bunny-ui-radio
+    devices:
+      - "${BUNNY_UI_SERIAL_DEVICE:?Select the handed-off persistent device}:/dev/bunny-ui-radio"
+    group_add:
+      - "${BUNNY_UI_SERIAL_GID:?Select the device group ID}"

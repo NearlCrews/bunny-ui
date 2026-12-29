@@ -1,0 +1,110 @@
+import type {
+  Command,
+  Conversation,
+  ConversationList,
+  DecodingJob,
+  DecodingJobs,
+  Message,
+  MessagePage,
+  MessagePolicy,
+  MessageSenders,
+  ReadPosition,
+  SendInput,
+} from "../../../../contracts/foundation-client/types.gen";
+import { request, write } from "./api";
+
+export type {
+  Conversation,
+  ConversationList,
+  DecodingJob,
+  DeliveryState,
+  Message,
+  MessageDelivery,
+  MessageNode,
+  MessagePage,
+  MessagePolicy,
+  MessagePreview,
+  MessageRadio,
+  MessageSender,
+  MessageSenders,
+} from "../../../../contracts/foundation-client/types.gen";
+
+const conversationPath = (id: string): string =>
+  `/conversations/${encodeURIComponent(id)}`;
+const jobPath = (id: string): string =>
+  `/decoding-jobs/${encodeURIComponent(id)}`;
+
+export const messagesApi = {
+  conversations: (signal?: AbortSignal) =>
+    request<ConversationList>("/conversations", { signal }),
+  open: (source_id: string, node_id: string) =>
+    request<Conversation>(
+      "/conversations",
+      write("POST", { source_id, node_id }),
+    ),
+  page: (id: string, before?: string | null, signal?: AbortSignal) =>
+    request<MessagePage>(
+      `${conversationPath(id)}/messages?${new URLSearchParams({ limit: "50", ...(before ? { before } : {}) })}`,
+      { signal },
+    ),
+  senders: (id: string, signal?: AbortSignal) =>
+    request<MessageSenders>(`${conversationPath(id)}/senders`, { signal }),
+  send: (id: string, body: SendInput, key: string) =>
+    request<Message>(
+      `${conversationPath(id)}/messages`,
+      write("POST", body, key),
+    ),
+  cancel: (commandId: string, key: string) =>
+    request<Command>(
+      `/commands/${encodeURIComponent(commandId)}/cancel`,
+      write("POST", undefined, key),
+    ),
+  read: (id: string, sequence: number) =>
+    request<ReadPosition>(
+      `${conversationPath(id)}/read`,
+      write("PUT", { sequence }),
+    ),
+  storeChannel: (
+    id: string,
+    revision: number,
+    stores_text: boolean,
+    key: string,
+  ) =>
+    request<Conversation>(
+      `${conversationPath(id)}/storage`,
+      write("PUT", { revision, stores_text }, key),
+    ),
+  storeDirect: (
+    networkId: string,
+    revision: number,
+    store_direct: boolean,
+    key: string,
+  ) =>
+    request<MessagePolicy>(
+      `/message-policies/${encodeURIComponent(networkId)}`,
+      write("PUT", { revision, store_direct }, key),
+    ),
+  deleteMessage: (id: string, key: string) =>
+    request<void>(
+      `/messages/${encodeURIComponent(id)}/text`,
+      write("DELETE", undefined, key),
+    ),
+  deleteConversation: (id: string, key: string) =>
+    request<void>(
+      `${conversationPath(id)}/text`,
+      write("DELETE", undefined, key),
+    ),
+  deleteAll: (key: string) =>
+    request<void>("/message-text", write("DELETE", undefined, key)),
+  jobs: (signal?: AbortSignal) =>
+    request<DecodingJobs>("/decoding-jobs", { signal }),
+  decode: (channel_id: string, since: Date, until: Date, key: string) =>
+    request<DecodingJob>(
+      "/decoding-jobs",
+      write("POST", { channel_id, since, until }, key),
+    ),
+  stopJob: (id: string) =>
+    request<DecodingJob>(`${jobPath(id)}/stop`, write("POST")),
+  continueJob: (id: string) =>
+    request<DecodingJob>(`${jobPath(id)}/continue`, write("POST")),
+};

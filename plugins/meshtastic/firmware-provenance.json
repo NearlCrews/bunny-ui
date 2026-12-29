@@ -1,0 +1,55 @@
+{
+  "repository": "https://github.com/meshtastic/firmware",
+  "commit": "65961e2cd524f1746e855357c1991a9d3f639892",
+  "retrieved": "2026-12-23",
+  "files": [
+    {
+      "path": "src/mesh/CryptoEngine.cpp",
+      "sha256": "c250c13cddee6f22dac4e2b295e5f71fa6fc78225a0b1417632a5b786b92e425"
+    },
+    {
+      "path": "src/mesh/CryptoEngine.h",
+      "sha256": "55ea5d2e2049867a4140972efe70216b30741f4ab0543f3cc214ed895da9906f"
+    },
+    {
+      "path": "src/mesh/Channels.cpp",
+      "sha256": "afbefbc81bddd5d018b298256c5bf4d0334fe9ed6ac00ab1af987dabdc7d9f1d"
+    },
+    {
+      "path": "src/mesh/Channels.h",
+      "sha256": "a79e3ecd21bc212b0e352910c04c470031314c635c2ef58fca583dd97bedc1d4"
+    },
+    {
+      "path": "src/mqtt/MQTT.cpp",
+      "sha256": "49669172a097fdc70be84626b9a6b90fcd09eec2e6099d1154db83ea54a15666"
+    },
+    {
+      "path": "src/mesh/aes-ccm.cpp",
+      "sha256": "73be9e5b49e71f6276d12beb78f52593a33e471f92e8eb8d721830b705a13768"
+    },
+    {
+      "path": "src/mesh/aes-ccm.h",
+      "sha256": "dfa604089e48355ab07ab2b86ddb65c2ae1ae2a554406c3fa365600d97c7f7af"
+    },
+    {
+      "path": "test/test_crypto/test_main.cpp",
+      "sha256": "9ec1f06a731e964706f0ba5484923ad4a18eb0ef6c7a1c7ffdd8757841ef5951"
+    },
+    {
+      "path": "src/modules/Telemetry/PowerTelemetry.cpp",
+      "sha256": "5a3c9da111f3c8487d08f7224cb632e4a5eaf88831b5759cc211165032552e56"
+    },
+    {
+      "path": "src/mesh/PhoneAPI.cpp",
+      "sha256": "f227d15e5dd658feb5adf83160c1fcc07fb31c53071e4707936939eeb4a60ed6"
+    },
+    {
+      "path": "src/mesh/PhoneAPI.h",
+      "sha256": "233b3075800d7633ca067e7e88a69ec42b307f9eb946ba1d835405ea51edd77a"
+    },
+    {
+      "path": "src/mesh/NodeDB.cpp",
+      "sha256": "90eb12293b9b82a237e8365fd08c0de0748fa3ea939c179c1369fab99fcd3edd"
+    }
+  ]
+}

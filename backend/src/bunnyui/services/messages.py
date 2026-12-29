@@ -1,0 +1,224 @@
+"""Authorized reading, sending, storage choices, and deletion of messages."""
+
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from uuid import uuid7
+
+from bunnyui.domain.auth import Principal, require_permissions
+from bunnyui.domain.command_routing import (
+    MAX_TAPBACK_BYTES,
+    MAX_TEXT_BYTES,
+    ChannelMessage,
+    CommandError,
+    CommandRequest,
+    Operation,
+)
+from bunnyui.domain.message_views import (
+    MAX_MESSAGE_PAGE,
+    Conversation,
+    ConversationList,
+    Message,
+    MessagePage,
+    MessagePolicy,
+    MessageSenders,
+    ReadPosition,
+)
+from bunnyui.domain.messages import MessageError
+from bunnyui.domain.observations import utc_now
+from bunnyui.domain.sources import identifier
+from bunnyui.ports.commands import CommandRepository
+from bunnyui.ports.messages import MessageRepository
+from bunnyui.services.auth import actor_id
+
+READ = "messages:read"
+# Deleting needs both, because the result shows that a message existed.
+DELETE_PERMISSIONS = ("admin", READ)
+STORAGE_PERMISSIONS = ("admin", READ)
+# Sending needs both, because the answer shows the message as it is stored.
+SEND_PERMISSIONS = ("messages:send", READ)
+# A person who waits longer has moved on, and may have sent the message in another way.
+EXPIRY = timedelta(minutes=10)
+# Time for the attempts of the radio and the confirmation of a distant target.
+RESPONSE_SECONDS = 120
+_MAX_REVISION = 2**31 - 1
+_MAX_SEQUENCE = 2**63 - 1
+
+
+def _range(value: int, low: int, high: int, code: str) -> None:
+    if type(value) is not int or not low <= value <= high:
+        raise MessageError(code)
+
+
+def _check_text(text: str) -> None:
+    if not text.strip() or len(text.encode()) > MAX_TEXT_BYTES:
+        raise MessageError("invalid_message_text")
+    if any((ord(char) < 32 and char != "\n") or 127 <= ord(char) < 160 for char in text):
+        raise MessageError("invalid_message_text")
+
+
+def account_id(principal: Principal) -> str:
+    """Name whose read positions apply. Every browser session belongs to the one owner."""
+    return "owner" if principal.kind == "session" else actor_id(principal)
+
+
+class MessageService:
+    def __init__(
+        self,
+        repository: MessageRepository,
+        commands: CommandRepository,
+        clock: Callable[[], datetime] = utc_now,
+    ) -> None:
+        self._repository, self._commands, self._clock = repository, commands, clock
+
+    def conversations(self, principal: Principal) -> ConversationList:
+        require_permissions(principal, READ)
+        return self._repository.conversations(account_id(principal))
+
+    def page(
+        self, principal: Principal, conversation_id: str, before: str | None, limit: int
+    ) -> MessagePage:
+        require_permissions(principal, READ)
+        identifier(conversation_id)
+        if before is not None:
+            identifier(before)
+        _range(limit, 1, MAX_MESSAGE_PAGE, "invalid_page_limit")
+        return self._repository.page(conversation_id, account_id(principal), before, limit)
+
+    def read(self, principal: Principal, conversation_id: str, sequence: int) -> ReadPosition:
+        require_permissions(principal, READ)
+        identifier(conversation_id)
+        _range(sequence, 0, _MAX_SEQUENCE, "invalid_read_position")
+        return self._repository.read(conversation_id, account_id(principal), sequence)
+
+    def open_direct(self, principal: Principal, source_id: str, node_id: str) -> Conversation:
+        require_permissions(principal, *SEND_PERMISSIONS)
+        identifier(source_id)
+        identifier(node_id)
+        return self._repository.open_direct(source_id, node_id, account_id(principal))
+
+    def senders(self, principal: Principal, conversation_id: str) -> MessageSenders:
+        require_permissions(principal, *SEND_PERMISSIONS)
+        identifier(conversation_id)
+        return self._repository.senders(conversation_id)
+
+    def send(
+        self,
+        principal: Principal,
+        conversation_id: str,
+        *,
+        source_id: str,
+        text: str,
+        reply_to: str | None,
+        tapback: bool,
+        epoch: str,
+        request_key: str,
+    ) -> Message:
+        """Queue one message. An exact retry returns the first one, and sends nothing again."""
+        require_permissions(principal, *SEND_PERMISSIONS)
+        identifier(conversation_id)
+        identifier(source_id)
+        if reply_to is not None:
+            identifier(reply_to)
+        _check_text(text)
+        if tapback and ("\n" in text or len(text.encode()) > MAX_TAPBACK_BYTES):
+            raise MessageError("invalid_tapback")
+        if tapback and reply_to is None:
+            raise MessageError("message_not_found", 404)
+        actor = actor_id(principal)
+        prior = self._commands.by_request(actor, request_key)
+        if prior is None:
+            route = self._repository.route(conversation_id, source_id, reply_to)
+            if route.epoch != epoch:
+                raise CommandError("command_restore_epoch", 409)
+            now = self._clock()
+            prior = self._commands.submit(
+                CommandRequest(
+                    id=str(uuid7()),
+                    operation=Operation.CHANNEL_TEXT
+                    if route.target.broadcast
+                    else Operation.DIRECT_TEXT,
+                    radio=route.radio,
+                    target=route.target,
+                    created_at=now,
+                    expires_at=now + EXPIRY,
+                    response_timeout_seconds=RESPONSE_SECONDS,
+                    channel_index=route.channel_index,
+                    message=ChannelMessage(
+                        route.reply_to,
+                        text,
+                        tapback=tapback,
+                        target_key=route.target_key,
+                        channel_name=route.channel_name,
+                    ),
+                ),
+                actor,
+                request_key,
+                epoch,
+            )
+        kept = prior.request.message
+        if kept is None:
+            raise CommandError("idempotency_conflict", 409)
+        found, message = self._repository.sent(prior.request.id)
+        # Two messages can have one packet ID, so only the packet names what was answered.
+        answered = None if reply_to is None else self._repository.packet(conversation_id, reply_to)
+        # Text that is not stored cannot be compared, and its digest would reveal a short one.
+        if (
+            (found, prior.request.radio.source_id) != (conversation_id, source_id)
+            or kept.tapback != tapback
+            or (kept.reply_to is None) != (reply_to is None)
+            or answered != kept.reply_to
+            or message.text not in {None, text}
+        ):
+            raise CommandError("idempotency_conflict", 409)
+        return message
+
+    def store_channel(
+        self,
+        principal: Principal,
+        conversation_id: str,
+        revision: int,
+        stores_text: bool,
+        request_key: str,
+    ) -> Conversation:
+        require_permissions(principal, *STORAGE_PERMISSIONS)
+        identifier(conversation_id)
+        _range(revision, 0, _MAX_REVISION, "invalid_revision")
+        return self._repository.store_channel(
+            conversation_id,
+            revision,
+            stores_text,
+            account_id(principal),
+            actor_id(principal),
+            request_key,
+        )
+
+    def store_direct(
+        self,
+        principal: Principal,
+        network_id: str,
+        revision: int,
+        stores_text: bool,
+        request_key: str,
+    ) -> MessagePolicy:
+        require_permissions(principal, *STORAGE_PERMISSIONS)
+        identifier(network_id)
+        _range(revision, 0, _MAX_REVISION, "invalid_revision")
+        return self._repository.store_direct(
+            network_id, revision, stores_text, actor_id(principal), request_key
+        )
+
+    def delete_message(self, principal: Principal, message_id: str, request_key: str) -> None:
+        require_permissions(principal, *DELETE_PERMISSIONS)
+        identifier(message_id)
+        self._repository.delete_message(message_id, actor_id(principal), request_key)
+
+    def delete_conversation_text(
+        self, principal: Principal, conversation_id: str, request_key: str
+    ) -> None:
+        require_permissions(principal, *DELETE_PERMISSIONS)
+        identifier(conversation_id)
+        self._repository.delete_conversation_text(conversation_id, actor_id(principal), request_key)
+
+    def delete_all_text(self, principal: Principal, request_key: str) -> None:
+        require_permissions(principal, *DELETE_PERMISSIONS)
+        self._repository.delete_all_text(actor_id(principal), request_key)

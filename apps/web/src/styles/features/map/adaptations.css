@@ -1,0 +1,124 @@
+/* The sheet covers the lower part, so the buttons and the credit stand above it. */
+@media (max-width: 47.999rem) {
+  .app-shell {
+    --sheet-cover: var(--layout-sheetHalf);
+    --credit-end: var(--sheet-cover);
+  }
+  .app-shell,
+  .app-shell:has(.app-panel-wide) {
+    --panel-cover: 0px;
+  }
+  .app-shell:has(.app-panel-minimized) {
+    --sheet-cover: 0px;
+    --credit-end: 0px;
+  }
+  .app-shell:has(.app-panel-tall:not(.app-panel-minimized)) {
+    --credit-end: calc(100% - var(--layout-sheetTop));
+  }
+  .renderer-clear,
+  .app-map
+    .renderer-surface[data-renderer="topology"]
+    .renderer-stage
+    > .renderer-canvas,
+  .renderer-empty,
+  .renderer-failure,
+  .app-map > .feature-boundary-fallback {
+    inset-block: 0 var(--sheet-cover);
+    inset-inline: 0;
+  }
+  .renderer-empty,
+  .app-map
+    .renderer-surface[data-renderer="topology"]
+    .renderer-stage
+    > .renderer-canvas {
+    inset-inline-end: var(--controls-cover);
+  }
+  .renderer-canvas .maplibregl-ctrl-bottom-right {
+    inset-block-end: var(--credit-end);
+  }
+  .renderer-controls {
+    inset-block-end: calc(var(--sheet-cover) + 4.5rem);
+    inset-inline-end: var(--space-3);
+  }
+  .app-shell:has(.app-panel-tall:not(.app-panel-minimized))
+    :is(.renderer-controls, .maplibregl-ctrl-scale) {
+    visibility: hidden;
+  }
+  /* The circle needs the clear part, so the control lies over the sheet. */
+  .renderer-controls:has(details[open] .renderer-popover) {
+    z-index: calc(var(--layer-chrome) + 1);
+  }
+  .renderer-popover {
+    position: fixed;
+    inset: auto var(--space-3) var(--space-3);
+    inline-size: auto;
+  }
+  .renderer-notice {
+    inset-inline: var(--space-3) auto;
+    max-inline-size: calc(100% - 5rem);
+  }
+}
+/* The half-height sheet leaves too little room for six stacked controls. */
+@media (max-width: 47.999rem) and (max-height: 51.999rem) {
+  .renderer-controls {
+    grid-auto-flow: column;
+  }
+  .renderer-controls > :not(:first-child) {
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--color-border-subtle);
+  }
+  .renderer-controls [data-tip] {
+    position: static;
+  }
+  .renderer-controls [data-tip]::after {
+    inset-block-end: 100%;
+    inset-inline: auto 0;
+  }
+  .renderer-pan {
+    inset-block-end: calc(100% + var(--space-3));
+    inset-inline-end: auto;
+  }
+}
+/* Here only the places stand below the map. Keep the disclosure above its row. */
+@media (max-width: 47.999rem) and (max-height: 31.999rem) {
+  .app-shell {
+    --sheet-cover: 6rem;
+  }
+  .renderer-popover {
+    position: absolute;
+    inset: auto 0 calc(100% + var(--space-3)) auto;
+    inline-size: min(20rem, 100vw - 2 * var(--space-3));
+    max-block-size: calc(
+      100dvh -
+      var(--sheet-cover) -
+      4.5rem -
+      var(--size-controlTouch) -
+      2 *
+      var(--space-3)
+    );
+    overflow-y: auto;
+  }
+}
+@media (forced-colors: active) {
+  .renderer-surface,
+  .renderer-controls,
+  .renderer-pan,
+  .renderer-popover,
+  .renderer-choices,
+  .renderer-chooser button,
+  .renderer-notice,
+  .renderer-map-label,
+  .renderer-canvas .maplibregl-ctrl-scale,
+  .renderer-canvas .maplibregl-ctrl.maplibregl-ctrl-attrib {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+  .renderer-map-label[data-selected="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+  .renderer-ring {
+    border-color: CanvasText;
+  }
+}

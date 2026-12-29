@@ -1,0 +1,884 @@
+<script lang="ts">
+  import { onMount, tick, untrack } from "svelte";
+  import { connectionLine } from "./features/mesh/connection";
+  import MeshMap from "./features/mesh/MeshMap.svelte";
+  import MeshPanel from "./features/mesh/MeshPanel.svelte";
+  import { createMeshState } from "./features/mesh/mesh-state.svelte";
+  import {
+    emptyWorkspaceContext,
+    isWorkspaceView,
+    parseWorkspaceUrl,
+    summarizeCollectionHealth,
+    type WorkspaceContext,
+    workspaceHref,
+  } from "./features/mesh/workspace-context";
+  import { type MessageDrafts, newListForms } from "./features/messages/draft";
+  import type { RuleRoute } from "./shared/rule-route";
+  import type { RuleDrafts, RuleSuggestion } from "./features/rules/draft";
+  import { createPacketView } from "./features/mesh/packets/packet-view.svelte";
+  import Settings from "./features/settings/Settings.svelte";
+  import {
+    backFrom,
+    childId,
+    opensTall,
+    PAGES,
+    PLACES,
+    placeOf,
+    type Route,
+    routeFor,
+  } from "./routes";
+  import { type AnalysisSession, newSession } from "./shared/analysis-session";
+  import { createAttention } from "./shared/attention.svelte";
+  import { BASEMAP_STORAGE_KEY, readBasemap } from "./shared/basemap";
+  import { pageHeading, restoreFocusToHeading } from "./shared/focus";
+  import { sentenceCase } from "./shared/format";
+  import type { Place } from "./rendering/contracts";
+  import { isPlainClick } from "./shared/navigation";
+  import type { Identity, Snapshot } from "./shared/types";
+  import { onWritten } from "./shared/api";
+  import { createUnsaved } from "./shared/unsaved";
+  import AccessDenied from "./ui/AccessDenied.svelte";
+  import ConfirmDialog from "./ui/ConfirmDialog.svelte";
+  import ConnectionNotice from "./ui/ConnectionNotice.svelte";
+  import FeatureBoundary from "./ui/FeatureBoundary.svelte";
+  import LazyFeature from "./ui/LazyFeature.svelte";
+  import Panel, { type PanelLink } from "./ui/Panel.svelte";
+
+  const loadAccess = () => import("./features/access/Access.svelte");
+  const loadStorage = () => import("./features/storage/Storage.svelte");
+  const loadPlugins = () => import("./features/Plugins.svelte");
+  const loadRules = () => import("./features/rules/Rules.svelte");
+  const loadMessages = () => import("./features/messages/Messages.svelte");
+  const loadConnections = () =>
+    import("./features/connections/ConnectionsRoute.svelte");
+  const loadSources = () => import("./features/sources/Sources.svelte");
+  const loadPhone = () => import("./features/sources/PhoneApp.svelte");
+  const loadAnalysis = () => import("./features/analysis/AnalysisRoute.svelte");
+  const loadAlerts = () => import("./features/attention/Alerts.svelte");
+  const loadPackets = () =>
+    import("./features/mesh/packets/LatestPackets.svelte");
+  const loadPacketFeed = () =>
+    import("./features/mesh/packets/PacketFeed.svelte").catch(
+      (error: unknown) => {
+        packets.failure =
+          "This part of BunnyUI could not load. Reload the page.";
+        throw error;
+      },
+    );
+  const loadAppearance = () => import("./features/settings/Appearance.svelte");
+  const loadAccount = () => import("./features/settings/Account.svelte");
+
+  let {
+    owner,
+    active,
+    snapshot,
+    streamState,
+    streamStopped,
+    streamDetail,
+    permissionRevision,
+    signingOut,
+    error,
+    onsignout,
+    onrefresh,
+    onidentity,
+    onexpired,
+  }: {
+    owner: Identity;
+    /** False while the session has to be renewed. */
+    active: boolean;
+    snapshot: Snapshot | null;
+    streamState: string;
+    /** Live updates failed and have not returned. */
+    streamStopped: boolean;
+    streamDetail: string;
+    permissionRevision: number;
+    signingOut: boolean;
+    error: string;
+    onsignout: () => void;
+    onrefresh: () => void;
+    /** Reads the permissions again. Only an explicit request can restore one. */
+    onidentity: (restore: boolean) => void;
+    onexpired: () => void;
+  } = $props();
+
+  const initialRoute = routeFor(location.pathname);
+  const initial = isWorkspaceView(initialRoute)
+    ? parseWorkspaceUrl(location.search)
+    : { context: emptyWorkspaceContext(), sanitized: false };
+
+  let path = $state(location.pathname);
+  let context = $state.raw<WorkspaceContext>(initial.context);
+  let tall = $state(startsTall(location.pathname));
+  let minimized = $state(false);
+  let advancedOpen = $state(false);
+  let ruleName = $state("");
+  let ruleDrafts = $state<RuleDrafts>({});
+  let messageDrafts = $state<MessageDrafts>({});
+  let messageForms = $state(newListForms());
+  let analysis = $state<AnalysisSession>(newSession());
+  /** What an answer suggested as a rule. The rule builder takes it once. */
+  let ruleSuggestion = $state.raw<RuleSuggestion | null>(null);
+  let basemap = $state(readBasemap());
+
+  const route = $derived(routeFor(path));
+  const page = $derived(PAGES[route]);
+  const inPhone = $derived(
+    route !== "not-found" && path.startsWith(PAGES.phone.path),
+  );
+  const permissions = $derived(owner.permissions);
+  const isAdmin = $derived(permissions.includes("admin"));
+  const canObserve = $derived(permissions.includes("observe:read"));
+  const canOpenStorage = $derived(isAdmin || canObserve);
+  const canAnalyze = $derived(
+    canObserve && permissions.includes("analysis:use"),
+  );
+  const health = $derived(summarizeCollectionHealth(snapshot));
+  const ruleRequests = $derived(
+    canObserve && active && !!snapshot?.rule_sent_at,
+  );
+  const attention = createAttention(() => onexpired());
+
+  const mesh = createMeshState({
+    snapshot: () => snapshot,
+    alerts: () => attention.current?.items ?? [],
+    canObserve: () => canObserve,
+    canManage: () => isAdmin,
+    context: () => context,
+    oncontextchange: updateContext,
+    onrefresh: () => onrefresh(),
+    onexpired: () => onexpired(),
+  });
+
+  const packets = createPacketView();
+  const unsaved = createUnsaved(".app-panel-content");
+  onWritten(unsaved.written);
+  /** A press on the map that waits for an answer, because text would be lost. */
+  let pressed = $state.raw<{
+    action?: string;
+    json?: boolean;
+    open: () => void;
+  } | null>(null);
+  const leavingJson = () =>
+    (route === "rule-json" || route === "rule-new-json") && unsaved.any();
+
+  const selectionOpen = $derived(isWorkspaceView(route) && mesh.selectionOpen);
+  const places = $derived<PanelLink[]>(
+    PLACES.map((place) => ({
+      label: PAGES[place].title,
+      href: hrefOf(place),
+      current: placeOf(route) === place,
+    })),
+  );
+  const panelAlert = $derived(
+    canObserve && (attention.current?.total || attention.failed)
+      ? attention.summary
+      : "",
+  );
+  const back = $derived.by((): PanelLink | null => {
+    if (selectionOpen && isWorkspaceView(route) && mesh.selection?.tool) {
+      const { kind, id } = mesh.selection;
+      return {
+        label: mesh.node?.name ?? "Radio",
+        href: workspaceHref(route, { ...context, selection: { kind, id } }),
+      };
+    }
+    if (selectionOpen && isWorkspaceView(route))
+      return {
+        label: page.title,
+        href: workspaceHref(route, { ...context, selection: null }),
+      };
+    const target = backFrom(path);
+    if (!target) return null;
+    // An open item leads to its list, not to itself.
+    // A page below one item has no fixed address, so its parent is one part up.
+    const href =
+      target === route
+        ? page.path
+        : hrefOf(target) || path.slice(0, path.lastIndexOf("/"));
+    return {
+      label: target === "rule" && ruleName ? ruleName : PAGES[target].title,
+      href,
+    };
+  });
+
+  const connection = $derived(
+    streamStopped
+      ? {
+          text: "Live updates stopped",
+          detail: "BunnyUI tries again.",
+          onrefresh: refreshAll,
+        }
+      : // The steps say themselves how the new connection does.
+        route === "connect"
+        ? { text: "" }
+        : connectionLine(snapshot, health),
+  );
+  /** Nothing new can arrive, so the pages show times of day instead of ages. */
+  const frozen = $derived(
+    streamStopped ||
+      ((health.kind === "attention" || health.kind === "stopped") &&
+        health.activeCount === 0 &&
+        Boolean(snapshot?.sources.length)),
+  );
+
+  const settingsRows = $derived([
+    row("sources", health.label),
+    row(
+      "alerts",
+      canObserve
+        ? sentenceCase(attention.summary) ||
+            (attention.current?.alerts_offer &&
+            permissions.includes("rules:manage")
+              ? "Ready to turn on"
+              : "Nothing needs a look")
+        : "Radios that need a look",
+    ),
+    row("phone", "Use the Meshtastic app with your radio"),
+    row("appearance", "Colors, units, and map"),
+    row("account", owner.username),
+  ]);
+  const advancedRows = $derived([
+    row("traffic", "Every packet that BunnyUI received"),
+    row("links", "Who heard whom"),
+    row("topology", "The mesh as a graph"),
+    row("rules", "What BunnyUI does on its own"),
+    ...(canOpenStorage
+      ? [row("storage", "Space, history, and downloads")]
+      : []),
+    ...(isAdmin
+      ? [row("analysis-settings", "Models, spending, and forecasts")]
+      : []),
+    ...(isAdmin ? [row("access", "Keys for other programs")] : []),
+    ...(canObserve ? [row("plugins", "What BunnyUI can connect to")] : []),
+  ]);
+
+  /** A page of one radio is a form or a long list. Its place is chosen on the map. */
+  function needsHeight({ selection }: WorkspaceContext): boolean {
+    return Boolean(selection?.tool) && selection?.tool !== "place";
+  }
+
+  /** The pages in Settings start at their full height too. */
+  function startsTall(target: string): boolean {
+    return (
+      opensTall(target) ||
+      (isWorkspaceView(routeFor(target)) && needsHeight(context))
+    );
+  }
+
+  function refreshAll(): void {
+    onrefresh();
+    onidentity(true);
+  }
+
+  function row(target: Route, detail: string) {
+    return { title: PAGES[target].title, detail, href: hrefOf(target) };
+  }
+
+  function hrefOf(target: Route): string {
+    if (isWorkspaceView(target)) return workspaceHref(target, context);
+    // Ask returns to the open question, as the other places keep their work.
+    if (target === "analysis" && analysis.threadId)
+      return `/analysis/${analysis.threadId}`;
+    return PAGES[target].path;
+  }
+
+  const currentUrl = (): string => `${location.pathname}${location.search}`;
+
+  function updateContext(
+    next: WorkspaceContext,
+    mode: "push" | "replace" = "push",
+  ): void {
+    context = next;
+    if (next.selection?.tool) tall = needsHeight(next);
+    if (!isWorkspaceView(route)) return;
+    const target = workspaceHref(route, next);
+    if (target === currentUrl()) return;
+    if (mode === "replace") history.replaceState(null, "", target);
+    else history.pushState(null, "", target);
+  }
+
+  async function showTop(moveFocus: boolean): Promise<void> {
+    await tick();
+    document.querySelector(".app-panel-content")?.scrollTo(0, 0);
+    if (moveFocus) pageHeading()?.focus({ preventScroll: true });
+  }
+
+  /** Where the open page is in the history of the browser. Older browsers do not say. */
+  let pageIndex = 0;
+  const historyIndex = (): number =>
+    (window as Partial<Window>).navigation?.currentEntry?.index ?? 0;
+  $effect(() => {
+    void path;
+    pageIndex = historyIndex();
+  });
+
+  function visit(target: string, moveFocus = true): void {
+    if (target !== path && leavingJson()) {
+      pressed = { json: true, open: () => showPage(target, moveFocus) };
+      return;
+    }
+    showPage(target, moveFocus);
+  }
+
+  function showPage(target: string, moveFocus: boolean): void {
+    const [pathname = "/map", search] = target.split("?", 2);
+    const next = routeFor(pathname);
+    if (next === "catalog") {
+      location.assign(target);
+      return;
+    }
+    if (isWorkspaceView(next) && search !== undefined)
+      context = parseWorkspaceUrl(search).context;
+    const url = isWorkspaceView(next) ? hrefOf(next) : target;
+    if (url !== currentUrl()) history.pushState(null, "", url);
+    path = pathname;
+    minimized = false;
+    tall = startsTall(pathname);
+    void showTop(moveFocus);
+  }
+
+  function navigate(event: MouseEvent, href: string): void {
+    if (!isPlainClick(event)) return;
+    event.preventDefault();
+    visit(href || "/map");
+  }
+
+  function goBack(event: MouseEvent): void {
+    if (!isPlainClick(event) || !back) return;
+    event.preventDefault();
+    if (selectionOpen) mesh.back();
+    else visit(back.href.split("?")[0] || "/map");
+  }
+
+  /** A link that no page handled itself. Without this, it loads the application again. */
+  function followLink(event: MouseEvent): void {
+    const link =
+      event.target instanceof Element ? event.target.closest("a") : null;
+    const href = link?.getAttribute("href") ?? "";
+    if (
+      !event.defaultPrevented &&
+      !link?.target &&
+      routeFor(href.split("?")[0] ?? "") !== "not-found"
+    )
+      navigate(event, href);
+  }
+
+  function selectOnMap(kind: "node" | "link", id: string, tool?: "key"): void {
+    context = { ...context, selection: { kind, id, tool } };
+    showPage("/map", true);
+  }
+
+  /** The map answers a press on every page, and asks first when text would be lost. */
+  function ask(open: () => void, action?: string): void {
+    if (unsaved.any()) pressed = { open, action };
+    else open();
+  }
+
+  const pick = (kind: "node" | "link", id: string): void =>
+    ask(
+      () => openPressed(kind, id),
+      kind === "link" ? "Open the line" : undefined,
+    );
+
+  /** For the radio that is open, a press only replaces its own coordinates. */
+  function put(id: string, place: Place): void {
+    const run = (): void => {
+      minimized = false;
+      mesh.put(id, place);
+    };
+    if (mesh.node?.id === id) run();
+    else ask(run);
+  }
+
+  function openPressed(kind: "node" | "link", id: string): void {
+    minimized = false;
+    if (isWorkspaceView(route)) mesh.select(kind, id);
+    else selectOnMap(kind, id);
+  }
+
+  function clearSelection(): void {
+    if (!minimized && selectionOpen && mesh.selection?.kind !== "packet")
+      ask(mesh.closeSelection, "Close selection");
+  }
+
+  function leaveForMap(): void {
+    const open = pressed?.open;
+    pressed = null;
+    open?.();
+  }
+
+  function explain(): void {
+    // A send that is still on its way keeps this object, and finds it changed.
+    Object.assign(analysis, { threadId: null, scope: null, takeView: true });
+    visit("/analysis");
+  }
+
+  function draftRule(template: string, nodeId: string | null): void {
+    ruleSuggestion = { template, nodeId };
+    visit("/rules/new");
+  }
+
+  async function skipToMain(event: MouseEvent): Promise<void> {
+    if (!minimized) return;
+    event.preventDefault();
+    minimized = false;
+    await tick();
+    document.getElementById("main")?.focus({ preventScroll: true });
+  }
+
+  async function skipToNodeList(event: MouseEvent): Promise<void> {
+    event.preventDefault();
+    minimized = false;
+    if (mesh.selectionOpen) mesh.closeSelection();
+    tall = true;
+    await tick();
+    // Closing a selection moves the focus first.
+    await tick();
+    // An empty mesh has no list.
+    (
+      document.getElementById("mesh-node-list-anchor") ??
+      document.getElementById("page-heading")
+    )?.focus();
+  }
+
+  function pressKey(event: KeyboardEvent): void {
+    if (
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      !active ||
+      minimized ||
+      !(selectionOpen || (back && inPhone && route !== "phone")) ||
+      document.querySelector("dialog[open]") ||
+      (event.target instanceof Element &&
+        event.target.closest("input, textarea, select"))
+    )
+      return;
+    event.preventDefault();
+    if (selectionOpen) mesh.back();
+    else if (back) visit(back.href);
+  }
+
+  // The stream reports rule and source changes. Its timer also covers a silent engine.
+  $effect(() => {
+    void snapshot;
+    if (canObserve) untrack(() => attention.update());
+  });
+
+  // A view of the mesh, and the control that has the focus, goes with its permission.
+  let couldObserve = untrack(() => canObserve);
+  $effect(() => {
+    const lost = couldObserve && !canObserve;
+    couldObserve = canObserve;
+    if (!lost) return;
+    packets.forget();
+    void restoreFocusToHeading();
+  });
+
+  onMount(() => {
+    if (initial.sanitized && isWorkspaceView(initialRoute))
+      history.replaceState(null, "", workspaceHref(initialRoute, context));
+    let leaving = false;
+    const pop = (): void => {
+      if (!leaving && leavingJson()) {
+        if (path === location.pathname) return;
+        // Return to the page, and go the same way again after the answer.
+        const steps = historyIndex() - pageIndex || -1;
+        history.go(-steps);
+        pressed = {
+          json: true,
+          open: () => {
+            leaving = true;
+            history.go(steps);
+          },
+        };
+        return;
+      }
+      leaving = false;
+      const next = routeFor(location.pathname);
+      // The sheet keeps its height while a radio or a conversation closes.
+      const moved = next !== route;
+      path = location.pathname;
+      minimized = false;
+      if (isWorkspaceView(next)) {
+        const parsed = parseWorkspaceUrl(location.search);
+        context = parsed.context;
+        if (parsed.sanitized)
+          history.replaceState(null, "", workspaceHref(next, context));
+      }
+      if (moved || context.selection?.tool) tall = startsTall(path);
+      void showTop(true);
+    };
+    const storage = (event: StorageEvent): void => {
+      if (event.key === BASEMAP_STORAGE_KEY || event.key === null)
+        basemap = readBasemap();
+    };
+    window.addEventListener("popstate", pop);
+    window.addEventListener("storage", storage);
+    return () => {
+      window.removeEventListener("popstate", pop);
+      window.removeEventListener("storage", storage);
+      attention.dispose();
+      packets.forget();
+    };
+  });
+</script>
+
+<svelte:head>
+  <title>{route === "rule" && ruleName ? ruleName : page.title} · BunnyUI</title
+  >
+</svelte:head>
+<svelte:window
+  onkeydown={pressKey}
+  onclick={followLink}
+  oninput={unsaved.note}
+  onsubmit={unsaved.submit}
+/>
+
+{#snippet needsMap()}
+  {@render denied(
+    "This page needs an account that can see radios and the map.",
+  )}
+{/snippet}
+{#snippet denied(text: string)}
+  <h1 id="page-heading" tabindex="-1">{page.title}</h1>
+  <AccessDenied onrecheck={refreshAll}>{text}</AccessDenied>
+{/snippet}
+
+<div
+  class="app-shell"
+  inert={!active || undefined}
+  data-testid="foundation-workspace"
+  data-route={route}
+  data-stream-state={streamState}
+  data-snapshot-cursor={snapshot?.cursor ?? ""}
+>
+  <div class="skip-links">
+    <a class="skip-link" href="#main" onclick={skipToMain}>Skip to content</a>
+    {#if route === "map" || route === "nodes" || route === "topology"}<a
+        class="skip-link"
+        href="#mesh-node-list-anchor"
+        onclick={skipToNodeList}
+      >
+        Skip to the radios
+      </a>{/if}
+  </div>
+  <Panel
+    {places}
+    alert={panelAlert}
+    alertsHref={hrefOf("alerts")}
+    {back}
+    wide={page.wide && !selectionOpen}
+    bind:tall
+    bind:minimized
+    onnavigate={navigate}
+    onback={goBack}
+  >
+    {#snippet notice()}
+      <ConnectionNotice
+        state={health.kind}
+        attentionCount={health.attentionCount}
+        {...connection}
+        onnavigate={navigate}
+      />
+    {/snippet}
+    {#if error}<p class="field-error shell-error" role="status">{error}</p>{/if}
+    {#if isWorkspaceView(route) && !canObserve}
+      {@render needsMap()}
+    {:else if isWorkspaceView(route)}
+      <FeatureBoundary id="core.workspace" title={page.title} heading>
+        <MeshPanel
+          {mesh}
+          {packets}
+          view={route}
+          title={page.title}
+          canManage={isAdmin}
+          canCommand={permissions.includes("radio:command")}
+          canSend={permissions.includes("messages:send")}
+          {frozen}
+          live={`Live updates: ${streamState}. ${streamDetail}`}
+          onview={(view) => visit(`/${view}`)}
+          onvisit={visit}
+          onexplain={canAnalyze ? explain : undefined}
+          onrefresh={refreshAll}
+          {onexpired}
+        />
+      </FeatureBoundary>
+    {:else if route === "packets" && !canObserve}
+      {@render needsMap()}
+    {:else if route === "packets"}
+      <LazyFeature
+        id="core.packets"
+        load={loadPackets}
+        title={page.title}
+        heading
+      >
+        {#snippet children({ default: LatestPackets })}<LatestPackets
+            view={packets}
+            {mesh}
+            title={page.title}
+            {frozen}
+            onnavigate={navigate}
+            onrefresh={refreshAll}
+          />{/snippet}
+      </LazyFeature>
+    {:else if route === "settings"}
+      <Settings
+        rows={settingsRows}
+        advanced={advancedRows}
+        bind:open={advancedOpen}
+        onnavigate={navigate}
+      />
+    {:else if route === "messages"}
+      <LazyFeature
+        id="core.messages"
+        load={loadMessages}
+        title={page.title}
+        heading
+      >
+        {#snippet children({ default: Messages })}<Messages
+            conversationId={childId(path, "messages")}
+            {snapshot}
+            {permissions}
+            bind:drafts={messageDrafts}
+            bind:forms={messageForms}
+            onnavigate={navigate}
+            onvisit={visit}
+            onrecheck={refreshAll}
+            {onexpired}
+          />{/snippet}
+      </LazyFeature>
+    {:else if route === "analysis" || route === "facts" || route === "analysis-settings" || route === "new-place"}
+      <LazyFeature
+        id="core.analysis"
+        load={loadAnalysis}
+        title={page.title}
+        heading
+      >
+        {#snippet children({ default: AnalysisRoute })}<AnalysisRoute
+            page={route as
+              "analysis" | "facts" | "analysis-settings" | "new-place"}
+            title={page.title}
+            threadId={route === "analysis" ? childId(path, "analysis") : null}
+            bind:session={analysis}
+            {permissions}
+            {snapshot}
+            source={mesh.source}
+            onnavigate={navigate}
+            onvisit={visit}
+            onselect={selectOnMap}
+            onrule={draftRule}
+            onrecheck={refreshAll}
+            {onexpired}
+          />{/snippet}
+      </LazyFeature>
+    {:else if route === "rules" || route === "rule" || route.startsWith("rule-")}
+      <LazyFeature id="core.rules" load={loadRules} title={page.title} heading>
+        {#snippet children({ default: Rules })}<Rules
+            {path}
+            route={route as RuleRoute}
+            title={page.title}
+            bind:ruleName
+            ruleId={path.split("/")[2] || null}
+            {snapshot}
+            {permissions}
+            bind:drafts={ruleDrafts}
+            bind:suggestion={ruleSuggestion}
+            onnavigate={navigate}
+            onvisit={visit}
+            onrecheck={refreshAll}
+            {onexpired}
+          />{/snippet}
+      </LazyFeature>
+    {:else if route === "connect" && !isAdmin}
+      {@render denied("Only an administrator can add a connection.")}
+    {:else if route === "sources" || route === "connect"}
+      <LazyFeature
+        id="core.connections"
+        load={loadConnections}
+        title={page.title}
+        heading
+      >
+        {#snippet children({ default: ConnectionsRoute })}<ConnectionsRoute
+            step={route === "connect" ? (childId(path, "connect") ?? "") : null}
+            {snapshot}
+            canManage={isAdmin}
+            onnavigate={navigate}
+            onvisit={visit}
+          />{/snippet}
+      </LazyFeature>
+    {:else if route === "source" || page.path.startsWith(PAGES["source-settings"].path)}
+      <LazyFeature
+        id="core.sources"
+        load={loadSources}
+        title={page.title}
+        heading
+      >
+        {#snippet children({ default: Sources })}<Sources
+            page={childId(path, "source-settings")}
+            {snapshot}
+            {permissions}
+            {permissionRevision}
+            onnavigate={navigate}
+            onvisit={visit}
+            onpermissiondenied={() => onidentity(false)}
+            {onrefresh}
+            onrecheck={refreshAll}
+          />{/snippet}
+      </LazyFeature>
+    {:else if inPhone}
+      <LazyFeature id="core.phone" load={loadPhone} title={page.title} heading>
+        {#snippet children({ default: PhoneApp })}<PhoneApp
+            page={path.slice(PAGES.phone.path.length + 1)}
+            title={page.title}
+            {snapshot}
+            {permissions}
+            {permissionRevision}
+            onnavigate={navigate}
+            onvisit={visit}
+            onpermissiondenied={() => onidentity(false)}
+            onrecheck={refreshAll}
+          />{/snippet}
+      </LazyFeature>
+    {:else if route === "alerts" || route === "new-alert"}
+      <LazyFeature
+        id="core.alerts"
+        load={loadAlerts}
+        title={page.title}
+        heading
+      >
+        {#snippet children({ default: Alerts })}<Alerts
+            {attention}
+            adding={route === "new-alert"}
+            {snapshot}
+            {canObserve}
+            canManage={permissions.includes("rules:manage")}
+            onnavigate={navigate}
+            onvisit={visit}
+            onselect={selectOnMap}
+            onrecheck={refreshAll}
+            {onexpired}
+          />{/snippet}
+      </LazyFeature>
+    {:else if route === "appearance"}
+      <LazyFeature
+        id="core.appearance"
+        load={loadAppearance}
+        title={page.title}
+        heading
+      >
+        {#snippet children({ default: Appearance })}<Appearance
+            bind:basemap
+          />{/snippet}
+      </LazyFeature>
+    {:else if route === "account" || route === "password" || route === "browsers"}
+      <LazyFeature
+        id="core.account"
+        load={loadAccount}
+        title={page.title}
+        heading
+      >
+        {#snippet children({ default: Account })}<Account
+            page={route as "account" | "password" | "browsers"}
+            username={owner.username}
+            {isAdmin}
+            {signingOut}
+            {onsignout}
+            onnavigate={navigate}
+            onrecheck={refreshAll}
+          />{/snippet}
+      </LazyFeature>
+    {:else if route === "access" || route === "new-key"}
+      {#if isAdmin}
+        <LazyFeature
+          id="core.settings.access"
+          load={loadAccess}
+          title={page.title}
+          heading
+        >
+          {#snippet children({ default: Access })}<Access
+              making={route === "new-key"}
+              onnavigate={navigate}
+              onvisit={visit}
+              {onexpired}
+            />{/snippet}
+        </LazyFeature>
+      {:else}{@render denied("Only an administrator can see this page.")}{/if}
+    {:else if route === "storage"}
+      {#if canOpenStorage}
+        <LazyFeature
+          id="core.settings.storage"
+          load={loadStorage}
+          title={page.title}
+          heading
+        >
+          {#snippet children({ default: Storage })}<Storage
+              {permissions}
+              {permissionRevision}
+              onrecheck={refreshAll}
+              {onexpired}
+            />{/snippet}
+        </LazyFeature>
+      {:else}{@render denied(
+          "This page needs an administrator, or an account that can see radios and the map.",
+        )}{/if}
+    {:else if route === "plugins" && !canObserve}
+      {@render needsMap()}
+    {:else if route === "plugins"}
+      <LazyFeature
+        id="core.settings.plugins"
+        load={loadPlugins}
+        title={page.title}
+        heading
+      >
+        {#snippet children({ default: Plugins })}<Plugins
+            {onexpired}
+          />{/snippet}
+      </LazyFeature>
+    {:else}
+      <div class="page-column">
+        <h1 id="page-heading" tabindex="-1">Page not found</h1>
+        <p>BunnyUI has no page at this address.</p>
+      </div>
+    {/if}
+  </Panel>
+  <div class="app-map">
+    {#if canObserve && active && (packets.on || ruleRequests || route === "packets")}
+      {#await loadPacketFeed() then { default: PacketFeed }}
+        <PacketFeed
+          view={packets}
+          {snapshot}
+          paused={mesh.paused}
+          {onexpired}
+        />
+      {:catch}
+        <!-- The page with the latest packets says it. -->
+      {/await}
+    {/if}
+    <MeshMap
+      {mesh}
+      {packets}
+      {ruleRequests}
+      drawing={route === "topology" ? "topology" : "map"}
+      still={route === "connect"}
+      {basemap}
+      choosing={isWorkspaceView(route)}
+      onselect={pick}
+      onempty={clearSelection}
+      onplace={put}
+      onpackets={() => visit("/packets")}
+    />
+  </div>
+</div>
+
+<ConfirmDialog
+  open={active && pressed !== null}
+  title="Leave this page?"
+  description="What you have not saved here is lost."
+  action={pressed?.json
+    ? "Discard JSON"
+    : (pressed?.action ?? "Open the radio")}
+  onconfirm={leaveForMap}
+  oncancel={() => {
+    pressed = null;
+  }}
+/>

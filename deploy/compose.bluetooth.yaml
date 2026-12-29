@@ -1,0 +1,14 @@
+# Explicit opt-in for the Bluetooth service of the host. The connectors connect a radio that is
+# already paired, and pair one only while a person adds it and enters its code.
+# A read-only socket mount does not restrict D-Bus methods. Host policy authorizes
+# the container's authenticated UID; this is not a BlueZ-only permission sandbox.
+services:
+  connectors:
+    environment:
+      BUNNY_UI_BLUETOOTH_ENABLED: "true"
+      BUNNY_UI_BLUETOOTH_RESERVED_ADDRESSES: "${BUNNY_UI_BLUETOOTH_RESERVED_ADDRESSES:-}"
+    volumes:
+      - type: bind
+        source: /run/dbus/system_bus_socket
+        target: /run/dbus/system_bus_socket
+        read_only: true

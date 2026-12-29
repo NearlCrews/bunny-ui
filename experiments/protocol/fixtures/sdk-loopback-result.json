@@ -1,0 +1,10 @@
+{
+  "sdk_exit": 0,
+  "sdk_stdout": "{\"client\": \"meshtastic-python2.7.11\", \"connected\": true, \"own_node\": 3146375894, \"nodes\": 1, \"channels\": 8, \"security_private_key_empty\": true, \"rssi_has_presence\": false}",
+  "sdk_stderr": "",
+  "fake_requests": [
+    "snapshot replay",
+    "heartbeat"
+  ],
+  "server_errors": []
+}

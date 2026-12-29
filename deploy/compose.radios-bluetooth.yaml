@@ -1,0 +1,12 @@
+# Add Bluetooth to the search. Use it together with compose.radios.yaml and
+# compose.bluetooth.yaml: the finder searches, and the connectors pair and connect.
+# The socket carries every D-Bus method that the host's policy allows this user, not only Bluetooth.
+services:
+  finder:
+    environment:
+      BUNNY_UI_BLUETOOTH_ENABLED: "true"
+    volumes:
+      - type: bind
+        source: /run/dbus/system_bus_socket
+        target: /run/dbus/system_bus_socket
+        read_only: true

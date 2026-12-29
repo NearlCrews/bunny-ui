@@ -1,0 +1,6 @@
+# Build inputs are an allowlist. The simulated tailnet and the tests never enter an image.
+**
+!go.mod
+!go.sum
+!*.go
+*_test.go

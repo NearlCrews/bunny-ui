@@ -1,0 +1,108 @@
+{
+  "$defs": {
+    "QueryScope": {
+      "additionalProperties": false,
+      "properties": {
+        "cutoff": {
+          "format": "date-time",
+          "title": "Cutoff",
+          "type": "string"
+        },
+        "network_ids": {
+          "items": {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+            "type": "string"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "Network Ids",
+          "type": "array"
+        },
+        "source_ids": {
+          "items": {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Source Ids",
+          "type": "array"
+        },
+        "window": {
+          "$ref": "#/$defs/TimeWindow"
+        }
+      },
+      "required": [
+        "network_ids",
+        "source_ids",
+        "cutoff",
+        "window"
+      ],
+      "title": "QueryScope",
+      "type": "object"
+    },
+    "ReadTool": {
+      "enum": [
+        "get_mesh_snapshot",
+        "get_link_history",
+        "compare_periods",
+        "get_change_events",
+        "get_activity_patterns",
+        "get_weather_context",
+        "get_evidence"
+      ],
+      "title": "ReadTool",
+      "type": "string"
+    },
+    "TimeWindow": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "format": "date-time",
+          "title": "End",
+          "type": "string"
+        },
+        "start": {
+          "format": "date-time",
+          "title": "Start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "TimeWindow",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "deadline_ms": {
+      "default": 2000,
+      "maximum": 5000,
+      "minimum": 1,
+      "title": "Deadline Ms",
+      "type": "integer"
+    },
+    "limit": {
+      "default": 100,
+      "maximum": 500,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "scope": {
+      "$ref": "#/$defs/QueryScope"
+    },
+    "tool": {
+      "$ref": "#/$defs/ReadTool"
+    }
+  },
+  "required": [
+    "tool",
+    "scope"
+  ],
+  "title": "ToolRequest",
+  "type": "object"
+}

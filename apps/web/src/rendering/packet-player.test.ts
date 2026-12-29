@@ -1,0 +1,472 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { MapOverlay, Place } from "./contracts";
+import type { Flight, Leg } from "./flight";
+import { createPacketPlayer } from "./packet-player";
+
+vi.mock("./colors", () => ({
+  rendererColors: () => ({
+    line: "line",
+    lineMqtt: "mqtt line",
+    backplate: "edge",
+    muted: "muted",
+  }),
+}));
+vi.mock("../shared/theme", () => ({ onThemeChange: () => () => {} }));
+
+let lessMotion = false;
+let frames = 0;
+let zoom = 11;
+let canvas: {
+  dataset: Record<string, string>;
+  remove: ReturnType<typeof vi.fn>;
+  drawn: number;
+  /** The color and the dashes of every stroke. */
+  strokes: Set<string>;
+  widths: Set<number>;
+  mqttWidths: Set<number>;
+};
+let rest: ((resting: boolean) => void) | null = null;
+
+const radios = new Map<string, Place>(
+  ["a", "b", "c"].map((id, index) => [
+    id,
+    { longitude: index * 100, latitude: 0 },
+  ]),
+);
+const overlay = (): MapOverlay => ({
+  mount: () => {},
+  places: async (ids) => new Map([...radios].filter(([id]) => ids.has(id))),
+  project: ({ longitude, latitude }) => ({ x: longitude, y: latitude }),
+  zoomLevel: () => zoom,
+  follow: (listener) => {
+    rest = listener;
+    return () => {
+      rest = null;
+    };
+  },
+  calm: () => {},
+  reveal: vi.fn(),
+});
+const flight = (id: string, to = "b", known = true): Flight => ({
+  id,
+  origin: "a",
+  steps: [[{ from: "a", to, known }]],
+});
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  lessMotion = false;
+  frames = 0;
+  zoom = 11;
+  vi.stubGlobal("devicePixelRatio", 1);
+  vi.stubGlobal("requestAnimationFrame", (run: (now: number) => void) => {
+    frames += 1;
+    return setTimeout(() => run(performance.now()), 16);
+  });
+  vi.stubGlobal("cancelAnimationFrame", clearTimeout);
+  vi.stubGlobal("getComputedStyle", () => ({ fontFamily: "sans-serif" }));
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("reduced-motion") && lessMotion,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("document", {
+    createElement: () => {
+      let color = "";
+      let dashes: number[] = [];
+      let width = 0;
+      const context = new Proxy(
+        {},
+        {
+          get: (_target, name) => (value: unknown) => {
+            if (name === "setLineDash") dashes = value as number[];
+            if (name !== "stroke") return;
+            canvas.drawn += 1;
+            canvas.strokes.add(`${color} ${dashes.join(" ")}`.trim());
+            if (color === "line" || color === "muted") canvas.widths.add(width);
+            if (color === "mqtt line" && dashes[0] === 0)
+              canvas.mqttWidths.add(width);
+          },
+          set: (_target, name, value: string | number) => {
+            if (name === "strokeStyle") color = String(value);
+            if (name === "lineWidth") width = Number(value);
+            return true;
+          },
+        },
+      );
+      canvas = Object.assign(
+        {
+          dataset: {},
+          drawn: 0,
+          strokes: new Set<string>(),
+          widths: new Set<number>(),
+          mqttWidths: new Set<number>(),
+          clientWidth: 400,
+          clientHeight: 300,
+          setAttribute: () => {},
+          getContext: () => context,
+        },
+        { remove: vi.fn() },
+      );
+      return canvas;
+    },
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+/** Frames that ran in this time. */
+async function run(milliseconds: number): Promise<number> {
+  const before = frames;
+  await vi.advanceTimersByTimeAsync(milliseconds);
+  return frames - before;
+}
+
+it("draws a packet with its record, and then stops completely", async () => {
+  const started: string[] = [];
+  const player = createPacketPlayer(overlay(), (id) => started.push(id));
+  expect(await run(500)).toBe(0);
+  player.play(flight("one", "b", false));
+  await run(500);
+  expect(started).toEqual(["one"]);
+  expect(canvas.dataset).toMatchObject({ moving: "1", paths: "a unknown b" });
+  expect(canvas.drawn).toBeGreaterThan(0);
+  await run(5_000);
+  expect(canvas.dataset).toMatchObject({ moving: "0", paths: "" });
+  expect(await run(5_000)).toBe(0);
+  player.dispose();
+  expect(canvas.remove).toHaveBeenCalled();
+});
+
+it("moves at most three packets, and lets at most five wait", async () => {
+  const started: string[] = [];
+  const player = createPacketPlayer(overlay(), (id) => started.push(id));
+  const taken = Array.from({ length: 12 }, (_, index) =>
+    player.play({
+      id: String(index),
+      origin: "a",
+      // Long enough to still move when the next ones start.
+      steps: Array.from({ length: 9 }, () => [
+        { from: "a", to: "b", known: false },
+      ]),
+    }),
+  );
+  expect(taken.filter(Boolean)).toHaveLength(8);
+  expect(started).toEqual(["0"]);
+  await run(1_100);
+  expect(started).toEqual(["0", "1"]);
+  await run(5_000);
+  expect(started).toEqual(["0", "1", "2"]);
+  expect(canvas.dataset.moving).toBe("3");
+  player.stop();
+  expect(canvas.dataset.moving).toBe("0");
+  await run(20_000);
+  expect(started).toHaveLength(3);
+  player.dispose();
+});
+
+it("shows the whole path without movement when the device asks for less", async () => {
+  lessMotion = true;
+  const player = createPacketPlayer(overlay(), () => {});
+  player.play(flight("one"));
+  expect(await run(1_000)).toBeLessThanOrEqual(2);
+  expect(canvas.dataset.paths).toBe("a to b");
+  await run(1_000);
+  expect(canvas.dataset.paths).toBe("");
+  player.dispose();
+});
+
+it("points to an asked radio until it answers, or for a minute", async () => {
+  const player = createPacketPlayer(overlay(), () => {});
+  const ask = (id: string): Flight => ({
+    id,
+    origin: "a",
+    steps: [],
+    asks: "c",
+  });
+  player.play(ask("one"));
+  await run(5_000);
+  expect(canvas.dataset).toMatchObject({ moving: "0", asked: "a to c" });
+  expect(canvas.strokes).toContain("line 2 8");
+  // The line rests, so nothing is drawn again.
+  expect(await run(5_000)).toBe(0);
+  player.play({ ...flight("reply", "b"), answers: "one" });
+  await run(100);
+  expect(canvas.dataset.asked).toBe("");
+  player.play(ask("two"));
+  await run(5_000);
+  expect(canvas.dataset.asked).toBe("a to c");
+  await run(60_000);
+  expect(canvas.dataset.asked).toBe("");
+  player.play(ask("three"));
+  await run(5_000);
+  player.stop();
+  expect(canvas.dataset.asked).toBe("");
+  player.dispose();
+});
+
+it("names the drawn request until the answer finishes or the request expires", async () => {
+  const visible = vi.fn();
+  const player = createPacketPlayer(overlay(), () => {}, visible);
+  const request = { id: "request", origin: "a", asks: "c", steps: [] };
+  player.play(request);
+  await run(5_000);
+  expect(visible.mock.lastCall).toEqual([request]);
+  const answer = { ...flight("reply"), answers: request.id };
+  player.play(answer);
+  await run(100);
+  expect(visible.mock.lastCall).toEqual([answer]);
+  await run(5_000);
+  expect(visible.mock.lastCall).toEqual([null]);
+  player.play(request);
+  await run(60_100);
+  expect(visible.mock.lastCall).toEqual([null]);
+  player.dispose();
+});
+
+it("keeps a traced route on the map, and draws it again only with the map", async () => {
+  const player = createPacketPlayer(overlay(), () => {});
+  player.trace({
+    from: "a",
+    to: "c",
+    legs: null,
+    sending: true,
+    moving: false,
+  });
+  await run(100);
+  expect(canvas.dataset).toMatchObject({ trace: "asked", paths: "" });
+  await run(4_000);
+  expect(await run(5_000)).toBe(0);
+  player.trace({
+    from: "a",
+    to: "c",
+    legs: [
+      { from: "a", to: "b", known: true },
+      { from: "b", to: "gone", known: true },
+      { from: "b", to: "c", known: false },
+    ],
+    sending: false,
+    moving: true,
+  });
+  await run(10_000);
+  expect(canvas.dataset).toMatchObject({
+    trace: "answered",
+    paths: "a to b, b unknown c",
+  });
+  expect(await run(5_000)).toBe(0);
+  const before = frames;
+  rest?.(true);
+  await run(1_000);
+  expect(frames - before).toBeLessThanOrEqual(2);
+  expect(frames).toBeGreaterThan(before);
+  player.trace(null);
+  await run(100);
+  expect(canvas.dataset).toMatchObject({ trace: "", paths: "" });
+  player.dispose();
+});
+
+it("settles a moving traceroute when live playback stops", async () => {
+  const player = createPacketPlayer(overlay(), () => {});
+  player.trace({
+    from: "a",
+    to: "c",
+    legs: [
+      { from: "a", to: "b", known: true },
+      { from: "b", to: "c", known: true },
+    ],
+    sending: false,
+    moving: true,
+  });
+  await run(100);
+  player.stop();
+  await run(100);
+  expect(canvas.dataset.paths).toBe("a to b, b to c");
+  expect(await run(1000)).toBe(0);
+  player.dispose();
+});
+
+it.each([true, false])(
+  "draws each hop of a route by its own way, moving: %s",
+  async (moving) => {
+    const player = createPacketPlayer(overlay(), () => {});
+    const trace = (legs: Leg[]) =>
+      player.trace({ from: "a", to: "c", legs, sending: false, moving });
+    trace([{ from: "a", to: "b", known: true, snr_db: -1 }]);
+    await run(5_000);
+    expect(canvas.strokes).toEqual(new Set(["edge", "line"]));
+    canvas.strokes.clear();
+    trace([
+      { from: "a", to: "b", known: true, snr_db: -1 },
+      { from: "b", to: "c", known: true, mqtt: true },
+      { from: "c", to: "a", known: false },
+    ]);
+    await run(10_000);
+    expect(canvas.dataset.paths).toBe("a to b, b mqtt c, c unknown a");
+    // Only the edge of the dots over MQTT is one whole line.
+    expect(canvas.strokes).toEqual(
+      new Set([
+        "edge",
+        "line",
+        "mqtt line",
+        "mqtt line 0 8",
+        "edge 2 8",
+        "line 2 8",
+      ]),
+    );
+    player.dispose();
+  },
+);
+
+it("widens a settled trace with no measured signal when zooming out", async () => {
+  const player = createPacketPlayer(overlay(), () => {});
+  player.trace({
+    from: "a",
+    to: "b",
+    legs: [{ from: "a", to: "b", known: true }],
+    sending: false,
+    moving: false,
+  });
+  await run(100);
+  expect(canvas.strokes.has("muted")).toBe(true);
+  expect(Math.max(...canvas.widths)).toBe(3);
+  canvas.widths.clear();
+  zoom = 10.15;
+  rest?.(false);
+  await run(100);
+  expect(Math.max(...canvas.widths)).toBeCloseTo(4.45);
+  canvas.widths.clear();
+  zoom = 9;
+  rest?.(false);
+  await run(100);
+  expect(Math.max(...canvas.widths)).toBeCloseTo(6.45);
+  canvas.widths.clear();
+  zoom = Number.NaN;
+  rest?.(false);
+  await run(100);
+  expect(Math.max(...canvas.widths)).toBe(3);
+  player.dispose();
+});
+
+it("keeps the MQTT playback stroke at the route width when zoomed out", async () => {
+  zoom = 9;
+  const player = createPacketPlayer(overlay(), () => {});
+  player.trace({
+    from: "a",
+    to: "b",
+    legs: [{ from: "a", to: "b", known: true, mqtt: true }],
+    sending: false,
+    moving: false,
+  });
+  await run(100);
+  expect(canvas.mqttWidths).toEqual(new Set([7.2]));
+  player.dispose();
+});
+
+it("uses the reported signal of each hop to size a settled trace", async () => {
+  const player = createPacketPlayer(overlay(), () => {});
+  player.trace({
+    from: "a",
+    to: "c",
+    legs: [
+      { from: "a", to: "b", known: true, snr_db: -16 },
+      { from: "b", to: "c", known: true, snr_db: 0 },
+    ],
+    sending: false,
+    moving: false,
+  });
+  await run(100);
+  expect([...canvas.widths].some((width) => Math.abs(width - 2.5) < 0.01)).toBe(
+    true,
+  );
+  expect(Math.max(...canvas.widths)).toBe(5);
+  player.dispose();
+});
+
+it("keeps a requested route visible during and after playback with either traffic line hidden", async () => {
+  const mapOverlay = overlay();
+  const player = createPacketPlayer(mapOverlay, () => {});
+  player.setVisibility({ radio: false, mqtt: false });
+  player.trace({
+    from: "a",
+    to: "a",
+    legs: [
+      { from: "a", to: "b", known: true, snr_db: -1 },
+      { from: "b", to: "c", known: true, mqtt: true },
+      { from: "c", to: "a", known: false, transportUnknown: true },
+    ],
+    sending: false,
+    moving: true,
+  });
+  expect(await run(100)).toBeGreaterThan(1);
+  expect(canvas.dataset.paths).toBe("a to b, b mqtt c, c unknown a");
+  await run(10_000);
+  expect(canvas.strokes.has("mqtt line 0 8")).toBe(true);
+  expect(canvas.strokes.has("line")).toBe(true);
+  for (const flags of [
+    { radio: true, mqtt: false },
+    { radio: false, mqtt: true },
+    { radio: true, mqtt: true },
+  ]) {
+    player.setVisibility(flags);
+    canvas.strokes.clear();
+    await run(100);
+    expect(canvas.dataset.paths).toBe("a to b, b mqtt c, c unknown a");
+    expect(canvas.strokes.has("mqtt line 0 8")).toBe(true);
+    expect(canvas.strokes.has("line")).toBe(true);
+  }
+  expect(mapOverlay.reveal).toHaveBeenCalledTimes(1);
+  player.dispose();
+});
+
+it("keeps observations of traceroutes visible while filtering ordinary packets", async () => {
+  lessMotion = true;
+  const player = createPacketPlayer(overlay(), () => {});
+  player.setVisibility({ radio: false, mqtt: false });
+  player.play(flight("ordinary"));
+  await run(100);
+  expect(canvas.dataset.paths).toBe("");
+  expect(canvas.strokes.size).toBe(0);
+  player.play({
+    id: "trace",
+    traced: true,
+    origin: "a",
+    steps: [
+      [{ from: "a", to: "b", known: true }],
+      [{ from: "b", to: "c", known: true, mqtt: true }],
+    ],
+  });
+  await run(1_100);
+  expect(canvas.dataset.paths).toBe("a to b, b mqtt c");
+  expect(canvas.strokes.has("mqtt line 0 8")).toBe(true);
+  player.dispose();
+});
+
+it("hides an unclassified question line without dismissing its request caption", async () => {
+  const visible = vi.fn();
+  const player = createPacketPlayer(overlay(), () => {}, visible);
+  const request = { id: "ask", origin: "a", steps: [], asks: "c" };
+  player.setVisibility({ radio: false, mqtt: false });
+  player.play(request);
+  await run(500);
+  expect(canvas.dataset.asked).toBe("");
+  expect(canvas.strokes.size).toBe(0);
+  expect(visible.mock.lastCall).toEqual([request]);
+  player.setVisibility({ radio: true, mqtt: false });
+  await run(100);
+  expect(canvas.dataset.asked).toBe("");
+  expect(canvas.strokes.size).toBe(0);
+  player.setVisibility({ radio: true, mqtt: true });
+  await run(100);
+  expect(canvas.dataset.asked).toBe("a to c");
+  expect(canvas.strokes.has("line 2 8")).toBe(true);
+  player.dispose();
+});

@@ -1,0 +1,17 @@
+dialog h2 {
+  margin-block-end: var(--space-4);
+}
+dialog {
+  inline-size: min(32rem, calc(100% - 2rem));
+  max-block-size: calc(100dvh - 2rem);
+  padding: var(--space-6);
+  border: var(--stroke-hairline) solid var(--color-border-control);
+  border-radius: var(--radius-panel);
+  color: var(--color-text-primary);
+  background: var(--color-background-raised);
+  box-shadow: var(--shadow-modal);
+  overflow-y: auto;
+}
+dialog::backdrop {
+  background: var(--color-overlay-scrim);
+}

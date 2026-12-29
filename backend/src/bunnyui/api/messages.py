@@ -1,0 +1,212 @@
+"""Conversations, message text, read positions, and what is stored."""
+
+from typing import Annotated
+
+from bunnyui.api.context import Context, idempotency_key, permissions_policy, policy
+from bunnyui.api.schemas import Input
+from bunnyui.domain.auth import AuthError, Principal
+from bunnyui.domain.message_views import (
+    MAX_MESSAGE_PAGE,
+    Conversation,
+    ConversationList,
+    Message,
+    MessagePage,
+    MessagePolicy,
+    MessageSenders,
+    ReadPosition,
+)
+from bunnyui.services.messages import (
+    DELETE_PERMISSIONS,
+    READ,
+    SEND_PERMISSIONS,
+    STORAGE_PERMISSIONS,
+    MessageService,
+)
+from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import Field
+
+Revision = Annotated[int, Field(ge=0, lt=2**31)]
+Name = Annotated[str, Field(min_length=1, max_length=120)]
+
+
+class ReadInput(Input):
+    sequence: Annotated[int, Field(ge=0, lt=2**63)]
+
+
+class OpenConversationInput(Input):
+    source_id: Name
+    node_id: Name
+
+
+class SendInput(Input):
+    source_id: Name
+    # The service counts bytes. This limit only refuses what could never fit.
+    text: Annotated[str, Field(min_length=1, max_length=200)]
+    # The message that this one answers, or reacts to.
+    reply_to: Annotated[str | None, Field(min_length=1, max_length=80)] = None
+    tapback: bool = False
+    epoch: Annotated[str, Field(min_length=36, max_length=36)]
+
+
+class ConversationStorageInput(Input):
+    revision: Revision
+    stores_text: bool
+
+
+class MessagePolicyInput(Input):
+    revision: Revision
+    store_direct: bool
+
+
+def service(context: Context) -> MessageService:
+    if context.messages is None:
+        raise AuthError("message_service_unavailable", 503)
+    return context.messages
+
+
+def router(context: Context) -> APIRouter:
+    routes = APIRouter(prefix="/api/v1")
+    reader, admin = context.require(READ), context.require("admin")
+    sender = context.require("messages:send")
+    also_reads = [Depends(reader)]
+
+    @routes.get("/conversations", response_model=ConversationList, openapi_extra=policy(READ))
+    def conversations(principal: Annotated[Principal, Depends(reader)]) -> ConversationList:
+        return service(context).conversations(principal)
+
+    @routes.post(
+        "/conversations",
+        response_model=Conversation,
+        dependencies=also_reads,
+        openapi_extra=permissions_policy(SEND_PERMISSIONS, retried=False),
+    )
+    def open_direct(
+        value: OpenConversationInput,
+        principal: Annotated[Principal, Depends(sender)],
+    ) -> Conversation:
+        return service(context).open_direct(principal, value.source_id, value.node_id)
+
+    @routes.get(
+        "/conversations/{conversation_id}/messages",
+        response_model=MessagePage,
+        openapi_extra=policy(READ),
+    )
+    def page(
+        conversation_id: str,
+        principal: Annotated[Principal, Depends(reader)],
+        before: Annotated[str | None, Query(max_length=80)] = None,
+        limit: Annotated[int, Query(ge=1, le=MAX_MESSAGE_PAGE)] = 50,
+    ) -> MessagePage:
+        return service(context).page(principal, conversation_id, before, limit)
+
+    @routes.get(
+        "/conversations/{conversation_id}/senders",
+        response_model=MessageSenders,
+        dependencies=also_reads,
+        openapi_extra=permissions_policy(SEND_PERMISSIONS, retried=False),
+    )
+    def senders(
+        conversation_id: str, principal: Annotated[Principal, Depends(sender)]
+    ) -> MessageSenders:
+        return service(context).senders(principal, conversation_id)
+
+    @routes.post(
+        "/conversations/{conversation_id}/messages",
+        response_model=Message,
+        status_code=202,
+        dependencies=also_reads,
+        openapi_extra=permissions_policy(SEND_PERMISSIONS),
+    )
+    def send(
+        conversation_id: str,
+        value: SendInput,
+        request: Request,
+        principal: Annotated[Principal, Depends(sender)],
+    ) -> Message:
+        return service(context).send(
+            principal, conversation_id, request_key=idempotency_key(request), **value.model_dump()
+        )
+
+    @routes.put(
+        "/conversations/{conversation_id}/read",
+        response_model=ReadPosition,
+        openapi_extra=policy(READ),
+    )
+    def read(
+        conversation_id: str,
+        value: ReadInput,
+        principal: Annotated[Principal, Depends(reader)],
+    ) -> ReadPosition:
+        return service(context).read(principal, conversation_id, value.sequence)
+
+    @routes.put(
+        "/conversations/{conversation_id}/storage",
+        response_model=Conversation,
+        dependencies=also_reads,
+        openapi_extra=permissions_policy(STORAGE_PERMISSIONS),
+    )
+    def store_channel(
+        conversation_id: str,
+        value: ConversationStorageInput,
+        request: Request,
+        principal: Annotated[Principal, Depends(admin)],
+    ) -> Conversation:
+        return service(context).store_channel(
+            principal, conversation_id, value.revision, value.stores_text, idempotency_key(request)
+        )
+
+    @routes.put(
+        "/message-policies/{network_id}",
+        response_model=MessagePolicy,
+        dependencies=also_reads,
+        openapi_extra=permissions_policy(STORAGE_PERMISSIONS),
+    )
+    def store_direct(
+        network_id: str,
+        value: MessagePolicyInput,
+        request: Request,
+        principal: Annotated[Principal, Depends(admin)],
+    ) -> MessagePolicy:
+        return service(context).store_direct(
+            principal, network_id, value.revision, value.store_direct, idempotency_key(request)
+        )
+
+    @routes.delete(
+        "/messages/{message_id}/text",
+        status_code=204,
+        dependencies=also_reads,
+        openapi_extra=permissions_policy(DELETE_PERMISSIONS),
+    )
+    def delete_message(
+        message_id: str, request: Request, principal: Annotated[Principal, Depends(admin)]
+    ) -> Response:
+        service(context).delete_message(principal, message_id, idempotency_key(request))
+        return Response(status_code=204)
+
+    @routes.delete(
+        "/conversations/{conversation_id}/text",
+        status_code=204,
+        dependencies=also_reads,
+        openapi_extra=permissions_policy(DELETE_PERMISSIONS),
+    )
+    def delete_conversation_text(
+        conversation_id: str, request: Request, principal: Annotated[Principal, Depends(admin)]
+    ) -> Response:
+        service(context).delete_conversation_text(
+            principal, conversation_id, idempotency_key(request)
+        )
+        return Response(status_code=204)
+
+    @routes.delete(
+        "/message-text",
+        status_code=204,
+        dependencies=also_reads,
+        openapi_extra=permissions_policy(DELETE_PERMISSIONS),
+    )
+    def delete_all_text(
+        request: Request, principal: Annotated[Principal, Depends(admin)]
+    ) -> Response:
+        service(context).delete_all_text(principal, idempotency_key(request))
+        return Response(status_code=204)
+
+    return routes

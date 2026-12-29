@@ -1,0 +1,37 @@
+td > code {
+  display: block;
+}
+.table-scroll {
+  overflow-x: auto;
+  margin-block-start: var(--space-5);
+  scroll-padding: var(--space-4);
+}
+table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--typography-role-bodySmall-size);
+}
+caption {
+  color: var(--color-text-secondary);
+  text-align: start;
+  padding-block-end: var(--space-4);
+  font-size: var(--typography-role-caption-size);
+}
+th,
+td {
+  padding: var(--space-4);
+  text-align: start;
+  vertical-align: top;
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+th {
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+  font-weight: 500;
+  overflow-wrap: normal;
+}
+/* The region scrolls sideways, so a word stays whole. A long ID still breaks. */
+.table-scroll td,
+.table-scroll td :not(code) {
+  overflow-wrap: break-word;
+}

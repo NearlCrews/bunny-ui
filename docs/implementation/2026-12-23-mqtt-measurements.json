@@ -1,0 +1,829 @@
+{
+  "host": {
+    "affinity_cpus": 16,
+    "cpu_model": "AMD Ryzen 7 3800X 8-Core Processor",
+    "kernel": "6.18.68-2-lts",
+    "logical_cpus": 16,
+    "machine": "x86_64",
+    "package_versions": {
+      "alembic": "1.20.1",
+      "cryptography": "51.0.1",
+      "protobuf": "7.37.1",
+      "psycopg": "3.3.11",
+      "sqlalchemy": "2.1.10"
+    },
+    "physical_memory_bytes": 33581875200,
+    "postgres_block_size": 8192,
+    "postgres_server_version": "19.0 (Debian 19.0-2.pgdg13+1)",
+    "python": "3.14.10",
+    "system": "Linux"
+  },
+  "input": {
+    "categories": {
+      "invalid_envelope": 50,
+      "known_key": 100,
+      "map_report": 50,
+      "neighbor_info": 100,
+      "node_info": 150,
+      "opaque": 150,
+      "position": 150,
+      "retained": 100,
+      "telemetry": 150
+    },
+    "configured_networks": 1,
+    "configured_sources": 1,
+    "deliveries": 1000,
+    "fictional_gateway_claims": 2,
+    "fictional_radio_senders": 51,
+    "known_key_fixture": "plugins/meshtastic_mqtt/fixtures/openssl-ctr.json",
+    "received_since": "2026-12-23T12:00:00+00:00",
+    "received_until_exclusive": "2026-12-23T12:16:40+00:00",
+    "sha256": "a09000973978e52ab0459520ca9acaf34846a02677ef84e1b805553de1166073"
+  },
+  "kind": "synthetic isolated fixture measurement",
+  "limitations": [
+    "One Linux host and one local fixture PostgreSQL instance; no overall throughput, disk-growth forecast, radio, or hardware claim.",
+    "No real broker/socket, transport, network latency, spool, TLS, or source-supervisor cost; production decoder and durable pipeline only.",
+    "Known-key inputs repeat one independent OpenSSL interoperability vector across two gateway claims; this is not 100 distinct encrypted packets.",
+    "Serial append transactions finish before batched projection. Timings exclude fixture setup, migration, configuration, and report serialization.",
+    "Post-projection physical allocation includes indexes, TOAST, unused page space, and dead versions before VACUUM. WAL and catalog storage excluded.",
+    "Small-sample allocation and metadata duplication affect amortized bytes. Retention, rollups, long-duration growth, and planner work remain future work.",
+    "Input receive times are fixed synthetic claims. Current host UTC determines migration precreated partitions and operational service timestamps.",
+    "Five sequential workspace queries share an already used database cache; the first query is not a cold-disk benchmark.",
+    "The separate actual-worker scenario drains a finite pre-admitted backlog. Sustained concurrent ingestion and eight-source process/container memory remain unmeasured."
+  ],
+  "measured_at": "2026-12-23T20:13:42.026567+00:00",
+  "reproduce": "HOPTRELLIS_TEST_DATABASE_CONFIG=<owned-loopback-fixture.json> flock /tmp/hop-trellis-m3a/heavy.lock .venv/bin/python scripts/measure_mqtt.py",
+  "research": [
+    {
+      "method": "Context7 PostgreSQL 19 documentation",
+      "supports": "pg_total_relation_size includes indexes and TOAST; partition storage requires summing physical children",
+      "url": "https://www.postgresql.org/docs/19/functions-admin.html",
+      "verified": "2026-12-23"
+    }
+  ],
+  "results": {
+    "accepted": 950,
+    "count_contract": {
+      "excluded_observations": 150,
+      "logical_packets": 701,
+      "receptions": 800
+    },
+    "decode_states": {
+      "decoded_by_gateway": 700,
+      "decrypted_by_hoptrellis": 100,
+      "encrypted_no_matching_key": 150
+    },
+    "ingest_classes": {
+      "live": 800,
+      "map_report": 50,
+      "retained": 100
+    },
+    "invalid": 50,
+    "invalid_reasons": {
+      "envelope_size_limit": 15,
+      "malformed_envelope": 20,
+      "topic_envelope_mismatch": 15
+    },
+    "workspace_bounds": {
+      "link_limit": 10000,
+      "links_truncated": false,
+      "node_limit": 5000,
+      "nodes_truncated": false,
+      "total_links": 152,
+      "total_nodes": 53,
+      "total_traffic": 801,
+      "traffic_limit": 200,
+      "traffic_truncated": true
+    },
+    "workspace_json_bytes": 463421,
+    "workspace_statistics": {
+      "excluded_observations": 150,
+      "link_samples": 1000,
+      "logical_packets": 701,
+      "nodes": 53,
+      "positioned_nodes": 50,
+      "receptions": 800,
+      "sources": 1
+    }
+  },
+  "schema_cleanup_completed": true,
+  "source_sha256": {
+    "backend/migrations/env.py": "a48276eb9acc4053021774527b977192c5b69806faf014087da52957c3c15bf9",
+    "backend/migrations/versions/20261223_01_foundation.py": "95fba881fc2045d5a61d5b1e672fabd919fc6fcfa7f564ca1ca461548f1d397c",
+    "backend/migrations/versions/20261223_02_auth.py": "27d5944901388e895c0bf8eba28b45c8065db63aef0f487c40da1686604da519",
+    "backend/migrations/versions/20261223_03_replay.py": "03b9ef71a71576ca8ee092fbd6a3ba550595a8fd1bd59737cfb561d3a247f7f4",
+    "backend/migrations/versions/20261223_04_sources.py": "1a369a54f6513b98723a5308db52ce0d4f3b48c6d7a8180d365eb7c8fd4948b8",
+    "backend/migrations/versions/20261223_05_ingestion.py": "b69dbe31944e1bce4b749c42271ef9f55133927a587c327d17842822a93e7023",
+    "backend/src/hoptrellis/api/app.py": "3e1e26f81a1d3ad9942c999361b1e036f2ad9474ad27d00330e1e5f6d8cb42df",
+    "backend/src/hoptrellis/api/auth.py": "31d654dfe8755591ca5dc52afa635dd186fa2263e72b424ccf86ee801855c2eb",
+    "backend/src/hoptrellis/api/context.py": "5963e71b3839250a5f2e32062e8ae5adfb570399889d03c79da12dec36e7819c",
+    "backend/src/hoptrellis/api/errors.py": "03bfee2e0fcc2ed703c28f386f0b914da9dbcf8dd035dee4fd55324bfaae9fbd",
+    "backend/src/hoptrellis/api/events.py": "8963f64d5b127f8ea775561957ebe855949c9c35eeabfb3822198d3afdf04dd1",
+    "backend/src/hoptrellis/api/middleware.py": "f1576f5060178889c481cb75854867d7a29a69752da925b2e76d347b44d8cb8f",
+    "backend/src/hoptrellis/api/observations.py": "df607037b0fe9b838a2ad7abfc9ffead4015892f9a6d17ae5fa3e2c01e3ab358",
+    "backend/src/hoptrellis/api/pagination.py": "743118cb21b4dc7c53c008ca00ac02efa3072f1ecfddba3d53b821b16ffe7c7e",
+    "backend/src/hoptrellis/api/schemas.py": "8e1e033924603cfdb087651f5d85ef984adedf4a756253a24bc0f33c4c8e6844",
+    "backend/src/hoptrellis/api/sources.py": "1ef5352debc4743638c4808dc710483ace7111e96e9858dab100834384164171",
+    "backend/src/hoptrellis/domain/auth.py": "d623f55ee8587faf4ed7e30e7bebdadc73fa2b6f24acf6cef64d30dd7a1ea792",
+    "backend/src/hoptrellis/domain/ingestion.py": "4ba0711666ab1cccc480754659a53064044e254cbde82127805dcc73bffc8cf3",
+    "backend/src/hoptrellis/domain/observations.py": "918af68b1280998f2a28f7afcb689d6b04a91240ec519398b7aea1b0f4279611",
+    "backend/src/hoptrellis/domain/plugins.py": "8afa02499f30660e35559c0d39b801a8c493371237b41aabd09838aa7deecc63",
+    "backend/src/hoptrellis/domain/positions.py": "be214c0610d30025640150e79c1a12a07d0ccfcdc2c5f53077441c3dbcbaa342",
+    "backend/src/hoptrellis/domain/secrets.py": "d08fe0147a06ba35c3cbdec3179be9422921ea89db5bba93664db18529e32e02",
+    "backend/src/hoptrellis/domain/sources.py": "4bf4cc0c1bdd3e0d2284e6cd628c4621c52887deb95d2c427612827212882ac0",
+    "backend/src/hoptrellis/domain/workspace.py": "81d5caefe87c9192dce13b0e4215c5db975bf2c6f11ca227c0c8911d983aa617",
+    "backend/src/hoptrellis/domain/workspace_query.py": "c6ab18207bc2ca03df2b663fed62fd4076dca2c208f0ef0c7f2739c189b3066f",
+    "backend/src/hoptrellis/ports/auth.py": "11aee5c0bab3f51e2ba62d1eaa0afeb6ac5f50c14dde732208754261a3c0950d",
+    "backend/src/hoptrellis/ports/observations.py": "5cb415a6730516a55fb07a279be1e2fff086a4f90e3b1fae4d5ad27205971060",
+    "backend/src/hoptrellis/ports/plugins.py": "797e4f7e762c42030780d2850d81f26d74f71ab1c529c3e43b41eb9c8926dfe5",
+    "backend/src/hoptrellis/ports/secrets.py": "a37c3078d5f9e6f73295f9238ffe886e4027989111e71cf4e57d9cb321999f78",
+    "backend/src/hoptrellis/ports/sources.py": "c9d326d432ac8cc714a7df2c53ea8132ec3ac362f056e6192348836152da0b46",
+    "backend/src/hoptrellis/runtime/cli.py": "29b4dec28b25d962f8a213b7e57b386bbfe6b12a1ea6e9c8b8aadbb139f9f6f4",
+    "backend/src/hoptrellis/runtime/composition.py": "cde254742bce3c62a5e4ca7ec53828b4b99cce7034407a3844ef8bf5ce4be758",
+    "backend/src/hoptrellis/runtime/config.py": "5c93911de8b855ab8e287e7c67c72c9a95c290de902ef449ebf5dc348789baf3",
+    "backend/src/hoptrellis/runtime/logging.py": "a65e8dc90b6987fe61662352cf24807229818d0f16b37912d1d169de5dc5986b",
+    "backend/src/hoptrellis/runtime/mqtt_source.py": "666ec2790687d3500bead5b750abdfb363a76ad2196efb5afca507dd4772cb79",
+    "backend/src/hoptrellis/runtime/roles.py": "82c89fa51d988d1b0bd2cf18b0cc63807f1203e438f97b898a4998855ac71181",
+    "backend/src/hoptrellis/runtime/source_supervisor.py": "f0411c4648f13b712a15de45de40a80b37f1fa65959bfe1c97d194272f062473",
+    "backend/src/hoptrellis/runtime/spool.py": "56ae57bde2e7cd9b6062adafa3685005954df33f14243f9619c66926ca574a03",
+    "backend/src/hoptrellis/security/__init__.py": "fe15c2030a9ce67b6c2f73406a50731a3815b0a8c6c3574451ce463585dc136d",
+    "backend/src/hoptrellis/security/passwords.py": "0f23ae079d341785e5fafb3ee40e1d548bf821ec340c1686b31cecb0b5c1db91",
+    "backend/src/hoptrellis/security/secret_fingerprints.py": "760b6f440dd2e5a7a4e659dff95cfa821b75f0daf28acc19f3552fe6146c415f",
+    "backend/src/hoptrellis/security/secrets.py": "aa630a018c8199bda2071fd543e7b4cae341e7ffef98e88e811803f1ab438894",
+    "backend/src/hoptrellis/services/auth.py": "d079a7a5c89ae0f97373e82754c0d8721d2beb5bcef597555dee9850a48498f4",
+    "backend/src/hoptrellis/services/observations.py": "d534d82b8015a75e5f33482c3e182f7081ea7c5b36f7790c7a9dac5cfcad3cea",
+    "backend/src/hoptrellis/services/plugins.py": "bbc2d457d428acf13d7384b05f2c4dc20bb6981c155dcac5d6b6b02634e2989e",
+    "backend/src/hoptrellis/services/sources.py": "9e2d42bc5b36a79e18c0ffb1f87cd6288bdbec656151fa59f31eccaed7616f7e",
+    "backend/src/hoptrellis/storage/auth.py": "bf48178947d8bf59284f41e8c573017360976d32d376c9588b5bc70fe2dd7d2e",
+    "backend/src/hoptrellis/storage/auth_tables.py": "5c068c423dde6037799ae4d5b191a9caefc3ea7371ea84c1fb426718cd637b1b",
+    "backend/src/hoptrellis/storage/database.py": "99c611c9a3a56b56d1dbcc6844af593c8fb0a40a4b726ab50e7e0a5ed5fa1917",
+    "backend/src/hoptrellis/storage/ingest_tables.py": "6cd4fb663c6a869f4d1dabf202677428c6ec4bdbf9adafa041bc42394ad836dd",
+    "backend/src/hoptrellis/storage/ingestion.py": "532e418229f1e0172f1b63c1493c3617257874598324e0c7371df3ce6cde1daa",
+    "backend/src/hoptrellis/storage/migrations.py": "b71b13ef0a0826c9dd1c3ad6c607b511f47bddbf71ea2cf31a7d5bb5b98de4bf",
+    "backend/src/hoptrellis/storage/models.py": "daed0213c816e274111562ebd92c386e9d9f9a7d72aad6cb445814498035e108",
+    "backend/src/hoptrellis/storage/observations.py": "b903bfbaa124e68f7e290a407dfb259343110b886dfe4639718b1da5c05cad95",
+    "backend/src/hoptrellis/storage/projector.py": "d44329ca9e5521fc9efe90dfce8033e91ddfc68e7b7cc06c2281baaedaf56e06",
+    "backend/src/hoptrellis/storage/replay.py": "d6a6066e4dee3a63fce7ab3fff157c40f3f51e4ab610cdc76e1600ba103cad1c",
+    "backend/src/hoptrellis/storage/source_projection.py": "e60fbb86875f3fb10ac7290a2bc8c408870df1b5df9778854e635a4db604d0f6",
+    "backend/src/hoptrellis/storage/source_runtime.py": "ed7d4bc6b04951e1cc7e5416679381d9bde778e72e7f0d3b209e8ec770c2e73f",
+    "backend/src/hoptrellis/storage/source_tables.py": "61d706e76837e012abb825a4677005d0c35ed235a26e3d966dabf4d24c8371b9",
+    "backend/src/hoptrellis/storage/sources.py": "3bae80e76116b7999564c8892e4cf4cd0ab010dbb523ea0683193b7a37fddad4",
+    "backend/src/hoptrellis/storage/workspace.py": "6a2a89d38bf30fd602e87e3cabe1b41bb451dfe396b6b5ac36f10eb9660ed7f0",
+    "plugins/meshtastic_mqtt/fixtures/openssl-ctr.json": "59f14bb4756b6f2a1ac757e9fcd15e4ef372cdd2976066effc220917bb72b5db",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/__init__.py": "53fe92804935575e04f55dfc7bcf3e789c25ea48414397a41ebd5678b1633ea8",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/channel.py": "2c7ae294a6e3bee41bfeb916254a5c8eba8c6d0c6d854716e988c7b75925a92c",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/decoder.py": "175d4e196ab8ce1cb3bbf05121f6680f620717fd4814cc4af9b1eca91a411b77",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/generated/__init__.py": "a5c152489d5e89f2d5f5a22950c421dc2abcc201844ddb14674addeb3d83ecf4",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/generated/meshtastic/__init__.py": "a5c152489d5e89f2d5f5a22950c421dc2abcc201844ddb14674addeb3d83ecf4",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/generated/meshtastic/atak_pb2.py": "9b72fb8a7deb2d8e9e70b5daeaebcfd934d381bf5f04a5243fb53d4f9f2b3aa7",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/generated/meshtastic/channel_pb2.py": "73c4e0b8b982f17110748df2ef84873e0a20e6cddaae82ef19cc5c835e9aa0a3",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/generated/meshtastic/config_pb2.py": "a811f07a5cf6ae0a869b121484deba06ddfd63d1357cfb9f8aae4827dfe04813",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/generated/meshtastic/device_ui_pb2.py": "56f7b555e3bed79c351ac1b004444f62d8e79f8c1049db15917ab2434112fb99",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/generated/meshtastic/field_metadata_pb2.py": "05e2268c5a0aecb01c1def92af3dd6e3616d48732af5efad02e4d0e3c8c1b3b4",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/generated/meshtastic/mesh_pb2.py": "153b72b752a9076254450f9619ee6eade3c6aeb4af46f94c28109a3908280f06",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/generated/meshtastic/module_config_pb2.py": "6594f4ddddc4239662600405c031552d9c83f2ef84bba742ed73d7a3db80fa0f",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/generated/meshtastic/mqtt_pb2.py": "76cb7569a498fe543c88f1c9eb56e18769a29cc5b2b54cd04fd8c258a4aa6e2a",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/generated/meshtastic/portnums_pb2.py": "8baf308b4eaaf664c8d491410e15199137dc94312b2467cf34a5a2ef462a0d5a",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/generated/meshtastic/telemetry_pb2.py": "5e91624db1c5851ca86715e4923ff338598b59b1fab9178cd3611e8c4f5a4f57",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/generated/meshtastic/xmodem_pb2.py": "a02b342da4db8d827ff0b1dddcd5822aa2ce6618a0556dd872af22d09855320c",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/metadata.py": "b66a540b2bb6824ac1a6c9837a1b69b4790f38b48795e0c452fe4c5db2d82645",
+    "plugins/meshtastic_mqtt/hoptrellis_meshtastic_mqtt/transport.py": "241d6863968d4496a29ef0728cb7b51f6f98dfc4fdb84d690e1919866ff6c43f",
+    "scripts/measure_mqtt.py": "9c24b1104cf7b8bf9e1cd5ea328b65c3c973b3fb861807932e17f946d58250dd",
+    "uv.lock": "570a361aa17085012397453d5e17403c1aefb1cd5510483efe42b2c8e4c48fad"
+  },
+  "storage": {
+    "after_observation_projection": {
+      "ingest_tables_total_bytes": 6660096,
+      "physical_relations": [
+        {
+          "index_bytes": 16384,
+          "relname": "alembic_version",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 32768,
+          "relname": "auth_audit",
+          "table_bytes": 8192,
+          "total_bytes": 40960
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "auth_credential",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "auth_credential_issue",
+          "table_bytes": 0,
+          "total_bytes": 8192
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "auth_owner",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "auth_rate",
+          "table_bytes": 0,
+          "total_bytes": 8192
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "auth_session",
+          "table_bytes": 0,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "channel_config",
+          "table_bytes": 8192,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 286720,
+          "relname": "committed_work",
+          "table_bytes": 401408,
+          "total_bytes": 688128
+        },
+        {
+          "index_bytes": 278528,
+          "relname": "ingestion_receipt",
+          "table_bytes": 2613248,
+          "total_bytes": 2891776
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "link_projection",
+          "table_bytes": 8192,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 90112,
+          "relname": "logical_packet",
+          "table_bytes": 598016,
+          "total_bytes": 688128
+        },
+        {
+          "index_bytes": 32768,
+          "relname": "mqtt_source_config",
+          "table_bytes": 16384,
+          "total_bytes": 49152
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "network_config",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 32768,
+          "relname": "node_identity_projection",
+          "table_bytes": 344064,
+          "total_bytes": 376832
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "node_projection",
+          "table_bytes": 65536,
+          "total_bytes": 81920
+        },
+        {
+          "index_bytes": 311296,
+          "relname": "observation_history_20261223",
+          "table_bytes": 1449984,
+          "total_bytes": 1761280
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "observation_history_20261224",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "observation_history_20261225",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "observation_history_20261226",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "observation_history_20261227",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "observation_history_20261228",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "observation_history_20261229",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 204800,
+          "relname": "packet_key",
+          "table_bytes": 229376,
+          "total_bytes": 434176
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "position_override_removal",
+          "table_bytes": 0,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "replay_link",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "replay_packet",
+          "table_bytes": 8192,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "replay_position",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "replay_reception",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "replay_settings",
+          "table_bytes": 8192,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "runtime_state",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "source_check",
+          "table_bytes": 8192,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 32768,
+          "relname": "source_coverage",
+          "table_bytes": 8192,
+          "total_bytes": 40960
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "source_generation",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "source_health_projection",
+          "table_bytes": 16384,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "source_projection",
+          "table_bytes": 16384,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "source_request",
+          "table_bytes": 16384,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "ui_event",
+          "table_bytes": 16384,
+          "total_bytes": 32768
+        }
+      ],
+      "row_counts": {
+        "committed_work": 951,
+        "ingestion_receipt": 950,
+        "logical_packet": 801,
+        "node_identity_projection": 53,
+        "node_projection": 53,
+        "observation_history": 950,
+        "packet_key": 701,
+        "ui_event": 11
+      },
+      "schema_total_bytes": 7749632,
+      "table_group_total_bytes": {
+        "alembic_version": 24576,
+        "auth_audit": 40960,
+        "auth_credential": 24576,
+        "auth_credential_issue": 8192,
+        "auth_owner": 24576,
+        "auth_rate": 8192,
+        "auth_session": 16384,
+        "channel_config": 16384,
+        "committed_work": 688128,
+        "ingestion_receipt": 2891776,
+        "link_projection": 16384,
+        "logical_packet": 688128,
+        "mqtt_source_config": 49152,
+        "network_config": 24576,
+        "node_identity_projection": 376832,
+        "node_projection": 81920,
+        "observation_history": 1957888,
+        "packet_key": 434176,
+        "position_override_removal": 16384,
+        "replay_link": 24576,
+        "replay_packet": 16384,
+        "replay_position": 32768,
+        "replay_reception": 32768,
+        "replay_settings": 16384,
+        "runtime_state": 24576,
+        "source_check": 16384,
+        "source_coverage": 40960,
+        "source_generation": 24576,
+        "source_health_projection": 32768,
+        "source_projection": 32768,
+        "source_request": 32768,
+        "ui_event": 32768
+      }
+    },
+    "baseline_after_configuration_projection": {
+      "ingest_tables_total_bytes": 385024,
+      "physical_relations": [
+        {
+          "index_bytes": 16384,
+          "relname": "alembic_version",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 32768,
+          "relname": "auth_audit",
+          "table_bytes": 8192,
+          "total_bytes": 40960
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "auth_credential",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "auth_credential_issue",
+          "table_bytes": 0,
+          "total_bytes": 8192
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "auth_owner",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "auth_rate",
+          "table_bytes": 0,
+          "total_bytes": 8192
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "auth_session",
+          "table_bytes": 0,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "channel_config",
+          "table_bytes": 8192,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 65536,
+          "relname": "committed_work",
+          "table_bytes": 16384,
+          "total_bytes": 81920
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "ingestion_receipt",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "link_projection",
+          "table_bytes": 8192,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "logical_packet",
+          "table_bytes": 8192,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 32768,
+          "relname": "mqtt_source_config",
+          "table_bytes": 16384,
+          "total_bytes": 49152
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "network_config",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "node_identity_projection",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "node_projection",
+          "table_bytes": 8192,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "observation_history_20261223",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "observation_history_20261224",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "observation_history_20261225",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "observation_history_20261226",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "observation_history_20261227",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "observation_history_20261228",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "observation_history_20261229",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "packet_key",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "position_override_removal",
+          "table_bytes": 0,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "replay_link",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "replay_packet",
+          "table_bytes": 8192,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "replay_position",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 24576,
+          "relname": "replay_reception",
+          "table_bytes": 8192,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "replay_settings",
+          "table_bytes": 8192,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "runtime_state",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 8192,
+          "relname": "source_check",
+          "table_bytes": 8192,
+          "total_bytes": 16384
+        },
+        {
+          "index_bytes": 32768,
+          "relname": "source_coverage",
+          "table_bytes": 8192,
+          "total_bytes": 40960
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "source_generation",
+          "table_bytes": 8192,
+          "total_bytes": 24576
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "source_health_projection",
+          "table_bytes": 16384,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "source_projection",
+          "table_bytes": 16384,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "source_request",
+          "table_bytes": 16384,
+          "total_bytes": 32768
+        },
+        {
+          "index_bytes": 16384,
+          "relname": "ui_event",
+          "table_bytes": 16384,
+          "total_bytes": 32768
+        }
+      ],
+      "row_counts": {
+        "committed_work": 1,
+        "ingestion_receipt": 0,
+        "logical_packet": 0,
+        "node_identity_projection": 0,
+        "node_projection": 0,
+        "observation_history": 0,
+        "packet_key": 0,
+        "ui_event": 1
+      },
+      "schema_total_bytes": 1056768,
+      "table_group_total_bytes": {
+        "alembic_version": 24576,
+        "auth_audit": 40960,
+        "auth_credential": 24576,
+        "auth_credential_issue": 8192,
+        "auth_owner": 24576,
+        "auth_rate": 8192,
+        "auth_session": 16384,
+        "channel_config": 16384,
+        "committed_work": 81920,
+        "ingestion_receipt": 24576,
+        "link_projection": 16384,
+        "logical_packet": 16384,
+        "mqtt_source_config": 49152,
+        "network_config": 24576,
+        "node_identity_projection": 24576,
+        "node_projection": 16384,
+        "observation_history": 229376,
+        "packet_key": 32768,
+        "position_override_removal": 16384,
+        "replay_link": 24576,
+        "replay_packet": 16384,
+        "replay_position": 32768,
+        "replay_reception": 32768,
+        "replay_settings": 16384,
+        "runtime_state": 24576,
+        "source_check": 16384,
+        "source_coverage": 40960,
+        "source_generation": 24576,
+        "source_health_projection": 32768,
+        "source_projection": 32768,
+        "source_request": 32768,
+        "ui_event": 32768
+      }
+    },
+    "denominator": "950 admitted deliveries, each retained as a receipt and history row, plus its committed work; logical/key rows are separately counted",
+    "ingest_tables_growth_bytes": 6275072,
+    "ingest_tables_growth_bytes_per_accepted_delivery": 6605.338947368421,
+    "ingest_tables_total_bytes_per_accepted_delivery": 7010.627368421053,
+    "method": "pg_total_relation_size for every physical schema table, including each partition leaf, its indexes, and TOAST, without parent/index double counting",
+    "schema_growth_bytes": 6692864,
+    "schema_growth_bytes_per_accepted_delivery": 7045.12
+  },
+  "timing_seconds": {
+    "append_transactions_sum": 36.17072849924443,
+    "decoder_sum": 0.13014677830506116,
+    "projection_including_commits": 12.717511083988938,
+    "projection_nonempty_batches_of_at_most_100": 10,
+    "workspace_first": 0.14133092504926026,
+    "workspace_queries": [
+      0.14133092504926026,
+      0.18656700401334092,
+      0.1233841169741936,
+      0.12252947600791231,
+      0.1446306689758785
+    ],
+    "workspace_warm_median": 0.13400739297503605
+  },
+  "worker_backlog": {
+    "actual_batch_counts": [
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      0
+    ],
+    "actual_batch_seconds": [
+      0.7980499200057238,
+      0.7657725699828006,
+      0.6491863960400224,
+      1.4034167269710451,
+      0.6309645919827744,
+      1.1237436120281927,
+      0.8893008969607763,
+      0.8341843289672397,
+      0.9498008670052513,
+      0.9726560220005922,
+      0.003931084997020662
+    ],
+    "default_poll_seconds": 1.0,
+    "limits": "Pre-admitted finite backlog only, not sustained concurrent ingestion. No broker, supervisor, eight-source process memory, or container RSS measurement.",
+    "method": "Production worker and database calls run unchanged. Observation wrappers delegate each Projector.run_once and Event.wait, recording actual results. Stop is set only after the real empty batch, so the terminal idle poll returns immediately.",
+    "oldest_pending_after": null,
+    "oldest_pending_before": "2026-12-23T20:13:16.595444+00:00",
+    "pending_after": 0,
+    "pending_before": 1000,
+    "processed_at_each_poll": [
+      1000
+    ],
+    "projection_lag_seconds_after": null,
+    "projection_lag_seconds_before": 16.247367,
+    "scenario": "Separate fresh schema, 1,000 unique fictional live NodeInfo receipts, one source, one network, 50 sender identities, and two gateway claims",
+    "seed_decode_and_admission_seconds": 16.247298627975397,
+    "stop_deadline_seconds": 60,
+    "worker": "hoptrellis.runtime.roles.run_worker",
+    "worker_elapsed_seconds": 9.022322448028717,
+    "workspace_statistics_after": {
+      "excluded_observations": 0,
+      "link_samples": 1000,
+      "logical_packets": 1000,
+      "nodes": 52,
+      "positioned_nodes": 0,
+      "receptions": 1000,
+      "sources": 1
+    }
+  }
+}

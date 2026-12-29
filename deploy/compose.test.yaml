@@ -1,0 +1,9 @@
+# Opt in only through a unique test project. Ordinary fixture mode has no DB host port.
+services:
+  database:
+    networks: [private, test-access]
+    ports:
+      - "127.0.0.1:${BUNNY_UI_TEST_DATABASE_PORT:-0}:5432"
+
+networks:
+  test-access: {}

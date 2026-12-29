@@ -1,0 +1,28 @@
+.renderer-map-label {
+  pointer-events: none;
+  user-select: none;
+  max-inline-size: 13rem;
+  padding: 0.1875rem 0.4375rem 0.0625rem;
+  border-radius: var(--radius-small);
+  background: var(--color-marker-backplate);
+  box-shadow: 0 0 0 1px var(--color-border-subtle);
+  color: var(--color-text-primary);
+  font-family: var(--typography-family-interface);
+  font-size: var(--typography-role-caption-size);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.renderer-map-label[data-selected="true"] {
+  background: var(--color-action-fill);
+  color: var(--color-action-text);
+}
+/* The name under the pointer covers the names that are always there. */
+.renderer-map-hover {
+  z-index: 1;
+  inline-size: max-content;
+  max-inline-size: 20rem;
+  white-space: normal;
+}

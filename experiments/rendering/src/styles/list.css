@@ -1,0 +1,73 @@
+.node-list {
+  min-inline-size: 0;
+  padding: var(--space-5);
+  background: var(--color-background-surface);
+  grid-row: span 2;
+}
+.node-list > label {
+  display: block;
+  margin-block: var(--space-5) var(--space-3);
+  font-size: var(--typography-role-bodySmall-size);
+}
+.node-list > .supporting {
+  margin-block: var(--space-3) var(--space-5);
+}
+.node-rows {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-block-size: 34rem;
+  overflow-y: auto;
+  scroll-padding-block: var(--space-4);
+}
+.node-rows > li {
+  margin-block-end: var(--space-2);
+}
+.node-rows button {
+  display: flex;
+  inline-size: 100%;
+  align-items: center;
+  gap: var(--space-4);
+  text-align: start;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: var(--space-3) var(--space-4);
+}
+.node-rows button.selected {
+  background: var(--color-selection-surface);
+  box-shadow: inset 2px 0 var(--color-selection-indicator);
+}
+.node-label {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.node-label > strong {
+  display: block;
+  font-size: var(--typography-role-bodySmall-size);
+  font-weight: 500;
+}
+.node-label > span {
+  display: block;
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+}
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-block-start: var(--space-5);
+  font-size: var(--typography-role-caption-size);
+}
+
+@media (max-width: 80rem) {
+  .node-list {
+    grid-row: auto;
+  }
+}
+@media (max-width: 48rem) {
+  .node-rows {
+    max-block-size: 16rem;
+  }
+}

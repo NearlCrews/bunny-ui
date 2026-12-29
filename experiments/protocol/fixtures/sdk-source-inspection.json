@@ -1,0 +1,50 @@
+{
+  "sdk_tag": "2.7.11",
+  "checked": "2026-12-23",
+  "evidence": [
+    {
+      "file": "stream_interface.py",
+      "url": "https://raw.githubusercontent.com/meshtastic/python/2.7.11/meshtastic/stream_interface.py",
+      "sha256": "cf030cc6808635081cad7a5b5a39b28bd1e3f05a10077a9132e0e565c645adbe",
+      "methods": [
+        {
+          "name": "_writeBytes",
+          "line": 110,
+          "end_line": 120
+        },
+        {
+          "name": "_readBytes",
+          "line": 122,
+          "end_line": 127
+        },
+        {
+          "name": "_sendToRadioImpl",
+          "line": 129,
+          "end_line": 137
+        },
+        {
+          "name": "__reader",
+          "line": 175,
+          "end_line": 249
+        }
+      ]
+    },
+    {
+      "file": "mesh_interface.py",
+      "url": "https://raw.githubusercontent.com/meshtastic/python/2.7.11/meshtastic/mesh_interface.py",
+      "sha256": "8efd6483d8cc1c6a1acb1a6a75efb132a0a1e08a283fb523e83790270c60cc8e",
+      "methods": [
+        {
+          "name": "_sendToRadioImpl",
+          "line": 1280,
+          "end_line": 1282
+        },
+        {
+          "name": "_handleFromRadio",
+          "line": 1315,
+          "end_line": 1486
+        }
+      ]
+    }
+  ]
+}

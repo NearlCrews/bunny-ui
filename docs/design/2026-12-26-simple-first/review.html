@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BunnyUI: mockups for feedback</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#171c1b;--mute:#494f4d;--line:#b9c2bf;--jade:#045a4e}
+body{margin:0;background:#e3e9e7;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:10px 20px;background:#fff;border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0}
+.g{display:flex;gap:4px}
+button,.open{font:inherit;min-height:44px;padding:0 14px;border:1px solid #6d7372;border-radius:8px;background:#fff;color:inherit;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+#copy{margin-left:auto;background:var(--jade);border-color:var(--jade);color:#fff;font-weight:600}
+:focus-visible{outline:3px solid #1f5fd6;outline-offset:2px}
+main{padding:0 20px 60px;max-width:1500px;margin:auto}
+.lead{max-width:65ch;margin:20px 0 0}
+h2{font-size:22px;margin:36px 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),1fr));gap:28px 24px}
+.phone .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}
+article{scroll-margin-top:90px}
+h3{display:flex;align-items:center;gap:10px;margin:0 0 8px;font-size:18px}
+h3 span{white-space:nowrap;background:var(--ink);color:#fff;border-radius:6px;padding:2px 9px;font-variant-numeric:tabular-nums}
+.shot{position:relative;overflow:hidden;border-radius:10px;border:1px solid var(--line);background:#c9d2cf;aspect-ratio:1280/800}
+.phone .shot{aspect-ratio:390/780;max-width:340px}
+iframe{border:0;position:absolute;left:0;top:0;width:1280px;height:800px;transform-origin:0 0;pointer-events:none}
+.phone iframe{width:390px;height:780px}
+label{display:block;margin-top:10px;font-weight:600}
+textarea{display:block;width:100%;min-height:72px;margin-top:4px;padding:10px;font:inherit;border:1px solid #6d7372;border-radius:8px;background:#fff;color:inherit;resize:vertical}
+.open{display:inline-flex;align-items:center;margin-top:8px;text-decoration:none}
+#out{position:fixed;left:-99em}
+</style>
+</head>
+<body>
+<header><h1>Mockups for feedback</h1>
+<div class="g" role="group" aria-label="Colors"><button data-c="D">Dark</button><button data-c="L">Light</button></div>
+<div class="g" role="group" aria-label="Size"><button data-z="">Computer</button><button data-z="P">Phone</button></div>
+<span role="status" id="st"></span><button id="copy">Copy my feedback</button></header>
+<main><p class="lead">Each mockup has a number that will not change. Write under any of them, then press Copy my feedback and paste it into the chat. You can also just write “08: the list is too long”. Your notes stay in this browser.</p><div id="all"></div>
+<label for="gen" style="margin-top:36px">Feedback on everything</label><textarea id="gen" data-n="All"></textarea></main>
+<textarea id="out" tabindex="-1" aria-hidden="true"></textarea>
+<script>
+const SC=[{"n":"01","t":"Add a radio","g":"Connecting a radio","v":"start"},{"n":"02","t":"Is this your radio?","g":"Connecting a radio","v":"confirm"},{"n":"29","t":"Several radios found","g":"Connecting a radio","v":"many"},{"n":"30","t":"Bluetooth code","g":"Connecting a radio","v":"pin"},{"n":"03","t":"Connecting","g":"Connecting a radio","v":"wait"},{"n":"04","t":"Connected","g":"Connecting a radio","v":"done"},{"n":"05","t":"No radio yet","g":"Connecting a radio","v":"net"},{"n":"06","t":"When connecting fails","g":"Connecting a radio","v":"busy"},{"n":"07","t":"Nothing heard yet","g":"Every day","v":"home","empty":1},{"n":"08","t":"Map of a small mesh","g":"Every day","v":"home"},{"n":"09","t":"Map of 229 radios","g":"Every day","v":"home","big":1},{"n":"31","t":"Grouping radios on the map","g":"Every day","v":"home","big":1,"pop":1},{"n":"32","t":"Packets on the map","g":"Every day","v":"home","pk":1},{"n":"33","t":"Latest packets","g":"Every day","v":"pkts"},{"n":"10","t":"All radios","g":"Every day","v":"all","big":1},{"n":"11","t":"One radio","g":"Every day","v":"radio"},{"n":"34","t":"Tracing a route","g":"Every day","v":"radio","tr":1},{"n":"35","t":"A route without an answer","g":"Every day","v":"radio","tr":2},{"n":"12","t":"Messages","g":"Every day","v":"msgs"},{"n":"13","t":"A conversation","g":"Every day","v":"chat"},{"n":"14","t":"Ask","g":"Every day","v":"ask"},{"n":"15","t":"An answer","g":"Every day","v":"ask","asked":"Why is The Barn quiet?"},{"n":"16","t":"Radio disconnected","g":"Every day","v":"home","lost":1},{"n":"17","t":"Settings","g":"Settings","v":"set"},{"n":"18","t":"Connections","g":"Settings","v":"conn"},{"n":"19","t":"Alerts","g":"Settings","v":"alerts"},{"n":"20","t":"A new alert","g":"Settings","v":"newalert"},{"n":"21","t":"Appearance","g":"Settings","v":"look"},{"n":"22","t":"Phone app","g":"Settings","v":"phone"},{"n":"23","t":"Account","g":"Settings","v":"account"},{"n":"24","t":"Settings, Advanced open","g":"Expert views","v":"set","adv":1},{"n":"25","t":"Traffic","g":"Expert views","v":"traffic"},{"n":"26","t":"Links","g":"Expert views","v":"links"},{"n":"27","t":"Rules","g":"Expert views","v":"rules"},{"n":"28","t":"Storage","g":"Expert views","v":"storage"}],K="bunnyui-mockup-feedback",$=q=>document.querySelector(q),A=q=>[...document.querySelectorAll(q)];
+let mem={};try{mem=JSON.parse(localStorage.getItem(K))||{}}catch{}
+let c=mem.c||"D",z=mem.z??(innerWidth<700?"P":"");const notes=mem.notes||{};
+const save=()=>{try{localStorage.setItem(K,JSON.stringify({c,z,notes}))}catch{}};
+$("#all").innerHTML=[...new Set(SC.map(x=>x.g))].map(g=>`<h2>${g}</h2><div class="grid">${SC.filter(x=>x.g===g).map(x=>`<article id="m${x.n}"><h3><span data-code="${x.n}"></span>${x.t}</h3><div class="shot"><iframe loading="lazy" inert tabindex="-1" title="Picture of mockup ${x.n}, ${x.t}" data-f="${x.n}"></iframe></div><label for="t${x.n}">Feedback on ${x.n}</label><textarea id="t${x.n}" data-n="${x.n}"></textarea><a class="open" data-o="${x.n}">Open ${x.n} and click around</a></article>`).join("")}</div>`).join("");
+const fit=()=>A(".shot").forEach(e=>e.firstChild.style.transform=`scale(${e.clientWidth/(z?390:1280)})`);
+function mode(){document.body.classList.toggle("phone",!!z);A("[data-c]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.c===c));A("[data-z]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.z===z));
+ A("[data-code]").forEach(e=>e.textContent=`${e.dataset.code}-${c}${z}`);A("[data-o]").forEach(e=>e.href=`index.html#${e.dataset.o}-${c}${z}`);
+ A("[data-f]").forEach(e=>{const u=`index.html?embed#${e.dataset.f}-${c}`;if(e.src)e.contentWindow.location.replace(u);else e.src=u});fit();save()}
+const count=()=>{const n=Object.values(notes).filter(x=>x.t.trim()).length;$("#copy").textContent=n?`Copy my feedback (${n})`:"Copy my feedback";return n};
+A("[data-n]").forEach(e=>{e.value=notes[e.dataset.n]?.t||"";e.addEventListener("input",()=>{notes[e.dataset.n]={t:e.value,m:c+z};save();count()})});
+document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.c){c=b.dataset.c;mode()}else if("z" in b.dataset){z=b.dataset.z;mode()}
+ else if(b.id==="copy"){if(!count())return $("#st").textContent="Write a note under a mockup first.";const o=$("#out");o.value="Mockup feedback\n"+[...SC.map(x=>x.n),"All"].filter(n=>notes[n]?.t.trim()).map(n=>`${n==="All"?"All":n+"-"+notes[n].m+" "+SC.find(x=>x.n===n).t}: ${notes[n].t.trim()}`).join("\n");
+  try{await navigator.clipboard.writeText(o.value)}catch{o.select();document.execCommand("copy")}$("#st").textContent="Copied. Paste it into the chat."}});
+addEventListener("resize",fit);mode();count();if(location.hash)$(location.hash)?.scrollIntoView();
+</script>
+</body>
+</html>

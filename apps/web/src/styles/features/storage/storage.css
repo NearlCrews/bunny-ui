@@ -1,0 +1,4 @@
+.storage-usage {
+  display: grid;
+  gap: var(--space-3);
+}

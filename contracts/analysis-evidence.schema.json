@@ -1,0 +1,245 @@
+{
+  "$defs": {
+    "Direction": {
+      "additionalProperties": false,
+      "properties": {
+        "receiver": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+          "title": "Receiver",
+          "type": "string"
+        },
+        "reporter": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+          "title": "Reporter",
+          "type": "string"
+        },
+        "transmitter": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+          "title": "Transmitter",
+          "type": "string"
+        }
+      },
+      "required": [
+        "transmitter",
+        "receiver",
+        "reporter"
+      ],
+      "title": "Direction",
+      "type": "object"
+    },
+    "Fact": {
+      "additionalProperties": false,
+      "properties": {
+        "denominator": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Denominator"
+        },
+        "derivation": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Derivation",
+          "type": "string"
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Direction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "metric": {
+          "enum": [
+            "reported_snr",
+            "reception_count",
+            "response_rate"
+          ],
+          "title": "Metric",
+          "type": "string"
+        },
+        "network_id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+          "title": "Network Id",
+          "type": "string"
+        },
+        "provenance": {
+          "enum": [
+            "neighbor_report",
+            "local_reception",
+            "eligible_command_attempts"
+          ],
+          "title": "Provenance",
+          "type": "string"
+        },
+        "sample_count": {
+          "minimum": 0,
+          "title": "Sample Count",
+          "type": "integer"
+        },
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "dB",
+            "count",
+            "ratio"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        },
+        "window": {
+          "$ref": "#/$defs/TimeWindow"
+        }
+      },
+      "required": [
+        "id",
+        "network_id",
+        "source_id",
+        "metric",
+        "unit",
+        "value",
+        "sample_count",
+        "window",
+        "provenance",
+        "derivation"
+      ],
+      "title": "Fact",
+      "type": "object"
+    },
+    "QueryScope": {
+      "additionalProperties": false,
+      "properties": {
+        "cutoff": {
+          "format": "date-time",
+          "title": "Cutoff",
+          "type": "string"
+        },
+        "network_ids": {
+          "items": {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+            "type": "string"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "Network Ids",
+          "type": "array"
+        },
+        "source_ids": {
+          "items": {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Source Ids",
+          "type": "array"
+        },
+        "window": {
+          "$ref": "#/$defs/TimeWindow"
+        }
+      },
+      "required": [
+        "network_ids",
+        "source_ids",
+        "cutoff",
+        "window"
+      ],
+      "title": "QueryScope",
+      "type": "object"
+    },
+    "TimeWindow": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "format": "date-time",
+          "title": "End",
+          "type": "string"
+        },
+        "start": {
+          "format": "date-time",
+          "title": "Start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "TimeWindow",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "coverage_gaps": {
+      "items": {
+        "maxLength": 1000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Coverage Gaps",
+      "type": "array"
+    },
+    "facts": {
+      "items": {
+        "$ref": "#/$defs/Fact"
+      },
+      "maxItems": 500,
+      "title": "Facts",
+      "type": "array"
+    },
+    "method_version": {
+      "const": "synthetic-contract-v1",
+      "default": "synthetic-contract-v1",
+      "title": "Method Version",
+      "type": "string"
+    },
+    "run_id": {
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "0.1",
+      "default": "0.1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "scope": {
+      "$ref": "#/$defs/QueryScope"
+    }
+  },
+  "required": [
+    "run_id",
+    "scope",
+    "facts",
+    "coverage_gaps"
+  ],
+  "title": "EvidenceBundle",
+  "type": "object"
+}

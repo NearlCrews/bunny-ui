@@ -1,0 +1,44 @@
+/* The name of a button that shows only a picture. It opens after a moment. */
+[data-tip] {
+  position: relative;
+}
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline-start: 50%;
+  z-index: var(--layer-popover);
+  inline-size: max-content;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-background-raised);
+  color: var(--color-text-primary);
+  font-size: var(--typography-role-caption-size);
+  font-weight: 400;
+  line-height: 1.5;
+  pointer-events: auto;
+  transform: translateX(-50%);
+  visibility: hidden;
+}
+/* The controls of the map stand at its edge. */
+.renderer-controls [data-tip]::after {
+  inset-block-end: auto;
+  inset-inline: auto 100%;
+  max-inline-size: calc(100vw - var(--size-controlTouch) - var(--space-7));
+  transform: none;
+}
+[data-tip]:focus-visible::after {
+  visibility: visible;
+}
+@media (hover: hover) {
+  [data-tip]:hover::after {
+    visibility: visible;
+    transition: visibility 0s 400ms;
+  }
+}
+[data-tip-dismissed]::after,
+details[open] > [data-tip]::after,
+.renderer-controls:has(details[open]) [data-tip]::after {
+  display: none;
+}

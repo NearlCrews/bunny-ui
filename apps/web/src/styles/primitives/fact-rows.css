@@ -1,0 +1,25 @@
+.fact-look {
+  color: var(--color-attention-text);
+  font-weight: 700;
+}
+.fact-rows {
+  gap: 0;
+}
+.fact-rows > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  padding-block: var(--space-4);
+  border-block-start: var(--stroke-hairline) solid var(--color-border-subtle);
+}
+.fact-rows dt {
+  color: inherit;
+  font-size: inherit;
+}
+.fact-rows dd {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-weight: 600;
+}

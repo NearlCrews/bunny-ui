@@ -1,0 +1,28 @@
+.attention-list {
+  display: grid;
+  gap: var(--space-4);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.attention-list li {
+  display: grid;
+  justify-items: start;
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-attention-surface);
+  overflow-wrap: anywhere;
+}
+.attention-list li[data-severity="critical"] {
+  background: var(--color-danger-surface);
+}
+.attention-list .actions {
+  margin-block: var(--space-3) 0;
+}
+.alert-scope {
+  margin-block: var(--space-3) 0;
+}
+.alert-choice {
+  display: grid;
+  gap: var(--space-5);
+}

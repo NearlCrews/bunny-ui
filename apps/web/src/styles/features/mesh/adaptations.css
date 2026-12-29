@@ -1,0 +1,18 @@
+@container (min-width: 42rem) {
+  .mesh-statistics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container (max-width: 30rem) {
+  .mesh-timeline-plot {
+    gap: 0;
+  }
+}
+@media (forced-colors: active) {
+  .mesh-timeline-plot > span > span {
+    background: CanvasText;
+  }
+  .mesh-timeline-plot > .mesh-chart-gap {
+    outline: 1px dashed CanvasText;
+  }
+}

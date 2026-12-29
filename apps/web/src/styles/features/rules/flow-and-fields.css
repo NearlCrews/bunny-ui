@@ -1,0 +1,82 @@
+.rule-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.rule-items,
+.rule-steps {
+  gap: var(--space-5);
+}
+.rule-item .rule-items {
+  padding-inline-start: var(--space-4);
+  border-inline-start: 1px solid var(--color-border-control);
+}
+.rule-fields,
+.rule-preview-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+.rule-duration,
+.rule-node-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3);
+}
+/* The number is short, and its unit is a word. */
+.rule-duration {
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+}
+.rule-choices {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: var(--space-3);
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.rule-choices legend {
+  padding: 0;
+  margin-block-end: var(--space-3);
+  font-size: var(--typography-role-bodySmall-size);
+  font-weight: 500;
+}
+.rule-choice-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+.rule-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--size-controlDefault);
+  font-size: var(--typography-role-bodySmall-size);
+}
+.rule-node-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+textarea.rule-json {
+  max-block-size: 24rem;
+  overflow: auto;
+}
+.rule-json {
+  margin: 0;
+  font-family: var(--typography-family-code);
+  font-size: var(--typography-role-code-size);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 22rem) {
+  .rule-duration,
+  .rule-node-entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

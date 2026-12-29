@@ -1,0 +1,44 @@
+[
+  {
+    "width": 1920,
+    "height": 1080,
+    "canvasTop": 112,
+    "canvasHeight": 804.4375,
+    "firstScreenShare": 0.744849537037037
+  },
+  {
+    "width": 1440,
+    "height": 900,
+    "canvasTop": 112,
+    "canvasHeight": 624.4375,
+    "firstScreenShare": 0.6938194444444444
+  },
+  {
+    "width": 1024,
+    "height": 768,
+    "canvasTop": 112,
+    "canvasHeight": 450.75,
+    "firstScreenShare": 0.5869140625
+  },
+  {
+    "width": 768,
+    "height": 1024,
+    "canvasTop": 180,
+    "canvasHeight": 563.875,
+    "firstScreenShare": 0.5506591796875
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "canvasTop": 154,
+    "canvasHeight": 489.515625,
+    "firstScreenShare": 0.5799948163507109
+  },
+  {
+    "width": 320,
+    "height": 800,
+    "canvasTop": 154,
+    "canvasHeight": 464,
+    "firstScreenShare": 0.58
+  }
+]

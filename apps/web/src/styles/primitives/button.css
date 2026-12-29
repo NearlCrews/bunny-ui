@@ -1,0 +1,80 @@
+.ui-button {
+  min-block-size: var(--size-controlDefault);
+  padding: var(--space-3) var(--space-5);
+  border: var(--stroke-hairline) solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  font-weight: 500;
+  color: var(--color-text-primary);
+  background: var(--color-background-raised);
+  cursor: pointer;
+}
+a.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+.ui-button[aria-pressed="true"]:not(:disabled) {
+  background: var(--color-action-fill);
+  color: var(--color-action-text);
+  font-weight: 700;
+}
+.button-primary {
+  color: var(--color-action-text);
+  background: var(--color-action-fill);
+  border-color: transparent;
+}
+.button-quiet {
+  color: var(--color-text-link);
+  border-color: transparent;
+  background: transparent;
+}
+.button-danger {
+  color: var(--color-text-inverse);
+  background: var(--color-danger-fill);
+  border-color: transparent;
+}
+.ui-button:disabled,
+.button-primary:disabled,
+.button-danger:disabled {
+  color: var(--color-text-disabled);
+  background: var(--color-background-surface);
+  border-color: var(--color-border-disabled);
+  cursor: default;
+}
+.button-quiet:disabled {
+  color: var(--color-text-disabled);
+  background: transparent;
+  border-color: transparent;
+  cursor: default;
+}
+.ui-button:hover:not(:disabled) {
+  background: var(--color-background-hover);
+}
+.ui-button:active:not(:disabled) {
+  background: var(--color-background-active);
+}
+.ui-button[aria-pressed="true"]:hover:not(:disabled),
+.button-primary:hover:not(:disabled) {
+  background: var(--color-action-hover);
+}
+.ui-button[aria-pressed="true"]:active:not(:disabled),
+.button-primary:active:not(:disabled) {
+  background: var(--color-action-active);
+}
+.button-danger:hover:not(:disabled) {
+  background: var(--color-danger-hover);
+}
+.button-danger:active:not(:disabled) {
+  background: var(--color-danger-active);
+}
+@media (forced-colors: active) {
+  .ui-button[aria-pressed="true"]:not(:disabled) {
+    background: Highlight;
+    color: HighlightText;
+  }
+  .ui-button:disabled {
+    color: GrayText;
+    border-color: GrayText;
+  }
+}

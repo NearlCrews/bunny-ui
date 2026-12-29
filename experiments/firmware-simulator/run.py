@@ -1,0 +1,157 @@
+"""Bounded, fixture-only Docker orchestration, with no host network listeners."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+RECIPE = Path(__file__).resolve().parent
+PROJECT = RECIPE.parents[1]
+PINS = json.loads((RECIPE / "pins.json").read_text())
+
+
+def docker(*arguments: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["docker", *arguments], check=True, text=True, capture_output=True, timeout=timeout
+    )
+
+
+def capture() -> None:
+    os.umask(0o077)
+    root = PROJECT / ".cache/bunny-ui/firmware-simulator/captures"
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    output = root / uuid.uuid4().hex
+    output.mkdir(mode=0o700)
+    name = "bunny-ui-m0-sim-" + uuid.uuid4().hex[:12]
+    collector = name + "-capture"
+    user = f"{os.getuid()}:{os.getgid()}"
+    isolated = [
+        "--platform",
+        "linux/amd64",
+        "--pull",
+        "never",
+        "--read-only",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges=true",
+        "--pids-limit",
+        "64",
+        "--memory",
+        "256m",
+        "--cpus",
+        "1",
+        "--user",
+        user,
+        "--log-opt",
+        "max-size=1m",
+        "--log-opt",
+        "max-file=1",
+        "--label",
+        "org.bunnyui.experiment=firmware-simulator",
+    ]
+    started = False
+    try:
+        docker(
+            "run",
+            "--detach",
+            "--name",
+            name,
+            *isolated,
+            "--network",
+            "none",
+            "--tmpfs",
+            "/tmp:rw,noexec,nosuid,size=16m,mode=1777",
+            "--tmpfs",
+            "/var/lib/meshtasticd:rw,noexec,nosuid,size=32m,mode=1777",
+            "--tmpfs",
+            "/state:rw,noexec,nosuid,size=32m,mode=1777",
+            "--workdir",
+            "/state",
+            "--env",
+            "HOME=/state",
+            "--mount",
+            f"type=bind,src={RECIPE / 'simulator.yaml'},dst=/simulator.yaml,readonly",
+            "--entrypoint",
+            "/usr/bin/meshtasticd",
+            PINS["firmware"]["image"],
+            "--sim",
+            "--config",
+            "/simulator.yaml",
+            "--hwid",
+            "020000000001",
+            "--port",
+            "4403",
+            "--fsdir",
+            "/state/fs",
+            timeout=30,
+        )
+        started = True
+        result = docker(
+            "run",
+            "--rm",
+            "--name",
+            collector,
+            *isolated,
+            "--network",
+            f"container:{name}",
+            "--env",
+            "PYTHONDONTWRITEBYTECODE=1",
+            "--mount",
+            f"type=bind,src={RECIPE},dst=/recipe,readonly",
+            "--mount",
+            f"type=bind,src={output},dst=/captures",
+            "--entrypoint",
+            "python",
+            PINS["capture_runtime"]["image"],
+            "/recipe/capture.py",
+            timeout=105,
+        )
+        print(result.stdout.strip())
+        print(f"Private synthetic captures: {output}")
+    finally:
+        # A timed-out Docker CLI does not automatically kill its container.
+        # Keep the firmware cleanup reachable even if collector cleanup or logs time out.
+        try:
+            subprocess.run(["docker", "rm", "--force", collector], capture_output=True, timeout=15)
+        finally:
+            try:
+                if started:
+                    logs = subprocess.run(
+                        ["docker", "logs", name], text=True, capture_output=True, timeout=15
+                    )
+                    (output / "simulator.log").write_text(logs.stdout + logs.stderr)
+            finally:
+                subprocess.run(
+                    ["docker", "rm", "--force", "--volumes", name],
+                    capture_output=True,
+                    timeout=15,
+                )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["pull", "capture"])
+    arguments = parser.parse_args()
+    try:
+        if arguments.action == "pull":
+            for component in ("firmware", "capture_runtime"):
+                print(
+                    docker(
+                        "pull", "--platform", "linux/amd64", PINS[component]["image"], timeout=300
+                    ).stdout
+                )
+        else:
+            capture()
+    except subprocess.CalledProcessError as error:
+        print(error.stderr, file=sys.stderr)
+        raise SystemExit(error.returncode) from error
+
+
+if __name__ == "__main__":
+    main()

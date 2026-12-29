@@ -1,0 +1,107 @@
+{
+  "color": {
+    "background": {
+      "canvas": "{palette.neutral.900}",
+      "inset": "{palette.neutral.950}",
+      "surface": "{palette.neutral.850}",
+      "raised": "{palette.neutral.800}",
+      "hover": "{palette.neutral.750}",
+      "active": "{palette.neutral.775}"
+    },
+    "text": {
+      "primary": "{palette.neutral.100}",
+      "secondary": "{palette.neutral.400}",
+      "inverse": "{palette.neutral.950}",
+      "link": "{palette.jade.300}",
+      "danger": "{palette.red.300}",
+      "disabled": "{palette.neutral.700}"
+    },
+    "border": {
+      "subtle": "{palette.neutral.750}",
+      "control": "{palette.neutral.600}",
+      "focus": "{palette.jade.300}",
+      "danger": "{palette.red.300}",
+      "disabled": "{palette.neutral.700}"
+    },
+    "action": {
+      "fill": "{palette.jade.400}",
+      "hover": "{palette.jade.300}",
+      "active": "{palette.jade.500}",
+      "text": "{palette.neutral.950}"
+    },
+    "selection": {
+      "indicator": "{palette.jade.200}",
+      "surface": "{palette.jade.950}"
+    },
+    "focus": {
+      "ring": "{palette.jade.300}"
+    },
+    "attention": {
+      "marker": "{palette.amber.400}",
+      "mark": "{palette.neutral.950}",
+      "ring": "{palette.neutral.950}",
+      "text": "{palette.amber.400}",
+      "surface": "{palette.amber.950}"
+    },
+    "evidence": {
+      "inferred": "{palette.neutral.400}"
+    },
+    "danger": {
+      "fill": "{palette.red.300}",
+      "hover": "{palette.red.200}",
+      "active": "{palette.red.400}",
+      "surface": "{palette.red.950}"
+    },
+    "notice": {
+      "surface": "{palette.neutral.800}",
+      "border": "{palette.neutral.600}"
+    },
+    "chart": {
+      "packets": "{palette.jade.400}",
+      "receptions": "{palette.neutral.100}",
+      "comparison": "{palette.blue.300}",
+      "weather": "{palette.blue.200}",
+      "annotation": "{palette.neutral.400}",
+      "axis": "{palette.neutral.600}",
+      "grid": "{palette.neutral.750}"
+    },
+    "marker": {
+      "own": "{palette.neutral.0}",
+      "fresh": "{palette.jade.200}",
+      "backplate": "{palette.neutral.950}",
+      "stale": "{palette.neutral.600}"
+    },
+    "cluster": {
+      "fill": "{palette.jade.950}",
+      "border": "{palette.jade.200}",
+      "text": "{palette.neutral.100}"
+    },
+    "map": {
+      "land": "{palette.map.land}",
+      "green": "{palette.map.green}",
+      "water": "{palette.map.water}",
+      "building": "{palette.map.building}",
+      "road": "{palette.map.road}",
+      "border": "{palette.map.border}",
+      "line": "{palette.jade.300}",
+      "lineMqtt": "{palette.violet.300}",
+      "place": "{palette.map.place}",
+      "waterName": "{palette.map.waterName}",
+      "labelHalo": "{palette.map.land}"
+    },
+    "signal": {
+      "1": "{palette.blue.500}",
+      "2": "{palette.blue.400}",
+      "3": "{palette.blue.300}",
+      "4": "{palette.blue.200}",
+      "5": "{palette.blue.100}"
+    },
+    "overlay": {
+      "scrim": "rgb(0 0 0 / 0.56)"
+    }
+  },
+  "shadow": {
+    "raised": "0 8px 24px rgb(0 0 0 / 0.24)",
+    "modal": "0 16px 48px rgb(0 0 0 / 0.4)"
+  }
+}

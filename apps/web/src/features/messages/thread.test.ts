@@ -1,0 +1,197 @@
+import { describe, expect, it } from "vitest";
+import type {
+  Conversation,
+  Message,
+  MessagePage,
+} from "../../shared/messages-api";
+import {
+  arrange,
+  fromPages,
+  isNew,
+  lastSequence,
+  preserveRead,
+  reaches,
+  withEarlier,
+  withMessage,
+  withRead,
+} from "./thread";
+
+const reception = (ingest_class: string): Message["receptions"][number] => ({
+  ingest_class,
+  source_id: "fictional-radio",
+  source_name: null,
+  received_at: "2026-12-25T12:00:00Z",
+  via_mqtt: false,
+  hops_away: null,
+  snr_db: null,
+  rssi_dbm: null,
+});
+
+const message = (
+  sequence: number,
+  changes: Partial<Message> = {},
+): Message => ({
+  id: `message-${sequence}`,
+  sequence,
+  at: new Date(Date.UTC(2026, 11, 25, 12, sequence)).toISOString(),
+  sender: {
+    id: "fictional-ridge",
+    name: "Fictional Ridge",
+    native_id: "!00000001",
+    own: false,
+  },
+  outgoing: false,
+  origin: "radio",
+  text: `Text ${sequence}`,
+  text_state: "stored",
+  verified: false,
+  conflicting: false,
+  tapback: false,
+  answers_packet: false,
+  reply_to: null,
+  delivery: null,
+  decoding: null,
+  receptions: [reception("live")],
+  ...changes,
+});
+const page = (
+  messages: Message[],
+  next_before: string | null = null,
+): MessagePage => ({
+  conversation: {} as Conversation,
+  messages,
+  next_before,
+});
+const ids = (messages: readonly Message[]): string[] =>
+  messages.map((item) => item.id);
+
+describe("a conversation's messages", () => {
+  it("shows pages in the order of time", () => {
+    const first = fromPages([message(4), message(3)], "more");
+    expect(first.before).toBe("more");
+    const whole = withEarlier(first, page([message(2), message(1)]));
+    expect(ids(whole.messages)).toEqual([
+      "message-1",
+      "message-2",
+      "message-3",
+      "message-4",
+    ]);
+    expect(whole.before).toBeNull();
+  });
+
+  it("knows when a new read covers everything on the screen", () => {
+    const shown = fromPages([message(4), message(3)], "more");
+    expect(reaches([message(5), message(4)], shown)).toBe(false);
+    expect(reaches([message(5), message(4), message(3)], shown)).toBe(true);
+    // The oldest message itself can be gone.
+    expect(reaches([message(5), message(2)], shown)).toBe(true);
+    expect(reaches([], shown)).toBe(true);
+    expect(reaches([message(5)], null)).toBe(true);
+  });
+
+  it("adds nothing above the messages that a reader has on the screen", () => {
+    const shown = fromPages([message(4), message(3)], "message-3");
+    const read = [5, 4, 3, 2, 1].map((sequence) => message(sequence));
+    const next = fromPages(read, null, shown);
+    expect(ids(next.messages)).toEqual(["message-3", "message-4", "message-5"]);
+    expect(next.before).toBe("message-3");
+    // The oldest message on the screen is gone, so the next one is the oldest.
+    const without = read.filter((item) => item.sequence !== 3);
+    expect(fromPages(without, null, shown).before).toBe("message-4");
+    // Everything on the screen is gone.
+    const old = fromPages([message(1)], null, shown);
+    expect(ids(old.messages)).toEqual(["message-1"]);
+  });
+
+  it("never moves a read position back and keeps later messages unread", () => {
+    const messages = [
+      message(3),
+      message(4),
+      message(5, { outgoing: true }),
+      message(6, { origin: "decoding" }),
+    ];
+    const known = { read_sequence: 3, unread: 1 } as Conversation;
+    expect(withRead(known, 2, messages)).toBe(known);
+    expect(withRead(known, 3, messages)).toBe(known);
+    expect(withRead(known, 4, messages)).toMatchObject({
+      read_sequence: 4,
+      unread: 0,
+    });
+    expect(
+      withRead(known, 4, [
+        ...messages,
+        message(7),
+        message(8, { text: null, text_state: "not_stored" }),
+      ]).unread,
+    ).toBe(1);
+  });
+
+  it("requires a live or delayed reception to mark a message as new", () => {
+    const old = ["cached", "retained", "imported"].map(reception);
+    expect(isNew(message(1, { receptions: [] }), 0)).toBe(false);
+    expect(isNew(message(1, { receptions: old }), 0)).toBe(false);
+    for (const kind of ["live", "delayed"])
+      expect(
+        isNew(message(1, { receptions: [...old, reception(kind)] }), 0),
+      ).toBe(true);
+    expect(
+      isNew(
+        message(1, {
+          decoding: {
+            job_id: "fictional-job",
+            channel_id: "channel",
+            key_revision: 1,
+            at: "2026-12-25T12:00:00Z",
+          },
+        }),
+        0,
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps a confirmed read position when an older list arrives", () => {
+    const known = {
+      read_sequence: 4,
+      unread: 0,
+      stores_text: true,
+    } as Conversation;
+    const stale = {
+      read_sequence: 3,
+      unread: 1,
+      stores_text: false,
+    } as Conversation;
+    expect(preserveRead(stale, known)).toMatchObject({
+      read_sequence: 4,
+      unread: 0,
+      stores_text: false,
+    });
+    expect(preserveRead(known, stale)).toBe(known);
+    expect(preserveRead(stale)).toBe(stale);
+  });
+
+  it("groups tapbacks under a loaded message and shows the others", () => {
+    const tapback = { tapback: true, answers_packet: true } as const;
+    const view = arrange([
+      message(1),
+      message(2, { ...tapback, reply_to: "message-1" }),
+      message(3, { ...tapback, reply_to: "message-1" }),
+      message(4, { ...tapback, reply_to: "message-0" }),
+      message(5, { ...tapback, reply_to: null }),
+    ]);
+    expect(ids(view.shown)).toEqual(["message-1", "message-4", "message-5"]);
+    expect(ids(view.tapbacks.get("message-1") ?? [])).toEqual([
+      "message-2",
+      "message-3",
+    ]);
+  });
+
+  it("reads to the highest sequence, not to the latest time", () => {
+    const state = withMessage(
+      fromPages([message(9)], null),
+      message(10, { at: "2026-12-25T11:00:00Z" }),
+    );
+    expect(ids(state.messages)).toEqual(["message-10", "message-9"]);
+    expect(lastSequence(state.messages)).toBe(10);
+    expect(lastSequence([])).toBe(0);
+  });
+});

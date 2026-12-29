@@ -1,0 +1,30 @@
+{
+  "evidence_kind": "sanitized_isolated_upstream_firmware_capture",
+  "synthetic": true,
+  "sanitized": true,
+  "scenario": "nodes-only",
+  "nonce": 69421,
+  "firmware": {
+    "repository": "https://github.com/meshtastic/firmware.git",
+    "tag": "v2.8.3.65961e2",
+    "commit": "65961e2cd524f1746e855357c1991a9d3f639892",
+    "image_tag": "docker.io/meshtastic/meshtasticd:2.8.3.65961e2-alpha",
+    "image_index_digest": "sha256:3cbc35d32a47e529bbd9eb7f7805aa292401d9d5fb4d23ef45fcb30af03cd052",
+    "image": "docker.io/meshtastic/meshtasticd@sha256:053ab409cb01b53ece79667489c8a5ef42cb694ff3196b6320000e2962049900",
+    "image_platform": "linux/amd64",
+    "image_config_digest": "sha256:4749a1e3a88fd7f8f387c11e311b064ac2eb42d3a49daf81f264094f0297172a",
+    "native_platform_commit": "86c62edfb7084d11669aa255411a70580e83823b",
+    "portduino_framework_commit": "0fdf803bc0b4e5977891a8e07b44b659d9c205b5",
+    "platformio_core": "6.1.19"
+  },
+  "captured_at": "2026-12-23T15:13:08.929628+00:00",
+  "raw_capture_sha256": "2871f77b47978ecf913aca335af3b218fd827382e76753f15cdce34c5f7e94bc",
+  "sanitized_sha256": "2871f77b47978ecf913aca335af3b218fd827382e76753f15cdce34c5f7e94bc",
+  "frame_count": 2,
+  "changed_frames": 0,
+  "changes": [],
+  "sequence": [
+    "node_info",
+    "config_complete_id"
+  ]
+}

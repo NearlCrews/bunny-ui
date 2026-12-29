@@ -1,0 +1,73 @@
+.inspector {
+  min-inline-size: 0;
+  padding: var(--space-6);
+  background: var(--color-background-surface);
+}
+.inspector h2 {
+  margin-block: var(--space-3);
+}
+.inspector > p {
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-bodySmall-size);
+  margin-block-end: var(--space-3);
+}
+.node-facts {
+  display: grid;
+  gap: var(--space-5);
+  margin-block: var(--space-6);
+  font-size: var(--typography-role-bodySmall-size);
+}
+.node-facts dt {
+  color: var(--color-text-secondary);
+}
+.node-facts dd {
+  margin: var(--space-2) 0 0;
+}
+.evidence-drawer {
+  grid-column: 2 / -1;
+  min-inline-size: 0;
+  padding: var(--space-5);
+  background: var(--color-background-surface);
+}
+.evidence-table {
+  overflow-x: auto;
+  margin-block-start: var(--space-5);
+  scroll-padding-block: var(--space-3);
+}
+table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--typography-role-bodySmall-size);
+}
+caption {
+  color: var(--color-text-secondary);
+  text-align: start;
+  padding-block-end: var(--space-4);
+  font-size: var(--typography-role-caption-size);
+}
+th,
+td {
+  text-align: start;
+  padding: var(--space-4);
+  vertical-align: top;
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+th {
+  font-size: var(--typography-role-caption-size);
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+td .supporting {
+  display: block;
+}
+.numeric {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 80rem) {
+  .evidence-drawer {
+    grid-column: 1 / -1;
+  }
+}

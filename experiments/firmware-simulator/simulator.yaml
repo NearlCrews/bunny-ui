@@ -1,0 +1,13 @@
+---
+Lora:
+  Module: sim
+Bluetooth:
+  Enabled: false
+Config:
+  EnableUDP: false
+General:
+  MACAddress: "02:00:00:00:00:01"
+HostMetrics:
+  ReportInterval: 0
+Logging:
+  LogLevel: error

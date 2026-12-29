@@ -1,0 +1,27 @@
+.step-form {
+  display: grid;
+  gap: var(--space-5);
+}
+/* The grid of a step sets the gaps. */
+.connection-step :is(.actions, .link-rows, .field-error, .advanced) {
+  margin-block: 0;
+}
+.connection-step > .ui-button {
+  justify-self: start;
+}
+.connection-step .field-error:empty {
+  display: none;
+}
+.step-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-3) var(--space-5);
+  font-size: var(--typography-role-bodySmall-size);
+}
+.step-facts dt {
+  color: var(--color-text-secondary);
+}
+.step-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

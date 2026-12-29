@@ -1,0 +1,329 @@
+"""Who may read, count, and delete messages through the HTTP API."""
+
+from concurrent.futures import ThreadPoolExecutor
+from itertools import combinations, pairwise
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from bunnyui.domain.messages import ConversationKey, TextState
+from bunnyui.runtime.message_worker import MessageWorker
+from bunnyui.storage.auth_tables import AuditRow
+from bunnyui.storage.message_tables import MessageReadRow
+from sqlalchemy import select
+
+from backend.tests.messages.support import (
+    CHANNEL_ID,
+    DIRECT_ID,
+    SENTINEL,
+    Api,
+    hear,
+    inputs,
+    messages,
+    node,
+    store_channel,
+    tables_with,
+    texts,
+)
+from backend.tests.messages.support import api as api
+from backend.tests.rules.bench import (
+    BROKER,
+    NETWORK,
+    RADIO_A,
+    RADIO_B,
+    RADIO_NODES,
+    SENDER,
+    SENDER_ID,
+)
+from backend.tests.rules.bench import bench as bench
+
+pytestmark = pytest.mark.integration
+SCOPES = ("observe:read", "messages:read", "messages:send", "radio:command", "admin")
+
+
+def routes(message_id: str) -> list[tuple[str, str, Any, set[str]]]:
+    """Name every route with a valid request and the permissions that it needs."""
+    read, change = {"messages:read"}, {"messages:read", "admin"}
+    opened = {"source_id": RADIO_A, "node_id": SENDER_ID}
+    return [
+        ("GET", "/conversations", None, read),
+        ("POST", "/conversations", opened, {"messages:read", "messages:send"}),
+        ("GET", f"/conversations/{CHANNEL_ID}/messages", None, read),
+        (
+            "GET",
+            f"/conversations/{CHANNEL_ID}/senders",
+            None,
+            {"messages:read", "messages:send"},
+        ),
+        (
+            "POST",
+            f"/conversations/{CHANNEL_ID}/messages",
+            {"source_id": RADIO_A, "text": "x", "epoch": str(uuid4())},
+            {"messages:read", "messages:send"},
+        ),
+        ("PUT", f"/conversations/{CHANNEL_ID}/read", {"sequence": 1}, read),
+        (
+            "PUT",
+            f"/conversations/{CHANNEL_ID}/storage",
+            {"revision": 0, "stores_text": True},
+            change,
+        ),
+        ("PUT", f"/message-policies/{NETWORK}", {"revision": 0, "store_direct": True}, change),
+        ("DELETE", f"/messages/{message_id}/text", None, change),
+        ("DELETE", f"/conversations/{CHANNEL_ID}/text", None, change),
+        ("DELETE", "/message-text", None, change),
+    ]
+
+
+def test_every_route_needs_exactly_its_permissions(api: Api) -> None:
+    api.bench.introduce(SENDER)
+    hear(api.bench)
+    (message,) = messages(api.bench)
+    credentials = {
+        scopes: api.credential(*scopes)
+        for size in (1, 2, len(SCOPES) - 1)
+        for scopes in combinations(SCOPES, size)
+    }
+    for method, path, value, needed in routes(message.id):
+        for scopes, headers in credentials.items():
+            response = api.call(method, path, value, headers)
+            if needed <= set(scopes):
+                # A changed revision is a conflict, which only an allowed caller learns.
+                assert response.status_code in {200, 204, 409}, (path, scopes, response.text)
+            else:
+                assert response.status_code == 403, (path, scopes)
+                assert SENTINEL not in response.text
+        assert api.client.cookies, path
+
+
+def test_no_response_without_permission_names_a_conversation(api: Api) -> None:
+    hear(api.bench, direct_to=RADIO_NODES[RADIO_A])
+    headers = api.credential("observe:read", "admin", "radio:command", "messages:send")
+    for path in ("/conversations", f"/conversations/{DIRECT_ID}/messages", "/snapshot"):
+        response = api.call("GET", path, headers=headers)
+        assert SENTINEL not in response.text and DIRECT_ID not in response.text
+
+
+def test_a_conversation_shows_messages_with_their_sources(api: Api) -> None:
+    api.bench.introduce(SENDER)
+    store_channel(api.bench)
+    hear(api.bench, received_at=api.bench.clock.now, snr_db=5.5)
+    hear(api.bench, RADIO_B, received_at=api.bench.clock.now)
+    hear(api.bench, packet_id=9002, body="an answer", reply_to=9001)
+    page = api.get(f"/conversations/{CHANNEL_ID}/messages")
+    answer, first = page["messages"]
+    assert (first["text"], first["text_state"]) == (SENTINEL, "stored")
+    assert {item["source_id"] for item in first["receptions"]} == {RADIO_A, RADIO_B}
+    assert first["sender"]["native_id"] == node(SENDER) and first["sender"]["name"]
+    assert (answer["answers_packet"], answer["reply_to"]) == (True, first["id"])
+    assert first["delivery"] is None and first["decoding"] is None
+    assert page["conversation"]["unread"] == 2 and page["next_before"] is None
+
+
+def test_the_list_shows_the_newest_message_of_each_conversation(api: Api) -> None:
+    api.bench.introduce(SENDER)
+    hear(api.bench)
+    latest = api.conversation(CHANNEL_ID)["latest"]
+    assert (latest["text"], latest["text_state"]) == (None, "not_stored")
+    store_channel(api.bench)
+    hear(api.bench, packet_id=9002, body="the newest")
+    # A reaction is no message to read in a list.
+    hear(api.bench, packet_id=9003, body="\N{THUMBS UP SIGN}", reply_to=9002, tapback=True)
+    latest = api.conversation(CHANNEL_ID)["latest"]
+    assert (latest["text"], latest["text_state"]) == ("the newest", "stored")
+    assert latest["outgoing"] is False and latest["sender"]["native_id"] == node(SENDER)
+    assert latest["origin"] == "radio"
+    page = api.get(f"/conversations/{CHANNEL_ID}/messages")
+    assert page["conversation"]["latest"] == latest
+    assert api.call("DELETE", f"/conversations/{CHANNEL_ID}/text").status_code == 204
+    latest = api.conversation(CHANNEL_ID)["latest"]
+    assert (latest["text"], latest["text_state"]) == (None, "deleted")
+
+
+def test_a_conversation_without_a_message_has_no_newest_one(api: Api) -> None:
+    store_channel(api.bench)
+    found = api.conversation(CHANNEL_ID)
+    assert (found["latest"], found["latest_at"], found["everyone"]) == (None, None, False)
+
+
+def test_only_one_channel_of_a_network_is_for_everyone_nearby(api: Api) -> None:
+    def everyone() -> set[str]:
+        return {
+            item["channel"]
+            for item in api.get("/conversations")["conversations"]
+            if item["everyone"]
+        }
+
+    store_channel(api.bench)
+    store_channel(api.bench, key=ConversationKey.for_channel(NETWORK, "LongFast"))
+    assert everyone() == {"LongFast"}
+    store_channel(api.bench, key=ConversationKey.for_channel(NETWORK, "MediumFast"))
+    assert everyone() == set()
+
+
+def test_pages_continue_without_a_gap_or_a_repeat(api: Api) -> None:
+    store_channel(api.bench)
+    for index in range(5):
+        hear(api.bench, packet_id=9100 + index, body=f"text {index}")
+    seen: list[str] = []
+    before = ""
+    while True:
+        page = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=2{before}")
+        seen += [item["text"] for item in page["messages"]]
+        if page["next_before"] is None:
+            break
+        before = f"&before={page['next_before']}"
+    assert seen == [f"text {index}" for index in reversed(range(5))]
+    refused = api.call("GET", f"/conversations/{DIRECT_ID}/messages")
+    assert (refused.status_code, refused.json()["code"]) == (404, "conversation_not_found")
+    refused = api.call("GET", f"/conversations/{CHANNEL_ID}/messages?before=missing")
+    assert (refused.status_code, refused.json()["code"]) == (422, "invalid_page_cursor")
+
+
+def test_read_state_is_shared_by_devices_and_never_moves_back(api: Api) -> None:
+    store_channel(api.bench)
+    for index in range(3):
+        hear(api.bench, packet_id=9100 + index)
+    phone = api.second_session()
+    path = f"/conversations/{CHANNEL_ID}/read"
+    rows = messages(api.bench)
+    assert api.conversation(CHANNEL_ID)["unread"] == 3
+    moved = phone.call("PUT", path, {"sequence": rows[1].sequence}).json()
+    assert moved["sequence"] == rows[1].sequence
+    assert api.conversation(CHANNEL_ID)["unread"] == 1
+    behind = api.call("PUT", path, {"sequence": rows[0].sequence}).json()
+    assert behind["sequence"] == rows[1].sequence
+    # A position past the end must not hide a message that arrives later.
+    assert api.call("PUT", path, {"sequence": 2**62}).json()["sequence"] == rows[2].sequence
+    hear(api.bench, packet_id=9200)
+    assert api.conversation(CHANNEL_ID)["unread"] == 1
+    # A credential is another reader, with a position of its own.
+    assert api.conversation(CHANNEL_ID, api.credential("messages:read"))["unread"] == 4
+    assert api.bench.count(MessageReadRow) == 1
+
+
+def test_parallel_devices_keep_the_furthest_read_position(api: Api) -> None:
+    store_channel(api.bench)
+    for index in range(20):
+        hear(api.bench, packet_id=9100 + index)
+    phone, path = api.second_session(), f"/conversations/{CHANNEL_ID}/read"
+    rows = messages(api.bench)
+    with ThreadPoolExecutor(2) as pool:
+        for behind, ahead in pairwise(rows):
+            values = [{"sequence": ahead.sequence}, {"sequence": behind.sequence}]
+            sent = [
+                pool.submit(device.call, "PUT", path, value)
+                for device, value in zip((phone, api), values, strict=True)
+            ]
+            assert all(item.result(timeout=10).status_code == 200 for item in sent)
+            with api.bench.session() as session:
+                stored = session.scalars(select(MessageReadRow.sequence)).one()
+            assert stored == ahead.sequence
+
+
+def test_only_messages_that_can_be_read_count_as_unread(api: Api) -> None:
+    hear(api.bench)
+    assert api.conversation(CHANNEL_ID)["unread"] == 0
+    store_channel(api.bench)
+    hear(api.bench, packet_id=9002)
+    hear(api.bench, packet_id=9003, ingest_class="device_cache")
+    assert api.conversation(CHANNEL_ID)["unread"] == 1
+    assert api.call("DELETE", f"/conversations/{CHANNEL_ID}/text").status_code == 204
+    assert api.conversation(CHANNEL_ID)["unread"] == 0
+
+
+def test_an_administrator_chooses_what_a_channel_stores(api: Api) -> None:
+    hear(api.bench)
+    path = f"/conversations/{CHANNEL_ID}/storage"
+    assert api.conversation(CHANNEL_ID)["stores_text"] is False
+    saved = api.call("PUT", path, {"revision": 0, "stores_text": True}, key=(key := str(uuid4())))
+    assert (saved.json()["stores_text"], saved.json()["revision"]) == (True, 1)
+    repeated = api.call("PUT", path, {"revision": 0, "stores_text": True}, key=key)
+    assert repeated.json() == saved.json()
+    stale = api.call("PUT", path, {"revision": 0, "stores_text": False})
+    assert (stale.status_code, stale.json()["code"]) == (409, "revision_conflict")
+    hear(api.bench, packet_id=9002)
+    assert api.texts(CHANNEL_ID) == [SENTINEL, None]
+
+
+def test_a_network_can_stop_storing_direct_messages(api: Api) -> None:
+    own = RADIO_NODES[RADIO_A]
+    hear(api.bench, direct_to=own)
+    (policy,) = api.get("/conversations")["policies"]
+    assert (policy["store_direct"], policy["revision"]) == (True, 0)
+    saved = api.call("PUT", f"/message-policies/{NETWORK}", {"revision": 0, "store_direct": False})
+    assert saved.json() == {**policy, "store_direct": False, "revision": 1}
+    hear(api.bench, direct_to=own, packet_id=9002, body="not stored")
+    assert api.texts(DIRECT_ID) == [None, SENTINEL]
+    assert tables_with(api.bench, "not stored") == set()
+    refused = api.call(
+        "PUT", f"/conversations/{DIRECT_ID}/storage", {"revision": 0, "stores_text": True}
+    )
+    assert (refused.status_code, refused.json()["code"]) == (409, "storage_follows_network")
+
+
+@pytest.mark.parametrize("scope", ["message", "conversation", "everything"])
+def test_deleted_text_does_not_return(api: Api, scope: str) -> None:
+    store_channel(api.bench)
+    at = api.bench.clock.now
+    hear(api.bench, received_at=at)
+    # This text waits for the projector when the deletion happens.
+    hear(api.bench, packet_id=9002, body="still waiting", project=False)
+    (message,) = messages(api.bench)
+    path = {
+        "message": f"/messages/{message.id}/text",
+        "conversation": f"/conversations/{CHANNEL_ID}/text",
+        "everything": "/message-text",
+    }[scope]
+    api.bench.clock.advance(1)
+    assert api.call("DELETE", path).status_code == 204
+    if scope != "message":
+        assert inputs(api.bench) == [None]
+    # A second source reports its delayed copy after the deletion.
+    hear(api.bench, RADIO_B, received_at=at)
+    states = [item.text_state for item in messages(api.bench)]
+    assert states[0] == TextState.DELETED
+    assert SENTINEL not in texts(api.bench)
+    assert tables_with(api.bench, SENTINEL) == set()
+    if scope != "message":
+        assert tables_with(api.bench, "still waiting") == set()
+    api.bench.clock.advance(5)
+    hear(api.bench, packet_id=9003, body="a new message")
+    assert texts(api.bench)[-1] == "a new message"
+
+
+def test_a_deletion_is_audited_without_a_name_or_text(api: Api) -> None:
+    store_channel(api.bench)
+    hear(api.bench)
+    assert api.call("DELETE", "/message-text").status_code == 204
+    with api.bench.session() as session:
+        rows = session.scalars(select(AuditRow).where(AuditRow.action == "messages.delete")).all()
+    assert [(row.target_id, row.result) for row in rows] == [("all", "deleted")]
+
+
+def test_known_channels_appear_before_their_first_message(api: Api) -> None:
+    api.bench.report(RADIO_A, radio_channel_names={"0": "LongFast", "1": "Fictional"})
+    MessageWorker(wall_clock=api.bench.clock).run_if_due(api.bench.projector)
+    found = api.get("/conversations")["conversations"]
+    assert {item["channel"] for item in found} >= {"LongFast", "Fictional"}
+    assert all(item["latest_at"] is None and not item["stores_text"] for item in found)
+
+
+def test_a_direct_conversation_opens_before_its_first_message(api: Api) -> None:
+    api.bench.introduce(SENDER)
+    radios = {item["source_id"] for item in api.get("/conversations")["radios"]}
+    assert RADIO_A in radios and BROKER not in radios
+    value = {"source_id": RADIO_A, "node_id": SENDER_ID}
+    opened = api.call("POST", "/conversations", value)
+    assert opened.status_code == 200 and opened.json()["id"] == DIRECT_ID
+    assert {item["native_id"]: item["own"] for item in opened.json()["nodes"]} == {
+        node(SENDER): False,
+        node(RADIO_NODES[RADIO_A]): True,
+    }
+    assert api.call("POST", "/conversations", value).json() == opened.json()
+    for changes, code in (
+        ({"source_id": BROKER}, "source_not_command_radio"),
+        ({"source_id": "missing"}, "source_not_found"),
+        ({"node_id": "missing"}, "node_not_found"),
+    ):
+        assert api.call("POST", "/conversations", {**value, **changes}).json()["code"] == code

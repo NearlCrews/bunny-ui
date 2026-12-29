@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "evidence_kind": "independently_authored_from_pinned_upstream_source",
+  "not_a_firmware_capture": true,
+  "firmware_commit": "65961e2cd524f1746e855357c1991a9d3f639892",
+  "source": "https://github.com/meshtastic/firmware/blob/65961e2cd524f1746e855357c1991a9d3f639892/src/mesh/PhoneAPI.cpp",
+  "source_line_ranges": [[379, 409], [654, 1105]],
+  "wire": {"magic_hex": "94c3", "length": "unsigned_16_bit_big_endian", "maximum_payload_bytes": 512},
+  "from_radio_fields": {
+    "2": "packet", "3": "my_info", "4": "node_info", "5": "config", "6": "log_record",
+    "7": "config_complete_id", "8": "rebooted", "9": "moduleConfig", "10": "channel",
+    "11": "queueStatus", "12": "xmodemPacket", "13": "metadata", "14": "mqttClientProxyMessage",
+    "15": "fileInfo", "16": "clientNotification", "17": "deviceuiConfig", "18": "lockdown_status",
+    "19": "region_presets", "21": "display_frame", "22": "display_palette"
+  },
+  "config_order": ["device", "position", "power", "network", "display", "lora", "bluetooth", "security", "sessionkey", "device_ui"],
+  "module_config_order": ["mqtt", "serial", "external_notification", "store_forward", "range_test", "telemetry", "canned_message", "audio", "remote_hardware", "neighbor_info", "ambient_lighting", "detection_sensor", "paxcounter", "statusmessage", "traffic_management", "tak", "mesh_beacon"],
+  "scenarios": [
+    {
+      "name": "normal",
+      "nonce": 305419896,
+      "sequence": ["my_info", "deviceuiConfig", "node_info:own", "metadata", "region_presets", "channel*", "config*", "moduleConfig*", "node_info:other*", "fileInfo*", "config_complete_id"]
+    },
+    {
+      "name": "config-only",
+      "nonce": 69420,
+      "sequence": ["my_info", "deviceuiConfig", "node_info:own", "metadata", "region_presets", "channel*", "config*", "moduleConfig*", "fileInfo*", "config_complete_id"]
+    },
+    {
+      "name": "nodes-only",
+      "nonce": 69421,
+      "sequence": ["node_info:own", "node_info:other*", "config_complete_id"]
+    }
+  ],
+  "qualifications": [
+    "The config-only nonce still includes the own-node node_info in its preamble.",
+    "Heartbeat queueStatus has priority and can interleave with the sequence.",
+    "Channel count comes from the build's MAX_NUM_CHANNELS, not this manifest.",
+    "mesh_beacon is compile-time conditional; device_ui is emitted as an empty configuration section.",
+    "Sections advance by numeric protobuf tag, not by the textual order of switch cases. The captured build emits ambient_lighting before detection_sensor.",
+    "Nodes and file manifests have variable counts. Lockdown builds can redact and skip sections.",
+    "Cached satellite data arrives after config_complete_id and is outside these handshake captures.",
+    "Byte identity, actual frame counts, firmware-reported version, and generated keys require a real simulator capture."
+  ]
+}

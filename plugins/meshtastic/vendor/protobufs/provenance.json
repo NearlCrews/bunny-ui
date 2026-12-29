@@ -1,0 +1,128 @@
+{
+  "repository": "https://github.com/meshtastic/protobufs",
+  "tag": "v2.8.3",
+  "commit": "62b09edf40711fd7bd17804b2fa62ba327fcea60",
+  "retrieved": "2026-12-23",
+  "files": [
+    {
+      "path": "LICENSE",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+    },
+    {
+      "path": "README.md",
+      "sha256": "b315bc829c508a13b0fdaebb604a6f8d5d076f3093ed2132b67372dbe227e10b"
+    },
+    {
+      "path": "meshtastic/admin.proto",
+      "sha256": "bf4855a4ded06cea3e7fd37db13c362f9c1a62604308b9098db7108eaedb5507"
+    },
+    {
+      "path": "meshtastic/apponly.proto",
+      "sha256": "abc6c8765850b9e04a61408150184dcc2bf6b412e6390003ccdda10d8e683e72"
+    },
+    {
+      "path": "meshtastic/atak.proto",
+      "sha256": "0068bf3ad1ae6d27f1172a6aa6e8cede2fff5ceaad8d18715650247695b4dacd"
+    },
+    {
+      "path": "meshtastic/cannedmessages.proto",
+      "sha256": "1fc6b8e288be2c14d57b1a3aabdeea3cb233d1cfa76c6fb553a268f90aca35b4"
+    },
+    {
+      "path": "meshtastic/channel.proto",
+      "sha256": "b33ed28008e55831c094f7235cb6b004fdf2cfffe158dec2a706d77a6785c7bb"
+    },
+    {
+      "path": "meshtastic/clientonly.proto",
+      "sha256": "749aa8a7d7d09a3338ce44fefccc952198d18cb2a6530237ca4a1d616d2f9ff9"
+    },
+    {
+      "path": "meshtastic/config.proto",
+      "sha256": "f9cce4cb09c4b36d9de35db2415b00b5a1d758d513a8dbd4a5530c18bd9aa1da"
+    },
+    {
+      "path": "meshtastic/connection_status.proto",
+      "sha256": "4a3de9f0b9e8bb3af43487216be92085f12250ccdf58eacb49fa1ef116770593"
+    },
+    {
+      "path": "meshtastic/device_ui.proto",
+      "sha256": "a1de325b6f4bd626f13330a6ecbec9d620742049776b034f6f8f7e1850639c3d"
+    },
+    {
+      "path": "meshtastic/deviceonly.proto",
+      "sha256": "0422a6ef8f220902825509d3c60065dc4867954bd41bf337e54d2dc603a6be30"
+    },
+    {
+      "path": "meshtastic/deviceonly_legacy.proto",
+      "sha256": "19f55b359e63579cec3b06466e546b854054d35d030be9b9c9414f79367a6412"
+    },
+    {
+      "path": "meshtastic/field_metadata.proto",
+      "sha256": "3eb570b828de84cd931635a793fc514586a5cf25364d59efc19e91e2cda1813b"
+    },
+    {
+      "path": "meshtastic/interdevice.proto",
+      "sha256": "4cb5305534857b8448b21fd815becf8325eec68901c6b80687b94f05fe42fd24"
+    },
+    {
+      "path": "meshtastic/localonly.proto",
+      "sha256": "95cbe4b0245c7870a3746b8497c714ae8d9064940c7cfbef4f31a0210be079ca"
+    },
+    {
+      "path": "meshtastic/lorawan_bridge.proto",
+      "sha256": "137c1c80a25f707374e4605ee711e424ab58e8372cc22778da3c8774a703ac1f"
+    },
+    {
+      "path": "meshtastic/mesh.proto",
+      "sha256": "8179e3818559b2ef1bf97dedc0fd447506c8293dafc0a25ad68d86e676430152"
+    },
+    {
+      "path": "meshtastic/mesh_beacon.proto",
+      "sha256": "0a913e9fb339df69237083d4f1c530fd6b12bcea5bcba4b7154b58b4f229af04"
+    },
+    {
+      "path": "meshtastic/module_config.proto",
+      "sha256": "e50473a6f7e5eda47b18d161fc746af5a911640749b90076cd10cf802a37b4b5"
+    },
+    {
+      "path": "meshtastic/mqtt.proto",
+      "sha256": "6adc981dab9c7c4c2f477be50584d09243b100563aefbc9926d668d1318993c2"
+    },
+    {
+      "path": "meshtastic/paxcount.proto",
+      "sha256": "53a4328265bee288b65f87c53e8eb933e289cb46455826ea476a94f36dbed9bf"
+    },
+    {
+      "path": "meshtastic/portnums.proto",
+      "sha256": "0e765c6ae283ba866047c0579d3820e28b60b56187cc9f55c4d78bd15440440a"
+    },
+    {
+      "path": "meshtastic/powermon.proto",
+      "sha256": "6d5c1d93c08cfd8ba595745ca51d4435eef9fb2f58b8a3eeb4e0f7baff48bdfd"
+    },
+    {
+      "path": "meshtastic/remote_hardware.proto",
+      "sha256": "073953d9204321b19e41f969686890e04541054a4d0fa03cad0f8c41188715c3"
+    },
+    {
+      "path": "meshtastic/rtttl.proto",
+      "sha256": "c31b3413fa4cb6d4043e3d975d88963b884fa9c4abb570281a70ead81b5390a5"
+    },
+    {
+      "path": "meshtastic/serial_hal.proto",
+      "sha256": "936afce61cbcaa154bfd3105fa443a25e55f69543a7dbde613504a280e35b8f9"
+    },
+    {
+      "path": "meshtastic/storeforward.proto",
+      "sha256": "6d050a20ffa6aa9eceafc6f0335d7ead4aeeed2861a831234bc23b29cd35ca15"
+    },
+    {
+      "path": "meshtastic/telemetry.proto",
+      "sha256": "fa3d99748d1c8249d10d868a650ba72494e822d88758df7f801cf798cdfe7778"
+    },
+    {
+      "path": "meshtastic/xmodem.proto",
+      "sha256": "202012d9ae7642b1599cf269d03d41c6d18f28602f6e65976f0c6e954e3b9ea0"
+    }
+  ]
+}

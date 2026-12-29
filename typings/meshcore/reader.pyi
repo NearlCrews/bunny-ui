@@ -1,0 +1,6 @@
+from .events import EventDispatcher
+
+class MessageReader:
+    keep_channel_secrets: bool
+    def __init__(self, dispatcher: EventDispatcher) -> None: ...
+    async def handle_rx(self, data: bytearray) -> None: ...

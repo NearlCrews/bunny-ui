@@ -1,0 +1,18 @@
+@media (pointer: coarse) {
+  .ui-button,
+  input,
+  select,
+  summary {
+    min-block-size: var(--size-controlTouch);
+  }
+}
+@media (forced-colors: active) {
+  .ui-button,
+  input,
+  select,
+  textarea,
+  .ui-notice,
+  .status-label {
+    border-color: ButtonText;
+  }
+}

@@ -1,0 +1,409 @@
+import type { Page, Route } from "@playwright/test";
+import type {
+  Conversation,
+  ConversationList,
+  DecodingJob,
+  Message,
+  MessageNode,
+  MessagePage,
+  MessageSenders,
+} from "../../contracts/foundation-client/types.gen";
+import { problem } from "./rules-mock";
+
+export const CHANNEL = "00000000-0000-7000-8000-0000000000c1";
+export const DIRECT = "00000000-0000-7000-8000-0000000000d1";
+const NETWORK = "fictional-network";
+const MINUTE = 60_000;
+const START = Date.UTC(2026, 11, 24, 12);
+const at = (minute: number): string =>
+  new Date(START + minute * MINUTE).toISOString();
+
+const node = (id: string, name: string, own = false): MessageNode => ({
+  id,
+  name,
+  native_id: `!${id.padEnd(8, "0").slice(0, 8)}`,
+  own,
+});
+export const ridge = node("aaaa0001", "Fictional Ridge");
+export const valley = node("aaaa0002", "Fictional Valley");
+export const radio = node("bbbb0001", "Fictional radio", true);
+
+export const message = (
+  sequence: number,
+  changes: Partial<Message> = {},
+): Message => ({
+  id: `message-${sequence}`,
+  sequence,
+  at: at(sequence),
+  sender: ridge,
+  outgoing: false,
+  origin: "radio",
+  text: `Fictional report ${sequence}`,
+  text_state: "stored",
+  verified: false,
+  conflicting: false,
+  tapback: false,
+  answers_packet: false,
+  reply_to: null,
+  delivery: null,
+  decoding: null,
+  receptions: [
+    {
+      source_id: "fictional-radio",
+      source_name: "Fictional radio",
+      received_at: at(sequence),
+      hops_away: 1,
+      via_mqtt: false,
+      snr_db: 5.5,
+      rssi_dbm: -90,
+      ingest_class: "live",
+    },
+  ],
+  ...changes,
+});
+
+const conversation = (changes: Partial<Conversation>): Conversation => ({
+  id: CHANNEL,
+  kind: "channel",
+  channel: "Fictional trail",
+  network_id: NETWORK,
+  nodes: [],
+  everyone: false,
+  latest_at: at(60),
+  latest: null,
+  read_sequence: 0,
+  revision: 1,
+  stores_text: true,
+  unread: 0,
+  ...changes,
+});
+
+export const job: DecodingJob = {
+  id: "job-1",
+  channel_id: "channel-key",
+  channel_name: "Fictional trail",
+  network_id: NETWORK,
+  key_revision: 1,
+  state: "running",
+  code: null,
+  since: at(-1000),
+  until: at(0),
+  reached: at(-500),
+  examined: 40,
+  decoded: 12,
+  messages: 3,
+  created_at: at(0),
+  ended_at: null,
+};
+
+/** A small message service in the page's network layer. */
+export class MessageService {
+  list: ConversationList = {
+    policies: [
+      {
+        network_id: NETWORK,
+        network_name: "Fictional network",
+        store_direct: true,
+        revision: 1,
+      },
+    ],
+    radios: [
+      {
+        source_id: "fictional-radio",
+        network_id: NETWORK,
+        name: "Fictional radio",
+      },
+    ],
+    conversations: [
+      conversation({ unread: 2, read_sequence: 58 }),
+      conversation({
+        id: DIRECT,
+        kind: "direct",
+        channel: null,
+        nodes: [radio, ridge],
+      }),
+    ],
+    truncated: false,
+  };
+  messages: Record<string, Message[]> = {
+    [CHANNEL]: Array.from({ length: 60 }, (_, index) => message(index + 1)),
+    [DIRECT]: [message(1, { verified: true })],
+  };
+  senders: MessageSenders = {
+    epoch: "fictional-epoch",
+    max_bytes: 200,
+    paused: false,
+    senders: [
+      {
+        source_id: "fictional-radio",
+        name: "Fictional radio",
+        physical_id: radio.native_id,
+        ready: true,
+        reason: null,
+        channel_index: 0,
+        over_mqtt: false,
+      },
+    ],
+  };
+  jobs: DecodingJob[] = [];
+  /** Every write, in order, with its idempotency key. */
+  writes: Array<{ call: string; body: unknown; key: string | undefined }> = [];
+  /** Replaces the answer to the next request to send. */
+  nextSend: ((route: Route) => Promise<void>) | null = null;
+  /** Replaces the answer to the next request to change the storage of a channel. */
+  nextStorage: ((route: Route) => Promise<void>) | null = null;
+  /** Holds each page of earlier messages until it resolves. */
+  holdEarlier: Promise<void> | null = null;
+  /** How many pages of earlier messages were requested. */
+  earlierReads = 0;
+  /** Holds each answer to a read position until it resolves. */
+  holdRead: Promise<void> | null = null;
+
+  async install(page: Page): Promise<void> {
+    await page.route("**/api/v1/conversations", (route) =>
+      route.request().method() === "POST"
+        ? this.open(route)
+        : route.fulfill({ json: this.list }),
+    );
+    await page.route("**/api/v1/conversations/*/messages*", (route) =>
+      route.request().method() === "POST" ? this.send(route) : this.page(route),
+    );
+    await page.route("**/api/v1/conversations/*/senders", (route) =>
+      route.fulfill({ json: this.senders }),
+    );
+    await page.route("**/api/v1/conversations/*/read", (route) => {
+      this.record(route, "read");
+      return this.read(route);
+    });
+    await page.route("**/api/v1/conversations/*/storage", (route) => {
+      this.record(route, "storage");
+      if (this.nextStorage) {
+        const answer = this.nextStorage;
+        this.nextStorage = null;
+        return answer(route);
+      }
+      const { stores_text, revision } = route.request().postDataJSON();
+      return route.fulfill({
+        json: this.change(this.id(route), {
+          stores_text,
+          revision: revision + 1,
+        }),
+      });
+    });
+    await page.route("**/api/v1/conversations/*/text", (route) => {
+      this.record(route, "delete conversation");
+      this.erase(this.id(route));
+      return route.fulfill({ status: 204 });
+    });
+    await page.route("**/api/v1/messages/*/text", (route) => {
+      this.record(route, "delete message");
+      this.erase(undefined, this.id(route));
+      return route.fulfill({ status: 204 });
+    });
+    await page.route("**/api/v1/message-text", (route) => {
+      this.record(route, "delete all");
+      this.erase();
+      return route.fulfill({ status: 204 });
+    });
+    await page.route("**/api/v1/message-policies/*", (route) => {
+      this.record(route, "policy");
+      const { store_direct, revision } = route.request().postDataJSON();
+      const [policy] = this.list.policies;
+      if (!policy) return problem(route, 404, "network_not_found", "None.");
+      const next = { ...policy, store_direct, revision: revision + 1 };
+      this.list = { ...this.list, policies: [next] };
+      return route.fulfill({ json: next });
+    });
+    await page.route("**/api/v1/commands/*/cancel", (route) => {
+      this.record(route, "cancel");
+      for (const items of Object.values(this.messages))
+        for (const item of items)
+          if (item.delivery?.state === "waiting")
+            item.delivery = { ...item.delivery, state: "canceled" };
+      return route.fulfill({ json: {} });
+    });
+    await page.route("**/api/v1/decoding-jobs", (route) => {
+      if (route.request().method() !== "POST")
+        return route.fulfill({ json: { jobs: this.jobs } });
+      this.record(route, "decode");
+      this.jobs = [job];
+      return route.fulfill({ status: 202, json: job });
+    });
+    await page.route("**/api/v1/decoding-jobs/*/*", (route) => {
+      const action = route.request().url().split("/").at(-1) ?? "";
+      this.record(route, `${action} job`);
+      const next: DecodingJob = {
+        ...(this.jobs.find((item) => item.id === this.id(route)) ?? job),
+        state: action === "stop" ? "stopped" : "running",
+      };
+      this.jobs = this.jobs.map((item) => (item.id === next.id ? next : item));
+      return route.fulfill({ json: next });
+    });
+    await page.route("**/api/v1/networks/*/channels", (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: "channel-key",
+            network_id: NETWORK,
+            name: "Fictional trail",
+            key_set: true,
+            revision: 1,
+          },
+        ],
+      }),
+    );
+  }
+
+  /** The text of each message that was sent, with its request key. */
+  sent(): Array<{ text: string; key: string | undefined }> {
+    return this.writes
+      .filter((write) => write.call === "send")
+      .map((write) => ({
+        text: (write.body as { text: string }).text,
+        key: write.key,
+      }));
+  }
+
+  /** Add a message that a radio of another person sent. */
+  receive(id: string): void {
+    const items = this.messages[id] ?? [];
+    this.messages[id] = [...items, message((items.at(-1)?.sequence ?? 0) + 1)];
+    const position =
+      this.list.conversations.find((item) => item.id === id)?.read_sequence ??
+      0;
+    this.change(id, { unread: this.after(id, position) });
+  }
+
+  /** Delete text as another administrator does, without this page. */
+  erase(conversationId?: string, messageId?: string): void {
+    for (const [id, items] of Object.entries(this.messages))
+      if (!conversationId || conversationId === id)
+        this.messages[id] = items.map((item) =>
+          item.text !== null && (!messageId || messageId === item.id)
+            ? { ...item, text: null, text_state: "deleted" }
+            : item,
+        );
+  }
+
+  private after(id: string, position: number): number {
+    return (this.messages[id] ?? []).filter(
+      (item) => !item.outgoing && item.sequence > position,
+    ).length;
+  }
+
+  /** A position never moves back, whatever a session that lags behind reports. */
+  private async read(route: Route): Promise<void> {
+    const id = this.id(route);
+    const { sequence } = route.request().postDataJSON();
+    const known =
+      this.list.conversations.find((item) => item.id === id)?.read_sequence ??
+      0;
+    const position = Math.max(known, sequence);
+    this.change(id, {
+      read_sequence: position,
+      unread: this.after(id, position),
+    });
+    await this.holdRead;
+    await route.fulfill({ json: { sequence: position } });
+  }
+
+  private id(route: Route): string {
+    return new URL(route.request().url()).pathname.split("/").at(-2) ?? "";
+  }
+
+  private async page(route: Route): Promise<void> {
+    const id = this.id(route);
+    const found = this.list.conversations.find((item) => item.id === id);
+    if (!found)
+      return problem(
+        route,
+        404,
+        "conversation_not_found",
+        "This conversation does not exist.",
+      );
+    const before = new URL(route.request().url()).searchParams.get("before");
+    const all = this.messages[id] ?? [];
+    const items = before
+      ? all.slice(
+          0,
+          Math.max(
+            all.findIndex((item) => item.id === before),
+            0,
+          ),
+        )
+      : all;
+    const messages = items.slice(-50).reverse();
+    const json: MessagePage = {
+      conversation: found,
+      messages,
+      next_before: items.length > 50 ? (messages.at(-1)?.id ?? null) : null,
+    };
+    // The answer has what was stored when the request arrived.
+    const body = JSON.stringify(json);
+    if (before) {
+      this.earlierReads += 1;
+      await this.holdEarlier;
+    }
+    await route.fulfill({ body, contentType: "application/json" });
+  }
+
+  private send(route: Route): Promise<void> {
+    this.record(route, "send");
+    if (this.nextSend) {
+      const answer = this.nextSend;
+      this.nextSend = null;
+      return answer(route);
+    }
+    return this.accept(route);
+  }
+
+  accept(route: Route): Promise<void> {
+    const id = this.id(route);
+    const { text, reply_to, tapback } = route.request().postDataJSON();
+    const items = this.messages[id] ?? [];
+    this.messages[id] = items;
+    const sequence = (items.at(-1)?.sequence ?? 0) + 1;
+    const next = message(sequence, {
+      sender: radio,
+      outgoing: true,
+      origin: "web",
+      text,
+      tapback,
+      reply_to,
+      answers_packet: reply_to !== null,
+      receptions: [],
+      delivery: {
+        command_id: `command-${sequence}`,
+        source_id: "fictional-radio",
+        state: "waiting",
+        reason: null,
+        changed_at: at(sequence),
+      },
+    });
+    items.push(next);
+    return route.fulfill({ status: 202, json: next });
+  }
+
+  private open(route: Route): Promise<void> {
+    this.record(route, "open");
+    const direct = this.list.conversations.find((item) => item.id === DIRECT);
+    return route.fulfill({ json: direct });
+  }
+
+  private change(id: string, changes: Partial<Conversation>): Conversation {
+    const conversations = this.list.conversations.map((item) =>
+      item.id === id ? { ...item, ...changes } : item,
+    );
+    this.list = { ...this.list, conversations };
+    return conversations.find((item) => item.id === id) as Conversation;
+  }
+
+  private record(route: Route, call: string): void {
+    const request = route.request();
+    this.writes.push({
+      call,
+      body: request.postData() ? request.postDataJSON() : null,
+      key: request.headers()["idempotency-key"],
+    });
+  }
+}

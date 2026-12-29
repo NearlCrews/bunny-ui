@@ -1,0 +1,43 @@
+/* Every part that opens has the same marker. */
+.advanced {
+  margin-block-start: var(--space-4);
+}
+:is(.advanced, .fold) > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-block-size: var(--size-controlTouch);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+:is(.advanced, .fold) > summary::-webkit-details-marker {
+  display: none;
+}
+:is(.advanced, .fold) > summary::before {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  flex-shrink: 0;
+  margin-inline: var(--space-2);
+  border: solid;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+  content: "";
+}
+:is(.advanced, .fold)[open] > summary::before {
+  transform: rotate(45deg);
+}
+:is(.advanced, .fold) > summary:hover {
+  color: var(--color-text-primary);
+}
+.advanced-content {
+  display: grid;
+  /* A wide table scrolls in its own region. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  padding-block: var(--space-3);
+}
+.advanced-content > .link-rows,
+.page-column > h2 + .link-rows {
+  margin: 0;
+}

@@ -1,0 +1,93 @@
+.rule-editor,
+.rule-form,
+.rule-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+.rule-form {
+  gap: var(--space-6);
+}
+.rule-title {
+  overflow-wrap: anywhere;
+}
+.rule-steps,
+.rule-items,
+.rule-attempts,
+.rule-node-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.rule-add,
+.rule-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.rule-item-actions {
+  justify-content: space-between;
+}
+/* The words of a button without a border stand on the edge of the form. */
+.rule-add > .button-quiet:first-child {
+  margin-inline-start: calc(-1 * var(--space-5));
+}
+.rule-item-actions > .button-quiet:last-child {
+  margin-inline-end: calc(-1 * var(--space-5));
+}
+.rule-item-actions > .ui-button:only-child {
+  margin-inline-start: auto;
+}
+.rule-problems {
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-border-danger);
+  border-radius: var(--radius-control);
+  font-size: var(--typography-role-bodySmall-size);
+}
+.rule-problems ul {
+  margin-block: var(--space-3) 0;
+  padding-inline-start: var(--space-5);
+}
+/* The name opens the rule, and the switch beside it turns it on or off. */
+.rule-row {
+  border-block-start: var(--stroke-hairline) solid var(--color-border-subtle);
+  cursor: auto;
+}
+.rule-row > .link-row {
+  flex: 1;
+  min-inline-size: 0;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+.rule-row > input {
+  cursor: pointer;
+}
+.rule-part,
+.rule-definition,
+.rule-budgets {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.rule-part > h2,
+.rule-steps h2 {
+  font-size: var(--typography-role-body-size);
+}
+/* The page has its own gaps between these. */
+.rules-page > .page-column > :is(.fact-rows, .link-rows) {
+  margin-block: 0;
+}
+.rule-toggle {
+  padding-block: var(--space-4);
+  border-block-start: var(--stroke-hairline) solid var(--color-border-subtle);
+}
+.rule-delete {
+  margin-block-start: var(--space-6);
+  padding-block-start: var(--space-6);
+  border-block-start: var(--stroke-hairline) solid var(--color-border-subtle);
+}

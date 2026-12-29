@@ -1,0 +1,1304 @@
+import type { FeatureCollection } from "geojson";
+import {
+  type ExpressionSpecification,
+  type GeoJSONSource,
+  type LayerSpecification,
+  Map as MapLibre,
+  Marker,
+  ScaleControl,
+} from "maplibre-gl";
+import { onUnitsChange, readUnits } from "../shared/unit-choice";
+import { basemapPaint, themeBasemap } from "./basemap-colors";
+import { type RendererColors, rendererColors } from "./colors";
+import type { Place, Renderer, RendererCallbacks, Scene } from "./contracts";
+import { clusterGlyph, clusterSize, nodeGlyph } from "./glyphs";
+import { coordinateGrid } from "./grid";
+import { groupMeters, screenPixels } from "./grouping";
+import { nameUnderPointer } from "./hover";
+import {
+  LINK_CASING_WIDTH,
+  RADIO_LINE_WIDTHS,
+  routeWidthDelta,
+} from "./link-signal";
+import {
+  aroundOwn,
+  labelOffset,
+  linkData,
+  offlineStyle,
+  type ProjectedPoint,
+  placeMapLabels,
+  pointData,
+  precisionData,
+  rankMapLabels,
+  type ScreenBox,
+  shortestArcBounds,
+  stepAside,
+} from "./map-data";
+import {
+  BACKGROUND_FAILED,
+  BACKGROUND_SHOWN,
+  NO_BACKGROUND,
+  stopped,
+} from "./messages";
+import { FrameProgress } from "./progress";
+import { ROUTE_WIDTH_STOPS } from "./route-width";
+import {
+  hasPosition,
+  isPinned,
+  MAX_LATITUDE,
+  type MarkerState,
+  nodeLimit,
+  prepareScene,
+} from "./scene";
+import "./map-bootstrap";
+import "maplibre-gl/dist/maplibre-gl.css";
+
+/** Every zoom level has groups, because the distance follows the zoom. */
+const CLUSTER_MAX_ZOOM = 17;
+const MAX_ZOOM = 18;
+const FRAME_MAX_ZOOM = 14;
+const FRAME_PADDING = 70;
+/** A mesh this small gets a new frame when more radios arrive. */
+const FRAME_AGAIN_BELOW = 4;
+const SELECT_MIN_ZOOM = 10;
+/** The space that a marker which is never in a group keeps free. */
+const PINNED_HALF = 12;
+const EDGE_HIT_DESKTOP_PX = 8;
+const EDGE_HIT_COARSE_PX = 16;
+
+interface LabelMarkerEntry {
+  marker: Marker;
+  element: HTMLDivElement;
+  text: HTMLElement;
+  textValue: string;
+  selected: boolean;
+  state: MarkerState;
+  longitude: number;
+  latitude: number;
+}
+
+/** A group in the picture, where it is drawn. */
+interface Group extends ProjectedPoint {
+  half: number;
+  place: Place;
+}
+
+/** In the order that they are drawn, so a line by radio lies above. */
+const LINE_STRENGTHS = ["mqtt", "faint", "unknown", "good", "strong"] as const;
+const LINE_WIDTHS = { mqtt: 3.8, ...RADIO_LINE_WIDTHS };
+const [firstStrength, ...otherStrengths] = LINE_STRENGTHS;
+const WIDTH_BY_STRENGTH: ExpressionSpecification = [
+  "match",
+  ["get", "strength"],
+  firstStrength,
+  LINE_WIDTHS[firstStrength],
+  ...otherStrengths.flatMap((strength) => [strength, LINE_WIDTHS[strength]]),
+  LINE_WIDTHS.unknown,
+];
+/** How strong the lines stay while packets move above them. */
+const CALM_LINES = 0.82;
+const OLDEST_LINK_OPACITY = 0.72;
+const LINK_CLOCK_MS = 60_000;
+const lineLayers = LINE_STRENGTHS.map((name) => `ht-line-${name}`);
+const markerLayers = ["ht-fixed-markers", "ht-nodes-markers", "ht-clusters"];
+const markerStates: readonly MarkerState[] = ["own", "look", "fresh", "old"];
+const clusterImage = "ht-cluster-";
+
+function mapLineWidth(
+  base: number | ExpressionSpecification,
+  casing = 0,
+): ExpressionSpecification {
+  const emphasize: ExpressionSpecification = [
+    "case",
+    ["get", "selected"],
+    2.5,
+    0,
+  ];
+  return [
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    ...ROUTE_WIDTH_STOPS.flatMap<number | ExpressionSpecification>(
+      ({ zoom, width, mqttScale }) => [
+        zoom,
+        [
+          "+",
+          [
+            "*",
+            [
+              "+",
+              base,
+              emphasize,
+              ["case", ["get", "traced"], routeWidthDelta(width), 0],
+            ],
+            ["case", ["==", ["get", "strength"], "mqtt"], mqttScale, 1],
+          ],
+          casing,
+        ],
+      ],
+    ),
+  ];
+}
+
+function lineColor(
+  strength: (typeof LINE_STRENGTHS)[number],
+  colors: RendererColors,
+): string {
+  if (strength === "mqtt") return colors.lineMqtt;
+  return strength === "unknown" ? colors.muted : colors.line;
+}
+
+export function createMap(
+  container: HTMLDivElement,
+  initial: Scene,
+  callbacks: RendererCallbacks,
+  basemap: string | null | undefined,
+  groupPixels: number,
+): Renderer {
+  let colors = rendererColors();
+  let basemapColors = colors;
+  let basemapLayers: LayerSpecification[] = [];
+  const progress = new FrameProgress(callbacks.report);
+  let scene = initial;
+  let sceneArrivedAt = performance.now();
+  let pausedAge = 0;
+  let linkClock: ReturnType<typeof setTimeout> | undefined;
+  let prepared = prepareScene(scene, "map");
+  let loaded = false;
+  let updatingGeneration: number | null = null;
+  let external = Boolean(basemap);
+  let fallback = false;
+  let styleGeneration = 0;
+  let appliedRevision = 0;
+  let renderedRevision = 0;
+  let appliedNodes = 0;
+  let appliedLinks = 0;
+  let appliedMessage = "";
+  /** How many radios the first frame had. Null before it. */
+  let framed: number | null = null;
+  let framedReporter: string | undefined;
+  /** The person moved the map, so no frame moves it again. */
+  let moved = false;
+  let interaction = 0;
+  let gridRequest = 0;
+  let gridPending = false;
+  let gridDescription = "";
+  let clusterRadius = groupPixels;
+  let regrouping = false;
+  let groups: ReadonlyMap<number, Group> = new Map();
+  let groupShifts = "";
+  let groupKey = "";
+  let groupPlaces: ReadonlyMap<string, Place> = new Map();
+  let joinedGroups: { key: string } | null = null;
+  let membership: {
+    key: string;
+    found: Promise<ReadonlyMap<string, number>>;
+  } | null = null;
+  let calm = false;
+  const followers = new Set<(resting: boolean) => void>();
+  const clusterImages = new Map<string, number>();
+  const labelMarkers = new Map<string, LabelMarkerEntry>();
+  const map = new MapLibre({
+    container,
+    center: [0, 0],
+    zoom: 1,
+    maxZoom: MAX_ZOOM,
+    pitchWithRotate: false,
+    dragRotate: false,
+    fadeDuration: 0,
+    attributionControl: { compact: false },
+  });
+  const scaleUnit = () => (readUnits().miles ? "imperial" : "metric");
+  const scale = new ScaleControl({ unit: scaleUnit() });
+  map.addControl(scale, "bottom-right");
+  const stopUnits = onUnitsChange(() => scale.setUnit(scaleUnit()));
+  map
+    .getCanvas()
+    .setAttribute(
+      "aria-label",
+      "Mesh geographic map. Use the arrow keys to move it, plus and minus to zoom, and Enter for more choices. The panel lists the same radios.",
+    );
+
+  function clearLabels(): void {
+    for (const entry of labelMarkers.values()) entry.marker.remove();
+    labelMarkers.clear();
+  }
+
+  function projectNearest(longitude: number, latitude: number): ProjectedPoint {
+    let adjusted = longitude;
+    if (typeof map.getCenter === "function") {
+      const centerLng = map.getCenter().lng;
+      while (adjusted - centerLng > 180) adjusted -= 360;
+      while (adjusted - centerLng < -180) adjusted += 360;
+    }
+    return map.project([adjusted, latitude]);
+  }
+
+  function syncLabels(): void {
+    if (
+      typeof document === "undefined" ||
+      !loaded ||
+      progress.disposed ||
+      progress.failed ||
+      typeof map.project !== "function"
+    )
+      return;
+    let eligibleIds: Set<string> | undefined;
+    const obstacles: ScreenBox[] = [];
+    if (typeof map.queryRenderedFeatures === "function") {
+      eligibleIds = new Set<string>();
+      for (const feature of map.queryRenderedFeatures(undefined, {
+        layers: ["ht-nodes-markers"],
+      })) {
+        if (typeof feature.properties?.id === "string")
+          eligibleIds.add(feature.properties.id);
+      }
+      for (const { x, y, half } of groups.values())
+        obstacles.push({
+          left: x - half,
+          right: x + half,
+          top: y - half,
+          bottom: y + half,
+        });
+    }
+    const canvas = map.getCanvas();
+    const width = container.clientWidth || canvas.clientWidth || 1000;
+    const height = container.clientHeight || canvas.clientHeight || 600;
+    const padding = map.getPadding();
+    const toolbar =
+      container.parentElement?.querySelector(".renderer-controls");
+    if (toolbar) {
+      const frame = container.getBoundingClientRect();
+      const controls = toolbar.getBoundingClientRect();
+      obstacles.push({
+        left: controls.left - frame.left,
+        right: controls.right - frame.left,
+        top: controls.top - frame.top,
+        bottom: controls.bottom - frame.top,
+      });
+    }
+    const ranked = rankMapLabels(scene, prepared, eligibleIds);
+    const placed = placeMapLabels(
+      ranked,
+      projectNearest,
+      { width, height, padding },
+      obstacles,
+    );
+    const keep = new Set(placed.map((item) => item.id));
+    for (const [id, entry] of labelMarkers) {
+      if (!keep.has(id)) {
+        entry.marker.remove();
+        labelMarkers.delete(id);
+      }
+    }
+    for (const item of placed) {
+      const existing = labelMarkers.get(item.id);
+      const offset: [number, number] = [0, labelOffset(item.selected)];
+      if (existing) {
+        if (existing.textValue !== item.text) {
+          existing.text.textContent = item.text;
+          existing.textValue = item.text;
+        }
+        if (existing.selected !== item.selected) {
+          existing.element.dataset.selected = String(item.selected);
+          existing.marker.setOffset(offset);
+          existing.selected = item.selected;
+        }
+        if (existing.state !== item.state) {
+          existing.element.dataset.state = item.state;
+          existing.state = item.state;
+        }
+        if (
+          existing.longitude !== item.longitude ||
+          existing.latitude !== item.latitude
+        ) {
+          existing.marker.setLngLat([item.longitude, item.latitude]);
+          existing.longitude = item.longitude;
+          existing.latitude = item.latitude;
+        }
+        continue;
+      }
+      const element = document.createElement("div");
+      element.className = "renderer-map-label";
+      element.style.pointerEvents = "none";
+      element.setAttribute("aria-hidden", "true");
+      element.dataset.nodeId = item.id;
+      element.dataset.selected = String(item.selected);
+      element.dataset.state = item.state;
+      const text = document.createElement("bdi");
+      text.textContent = item.text;
+      element.append(text);
+      const marker = new Marker({
+        element,
+        anchor: "top",
+        offset,
+      })
+        .setLngLat([item.longitude, item.latitude])
+        .addTo(map);
+      labelMarkers.set(item.id, {
+        marker,
+        element,
+        text,
+        textValue: item.text,
+        selected: item.selected,
+        state: item.state,
+        longitude: item.longitude,
+        latitude: item.latitude,
+      });
+    }
+  }
+
+  function centerSelected(): void {
+    const isSelected = ({ id }: { id: string }) => id === scene.selected;
+    // A radio that just arrived is not prepared yet.
+    const selected =
+      prepared.nodes.find(isSelected) ?? scene.nodes.find(isSelected);
+    if (selected?.position && hasPosition(selected))
+      map.jumpTo({
+        center: [selected.position.longitude, selected.position.latitude],
+        zoom: Math.max(SELECT_MIN_ZOOM, map.getZoom()),
+      });
+  }
+
+  /** The open connection, or the own radios and those that they hear directly. */
+  function nearby(): Scene["nodes"] {
+    const line = scene.links.find((link) => link.id === scene.selectedLink);
+    const ends = prepared.nodes.filter(
+      ({ id }) => id === line?.transmitter || id === line?.receiver,
+    );
+    if (ends.length) return ends;
+    if (prepared.nodes.some((node) => node.own))
+      return aroundOwn(prepared.nodes);
+    const watched = prepared.nodes.filter((node) => node.watched);
+    return watched.length ? watched : prepared.nodes;
+  }
+
+  function frameNodes(targets: Scene["nodes"]): void {
+    const bounds = shortestArcBounds(
+      targets.flatMap((node) => (node.position ? [node.position] : [])),
+    );
+    if (!bounds) {
+      map.jumpTo({ center: [0, 0], zoom: 1 });
+      return;
+    }
+    const { top, right, bottom, left } = map.getPadding();
+    // A frame that is larger than the clear part would not fit at all.
+    const room = Math.min(
+      container.clientWidth - (left ?? 0) - (right ?? 0),
+      container.clientHeight - (top ?? 0) - (bottom ?? 0),
+    );
+    map.fitBounds(bounds, {
+      padding: Math.min(FRAME_PADDING, Math.max(0, room / 4)),
+      maxZoom: FRAME_MAX_ZOOM,
+      duration: 0,
+    });
+  }
+
+  /** Moves the map only when one of these radios is not in its clear part. */
+  function reveal(ids: ReadonlySet<string>): void {
+    if (!loaded || progress.disposed || progress.failed) return;
+    const targets = prepared.nodes.filter((node) => ids.has(node.id));
+    const { top, right, bottom, left } = map.getPadding();
+    const hidden = targets.some((node) => {
+      if (!node.position) return false;
+      const { x, y } = projectNearest(
+        node.position.longitude,
+        node.position.latitude,
+      );
+      return (
+        x < (left ?? 0) ||
+        y < (top ?? 0) ||
+        x > container.clientWidth - (right ?? 0) ||
+        y > container.clientHeight - (bottom ?? 0)
+      );
+    });
+    if (hidden) frameNodes(targets);
+  }
+
+  function fallbackBasemap(): void {
+    if (!external || progress.disposed || progress.failed) return;
+    external = false;
+    fallback = true;
+    loaded = false;
+    styleGeneration += 1;
+    updatingGeneration = null;
+    appliedRevision = 0;
+    renderedRevision = 0;
+    clearLabels();
+    progress.request();
+    setOfflineStyle();
+  }
+  const styleTimeout = setTimeout(fallbackBasemap, 10_000);
+
+  function setOfflineStyle(): void {
+    basemapColors = colors;
+    basemapLayers = [];
+    map.setStyle(offlineStyle(colors), { diff: false });
+  }
+
+  function recolorBasemap(): void {
+    if (basemapColors === colors) return;
+    basemapColors = colors;
+    if (!external) {
+      map.setPaintProperty("canvas", "background-color", colors.land);
+      map.setPaintProperty("coordinate-grid", "line-color", colors.outline);
+    } else {
+      for (const layer of basemapLayers) {
+        const paint = basemapPaint(layer, colors);
+        for (const property of Object.keys(paint) as (keyof typeof paint)[]) {
+          map.setPaintProperty(layer.id, property, paint[property]);
+        }
+      }
+    }
+  }
+
+  function drawImages(write: (id: string, image: ImageData) => void): void {
+    for (const protocol of ["meshtastic", "meshcore"])
+      for (const state of markerStates)
+        for (const selected of [false, true])
+          write(
+            `${protocol}-${state}-${selected}`,
+            nodeGlyph(colors, protocol, state, selected),
+          );
+    for (const [id, total] of clusterImages)
+      write(id, clusterGlyph(colors, total));
+  }
+
+  /** Move to the newest distance. A slider asks faster than the groups follow. */
+  async function regroup(): Promise<void> {
+    if (regrouping) return;
+    regrouping = true;
+    const generation = styleGeneration;
+    try {
+      for (let applied = -1; applied !== clusterRadius; ) {
+        if (progress.disposed || !loaded || generation !== styleGeneration)
+          break;
+        applied = clusterRadius;
+        await (map.getSource("ht-nodes") as GeoJSONSource).setClusterOptions({
+          cluster: true,
+          clusterRadius: applied,
+          clusterMaxZoom: CLUSTER_MAX_ZOOM,
+        });
+      }
+    } catch {
+      if (!progress.disposed && generation === styleGeneration)
+        progress.fail("The groups on the map could not change. Try again.");
+    } finally {
+      regrouping = false;
+    }
+  }
+
+  /**
+   * Find the groups in the picture. Their place is only the middle of the radios
+   * inside, so a group moves aside for a radio that must stay visible.
+   */
+  function findGroups(): void {
+    const pinned = prepared.nodes.flatMap((node) =>
+      node.position && isPinned(scene, node)
+        ? [projectNearest(node.position.longitude, node.position.latitude)]
+        : [],
+    );
+    const found = new Map<number, Group>();
+    const seen: string[] = [];
+    const shifts = new Map<number, [number, number]>();
+    for (const { properties, geometry } of map.queryRenderedFeatures(
+      undefined,
+      { layers: ["ht-clusters"] },
+    )) {
+      const id = Number(properties.cluster_id);
+      if (geometry.type !== "Point" || found.has(id)) continue;
+      const [longitude = 0, latitude = 0] = geometry.coordinates;
+      const { x, y } = projectNearest(longitude, latitude);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      const half = clusterSize(properties.point_count) / 2 + 2;
+      const [right, down] = stepAside({ x, y }, half + PINNED_HALF, pinned);
+      if (right || down) shifts.set(id, [right, down]);
+      const { lng, lat } = map.unproject([x + right, y + down]);
+      found.set(id, {
+        x: x + right,
+        y: y + down,
+        half,
+        place: { longitude: lng, latitude: lat },
+      });
+      seen.push(
+        `${id} ${properties.point_count} ${longitude.toFixed(5)} ${latitude.toFixed(5)}`,
+      );
+    }
+    groups = found;
+    // An ID alone can stand for other radios after the distance changed.
+    groupKey = seen.sort().join();
+    const next = JSON.stringify([...shifts].sort(([a], [b]) => a - b));
+    if (next === groupShifts) return;
+    groupShifts = next;
+    map.setLayoutProperty(
+      "ht-clusters",
+      "icon-offset",
+      shifts.size
+        ? ([
+            "match",
+            ["get", "cluster_id"],
+            ...[...shifts].flatMap(([id, shift]) => [id, ["literal", shift]]),
+            ["literal", [0, 0]],
+          ] as unknown as ExpressionSpecification)
+        : [0, 0],
+    );
+  }
+
+  /** Which group in the picture holds each radio. */
+  function members(): Promise<ReadonlyMap<string, number>> {
+    const key = `${styleGeneration} ${appliedRevision} ${clusterRadius} ${groupKey}`;
+    if (membership?.key === key) return membership.found;
+    const nodes = map.getSource("ht-nodes") as GeoJSONSource;
+    const found = Promise.all(
+      [...groups.keys()].map(async (id) => {
+        const leaves = await nodes.getClusterLeaves(id, nodeLimit, 0);
+        return leaves.map(
+          ({ properties }) => [String(properties?.id), id] as const,
+        );
+      }),
+    ).then((entries) => new Map(entries.flat()));
+    const current = { key, found };
+    membership = current;
+    // The groups changed in the meantime. The next picture asks again.
+    found.catch(() => {
+      if (membership === current) membership = null;
+    });
+    return found;
+  }
+
+  /** A line ends at the group that holds its radio, not at an empty place. */
+  async function joinLines(): Promise<void> {
+    const generation = styleGeneration;
+    const revision = appliedRevision;
+    if (revision !== progress.revision) return;
+    const ends = new Set(
+      prepared.links.flatMap((link) => [link.transmitter, link.receiver]),
+    );
+    const grouped = ends.size > 0 && groups.size > 0;
+    const key = `${generation} ${revision} ${clusterRadius} ${grouped && groupKey} ${groupShifts}`;
+    if (key === joinedGroups?.key) return;
+    const join = { key };
+    joinedGroups = join;
+    try {
+      const holders = groups;
+      const places = new Map<string, Place>();
+      if (grouped)
+        for (const [id, group] of await members()) {
+          const place = holders.get(group)?.place;
+          if (place && ends.has(id)) places.set(id, place);
+        }
+      if (
+        progress.disposed ||
+        generation !== styleGeneration ||
+        revision !== progress.revision ||
+        join !== joinedGroups ||
+        samePlaces(places)
+      )
+        return;
+      groupPlaces = places;
+      await (map.getSource("ht-links") as GeoJSONSource).setData(
+        linkData(scene, prepared, places),
+      );
+    } catch {
+      // The groups changed in the meantime. The next picture asks again.
+      if (join === joinedGroups) joinedGroups = null;
+    }
+  }
+
+  const samePlaces = (places: ReadonlyMap<string, Place>): boolean =>
+    places.size === groupPlaces.size &&
+    [...places].every(([id, place]) => {
+      const known = groupPlaces.get(id);
+      return (
+        known?.longitude === place.longitude &&
+        known.latitude === place.latitude
+      );
+    });
+
+  function setCalm(): void {
+    // Keep the casing opaque so the line still contrasts against a known background.
+    const maximum = calm ? CALM_LINES : 1;
+    const elapsed =
+      (scene.liveLinkAges ? performance.now() - sceneArrivedAt : pausedAge) /
+      1000;
+    const ageOpacity: ExpressionSpecification = [
+      "max",
+      OLDEST_LINK_OPACITY,
+      [
+        "-",
+        1,
+        [
+          "*",
+          1 - OLDEST_LINK_OPACITY,
+          ["/", ["-", elapsed, ["get", "fadeAfter"]], ["get", "fadeSeconds"]],
+        ],
+      ],
+    ];
+    const forced =
+      typeof matchMedia === "function" &&
+      matchMedia("(forced-colors: active)").matches;
+    const opacity: ExpressionSpecification | number = forced
+      ? 1
+      : Number.isFinite(scene.linkReferenceTime)
+        ? [
+            "case",
+            ["get", "selected"],
+            1,
+            ["has", "fadeAfter"],
+            ["min", maximum, ageOpacity],
+            maximum,
+          ]
+        : calm
+          ? ["case", ["get", "selected"], 1, maximum]
+          : 1;
+    for (const id of lineLayers)
+      map.setPaintProperty(id, "line-opacity", opacity);
+  }
+
+  function tickLinkClock(): void {
+    clearTimeout(linkClock);
+    linkClock = undefined;
+    if (!scene.liveLinkAges || !loaded || progress.disposed || progress.failed)
+      return;
+    linkClock = setTimeout(() => {
+      if (!progress.disposed && !progress.failed && loaded) setCalm();
+      tickLinkClock();
+    }, LINK_CLOCK_MS);
+  }
+
+  function tellFollowers(resting: boolean): void {
+    for (const listener of followers) listener(resting);
+  }
+
+  function reportGroups(): void {
+    if (!callbacks.grouped || !loaded || progress.disposed || progress.failed)
+      return;
+    const zoom = map.getZoom();
+    callbacks.grouped({
+      groups: groups.size,
+      pixels: screenPixels(clusterRadius, zoom),
+      meters: groupMeters(clusterRadius, zoom, map.getCenter().lat),
+    });
+  }
+
+  function updateGrid(): void {
+    if (external || progress.disposed || progress.failed) return;
+    const source = map.getSource("coordinate-grid") as
+      | GeoJSONSource
+      | undefined;
+    if (!source) return;
+    const bounds = map.getBounds();
+    const grid = coordinateGrid({
+      west: bounds.getWest(),
+      east: bounds.getEast(),
+      south: bounds.getSouth(),
+      north: bounds.getNorth(),
+    });
+    const request = ++gridRequest;
+    const generation = styleGeneration;
+    gridPending = true;
+    void source
+      .setData(grid.data)
+      .then(() => {
+        if (
+          progress.disposed ||
+          generation !== styleGeneration ||
+          request !== gridRequest
+        )
+          return;
+        gridDescription = grid.description;
+        gridPending = false;
+        map.triggerRepaint();
+      })
+      .catch(() => {
+        if (
+          !progress.disposed &&
+          generation === styleGeneration &&
+          request === gridRequest
+        )
+          progress.fail(stopped("map"));
+      });
+  }
+
+  async function apply(): Promise<void> {
+    if (
+      !loaded ||
+      updatingGeneration === styleGeneration ||
+      progress.disposed ||
+      progress.failed
+    )
+      return;
+    const generation = styleGeneration;
+    updatingGeneration = generation;
+    try {
+      while (
+        loaded &&
+        !progress.disposed &&
+        !progress.failed &&
+        generation === styleGeneration &&
+        appliedRevision !== progress.revision
+      ) {
+        const revision = progress.revision;
+        const current = scene;
+        const next = prepareScene(current, "map");
+        const data: [string, FeatureCollection][] = [
+          ["ht-nodes", pointData(current, next, false)],
+          ["ht-fixed", pointData(current, next, true)],
+          ["ht-links", linkData(current, next, groupPlaces)],
+          ["ht-precision", precisionData(current)],
+        ];
+        await Promise.all(
+          data.map(([id, features]) =>
+            (map.getSource(id) as GeoJSONSource).setData(features),
+          ),
+        );
+        if (
+          progress.disposed ||
+          progress.failed ||
+          generation !== styleGeneration
+        )
+          return;
+        if (revision !== progress.revision) continue;
+        prepared = next;
+        appliedRevision = revision;
+        appliedLinks = next.links.length;
+        appliedNodes = next.nodes.length;
+        appliedMessage = [
+          ...(fallback ? [BACKGROUND_FAILED] : []),
+          external ? BACKGROUND_SHOWN : NO_BACKGROUND,
+          next.message,
+        ].join(" ");
+        if (
+          framed === null ||
+          (next.nodes.length > framed &&
+            (!framed || (!moved && framed < FRAME_AGAIN_BELOW)))
+        ) {
+          frameNodes(nearby());
+          centerSelected();
+          framed = next.nodes.length;
+        }
+        if (current.focusedReporter !== framedReporter) {
+          framedReporter = current.focusedReporter;
+          if (framedReporter && next.links.length)
+            reveal(
+              new Set(
+                next.links.flatMap(({ transmitter, receiver }) => [
+                  transmitter,
+                  receiver,
+                ]),
+              ),
+            );
+        }
+        map.triggerRepaint();
+      }
+    } catch {
+      if (generation === styleGeneration && !progress.disposed)
+        progress.fail(stopped("map"));
+    } finally {
+      if (updatingGeneration === generation) updatingGeneration = null;
+    }
+  }
+
+  const styleLoad = map.on("style.load", () => {
+    if (progress.disposed || progress.failed) return;
+    try {
+      recolorBasemap();
+      clusterImages.clear();
+      groupShifts = "";
+      drawImages((id, image) => map.addImage(id, image, { pixelRatio: 2 }));
+      map.setMissingStyleImageResolver((id) => {
+        // Requests held by a replaced style can arrive before the next one is set up.
+        if (!loaded || progress.disposed || !id.startsWith(clusterImage))
+          return;
+        const total = Number(id.slice(clusterImage.length));
+        if (!Number.isSafeInteger(total) || total < 1 || total > nodeLimit)
+          return;
+        if (!map.hasImage(id)) {
+          map.addImage(id, clusterGlyph(colors, total), { pixelRatio: 2 });
+          clusterImages.set(id, total);
+        }
+      });
+      const empty: FeatureCollection = {
+        type: "FeatureCollection",
+        features: [],
+      };
+      map.addSource("ht-nodes", {
+        type: "geojson",
+        data: empty,
+        promoteId: "id",
+        cluster: true,
+        clusterRadius,
+        clusterMaxZoom: CLUSTER_MAX_ZOOM,
+      });
+      for (const id of ["ht-fixed", "ht-links", "ht-precision"])
+        map.addSource(id, { type: "geojson", data: empty, promoteId: "id" });
+      map.addLayer({
+        id: "ht-precision-fill",
+        type: "fill",
+        source: "ht-precision",
+        paint: { "fill-color": colors.selected, "fill-opacity": 0.08 },
+      });
+      map.addLayer({
+        id: "ht-precision-outline",
+        type: "line",
+        source: "ht-precision",
+        paint: {
+          "line-color": colors.selected,
+          "line-width": 1.5,
+          "line-dasharray": [3, 2],
+        },
+      });
+      // The dark edge keeps a line visible over any tile.
+      map.addLayer({
+        id: "ht-line-edge",
+        type: "line",
+        source: "ht-links",
+        layout: { "line-cap": "round" },
+        paint: {
+          "line-color": colors.backplate,
+          "line-width": mapLineWidth(WIDTH_BY_STRENGTH, LINK_CASING_WIDTH),
+        },
+      });
+      for (const strength of LINE_STRENGTHS) {
+        map.addLayer({
+          id: `ht-line-${strength}`,
+          type: "line",
+          source: "ht-links",
+          filter: ["==", ["get", "strength"], strength],
+          layout: { "line-cap": "round" },
+          paint: {
+            "line-color": lineColor(strength, colors),
+            "line-width": mapLineWidth(LINE_WIDTHS[strength]),
+            ...(strength === "mqtt" ? { "line-dasharray": [0, 1.9] } : {}),
+          },
+        });
+      }
+      map.addLayer({
+        id: "ht-nodes-markers",
+        type: "symbol",
+        source: "ht-nodes",
+        filter: ["!", ["has", "point_count"]],
+        layout: {
+          "icon-image": ["get", "icon"],
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+        },
+      });
+      map.addLayer({
+        id: "ht-clusters",
+        type: "symbol",
+        source: "ht-nodes",
+        filter: ["has", "point_count"],
+        layout: {
+          "icon-image": [
+            "concat",
+            clusterImage,
+            ["to-string", ["get", "point_count"]],
+          ],
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+        },
+      });
+      map.addLayer({
+        id: "ht-fixed-markers",
+        type: "symbol",
+        source: "ht-fixed",
+        filter: ["!", ["has", "point_count"]],
+        layout: {
+          "icon-image": ["get", "icon"],
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+          "symbol-sort-key": ["case", ["==", ["get", "selected"], true], 1, 0],
+        },
+      });
+      loaded = true;
+      if (calm || Number.isFinite(scene.linkReferenceTime)) setCalm();
+      tickLinkClock();
+      updateGrid();
+      void apply();
+    } catch {
+      progress.fail(stopped("map"));
+    }
+  });
+
+  const render = map.on("render", () => {
+    if (
+      !progress.disposed &&
+      !progress.failed &&
+      appliedRevision === progress.revision
+    )
+      renderedRevision = appliedRevision;
+  });
+  const idle = map.on("idle", () => {
+    if (progress.disposed || progress.failed) return;
+    if (
+      !loaded ||
+      updatingGeneration === styleGeneration ||
+      gridPending ||
+      renderedRevision !== progress.revision
+    )
+      return;
+    findGroups();
+    syncLabels();
+    reportGroups();
+    void joinLines();
+    tellFollowers(true);
+    progress.frame(
+      renderedRevision,
+      appliedLinks,
+      appliedNodes,
+      map.getCanvas().getContext("webgl2"),
+      `${appliedMessage} ${external ? "" : gridDescription}`.trim(),
+    );
+    if (!progress.failed) clearTimeout(styleTimeout);
+    if (clusterImages.size > 512) {
+      const visible = new Set(
+        map
+          .queryRenderedFeatures(undefined, { layers: ["ht-clusters"] })
+          .map((feature) => `${clusterImage}${feature.properties.point_count}`),
+      );
+      for (const id of clusterImages.keys()) {
+        if (!visible.has(id)) {
+          if (map.hasImage(id)) map.removeImage(id);
+          clusterImages.delete(id);
+        }
+      }
+    }
+  });
+
+  async function pick(point: { x: number; y: number }): Promise<void> {
+    if (!loaded || progress.failed || progress.disposed) return;
+    const revision = progress.revision;
+    const request = ++interaction;
+    const coarse =
+      typeof matchMedia === "function" &&
+      matchMedia("(pointer: coarse)").matches;
+    const radius = coarse ? 22 : 12;
+    const features = map.queryRenderedFeatures(
+      [
+        [point.x - radius, point.y - radius],
+        [point.x + radius, point.y + radius],
+      ],
+      { layers: markerLayers },
+    );
+    const ids = new Set<string>();
+    for (const feature of features)
+      if (typeof feature.properties.id === "string")
+        ids.add(feature.properties.id);
+    const cluster = features.find(
+      (feature) => typeof feature.properties.cluster_id === "number",
+    );
+    if (coarse && cluster && ids.size === 1) {
+      const fixed = map.queryRenderedFeatures([point.x, point.y], {
+        layers: ["ht-fixed-markers"],
+      })[0]?.properties.id;
+      if (typeof fixed === "string" && ids.has(fixed)) {
+        callbacks.select(fixed);
+        return;
+      }
+    }
+    if (!ids.size && !cluster) {
+      const edgeRadius = coarse ? EDGE_HIT_COARSE_PX : EDGE_HIT_DESKTOP_PX;
+      const edgeFeatures = map.queryRenderedFeatures(
+        [
+          [point.x - edgeRadius, point.y - edgeRadius],
+          [point.x + edgeRadius, point.y + edgeRadius],
+        ],
+        { layers: lineLayers },
+      );
+      const hit = edgeFeatures.find(
+        (feature) => typeof feature.properties?.id === "string",
+      );
+      const linkId = hit?.properties?.id;
+      if (
+        typeof linkId === "string" &&
+        prepared.links.some((link) => link.id === linkId)
+      ) {
+        callbacks.selectLink?.(linkId);
+      } else callbacks.empty?.({ x: point.x, y: point.y });
+      return;
+    }
+    try {
+      if (cluster && cluster.geometry.type === "Point") {
+        const source = map.getSource("ht-nodes") as GeoJSONSource;
+        const leaves = await source.getClusterLeaves(
+          cluster.properties.cluster_id as number,
+          nodeLimit,
+          0,
+        );
+        if (
+          progress.disposed ||
+          revision !== progress.revision ||
+          request !== interaction
+        )
+          return;
+        if (!ids.size) {
+          const zoom = await source.getClusterExpansionZoom(
+            cluster.properties.cluster_id as number,
+          );
+          if (
+            !progress.disposed &&
+            revision === progress.revision &&
+            request === interaction
+          )
+            map.jumpTo({
+              center: [
+                cluster.geometry.coordinates[0] ?? 0,
+                cluster.geometry.coordinates[1] ?? 0,
+              ],
+              zoom,
+            });
+          return;
+        }
+        for (const leaf of leaves)
+          if (typeof leaf.properties?.id === "string")
+            ids.add(leaf.properties.id);
+      }
+      if (
+        progress.disposed ||
+        revision !== progress.revision ||
+        request !== interaction
+      )
+        return;
+      const candidates = prepared.nodes.filter((node) => ids.has(node.id));
+      if (candidates.length === 1 && candidates[0])
+        callbacks.select(candidates[0].id);
+      else if (candidates.length > 1) callbacks.choose(candidates);
+    } catch {
+      if (!progress.disposed && revision === progress.revision)
+        progress.fail(stopped("map"));
+    }
+  }
+  const click = map.on("click", (event) => {
+    void pick(event.point);
+  });
+  let touchMenu = false;
+  const touchStart = map.on("touchstart", () => {
+    touchMenu = false;
+  });
+  const touchEnd = map.on("touchend", ({ originalEvent }) => {
+    // Releasing a long press must not activate the choice under that finger.
+    if (touchMenu) originalEvent.preventDefault();
+  });
+  const contextmenu = map.on("contextmenu", (event) => {
+    if (!loaded || progress.failed || progress.disposed) return;
+    event.originalEvent.preventDefault();
+    touchMenu = !event.originalEvent.isTrusted;
+    callbacks.open?.({ x: event.point.x, y: event.point.y });
+  });
+  // The library moves and zooms by keyboard. Enter offers what a press offers.
+  function openFromKeyboard(event: KeyboardEvent): void {
+    if (event.key !== "Enter" || !loaded || progress.failed) return;
+    event.preventDefault();
+    const { x, y } = map.project(map.getCenter());
+    callbacks.open?.({ x, y });
+  }
+  map.getCanvas().addEventListener("keydown", openFromKeyboard);
+  const stopNames = nameUnderPointer(map, {
+    ready: () => loaded && !progress.failed && !progress.disposed,
+    radio: (id) => prepared.nodes.find((node) => node.id === id),
+    labelled: (id) => labelMarkers.has(id),
+    group: (id) => groups.get(id),
+    layers: markerLayers,
+  });
+  const moving = map.on("move", () => tellFollowers(false));
+  const started = map.on("movestart", (event) => {
+    if ((event as { originalEvent?: Event }).originalEvent) moved = true;
+  });
+  const rested = map.on("moveend", () => {
+    updateGrid();
+    if (!loaded || progress.disposed || progress.failed) return;
+    findGroups();
+    syncLabels();
+    reportGroups();
+  });
+  const error = map.on("error", () => {
+    if (external) fallbackBasemap();
+    else progress.fail(stopped("map"));
+  });
+  const contextLost = map.on("webglcontextlost", () =>
+    progress.fail(stopped("map")),
+  );
+  const resize = new ResizeObserver(() => {
+    if (!progress.disposed && !progress.failed) map.resize();
+  });
+  resize.observe(container);
+  if (basemap) {
+    map.setStyle(basemap, {
+      transformStyle: (_previous, style) => {
+        basemapColors = colors;
+        const themed = themeBasemap(style, colors);
+        basemapLayers = themed.layers;
+        return themed;
+      },
+    });
+  } else setOfflineStyle();
+
+  return {
+    overlay: {
+      mount: (canvas) => map.getCanvas().after(canvas),
+      async places(ids) {
+        const holders = groups;
+        const held = holders.size
+          ? await members().catch(() => new Map<string, number>())
+          : new Map<string, number>();
+        const places = new Map<string, Place>();
+        for (const node of prepared.nodes) {
+          if (!ids.has(node.id) || !node.position) continue;
+          const { longitude, latitude } = node.position;
+          places.set(
+            node.id,
+            holders.get(held.get(node.id) ?? Number.NaN)?.place ?? {
+              longitude,
+              latitude,
+            },
+          );
+        }
+        return places;
+      },
+      project: ({ longitude, latitude }) => projectNearest(longitude, latitude),
+      zoomLevel: () => map.getZoom(),
+      follow(listener) {
+        followers.add(listener);
+        return () => followers.delete(listener);
+      },
+      calm(on) {
+        if (on === calm) return;
+        calm = on;
+        if (loaded && !progress.disposed && !progress.failed) setCalm();
+      },
+      reveal,
+    },
+    update(next) {
+      if (next === scene || progress.disposed || progress.failed) return;
+      const { selected: previous, selectedLink: previousLink } = scene;
+      const clockChanged = next.liveLinkAges !== scene.liveLinkAges;
+      if (next.linkReferenceTime !== scene.linkReferenceTime) {
+        sceneArrivedAt = performance.now();
+        pausedAge = 0;
+      } else if (clockChanged) {
+        if (next.liveLinkAges) sceneArrivedAt = performance.now() - pausedAge;
+        else pausedAge = performance.now() - sceneArrivedAt;
+      }
+      scene = next;
+      if (loaded) setCalm();
+      if (clockChanged) tickLinkClock();
+      progress.request();
+      interaction += 1;
+      if (previous !== next.selected) {
+        moved ||= next.selected !== null;
+        centerSelected();
+      }
+      const line =
+        previousLink !== next.selectedLink &&
+        next.links.find((link) => link.id === next.selectedLink);
+      if (line) {
+        moved = true;
+        reveal(new Set([line.transmitter, line.receiver]));
+      }
+      void apply();
+    },
+    recolor() {
+      if (progress.disposed || progress.failed) return;
+      colors = rendererColors();
+      if (!loaded) return;
+      recolorBasemap();
+      map.setPaintProperty("ht-precision-fill", "fill-color", colors.selected);
+      map.setPaintProperty(
+        "ht-precision-outline",
+        "line-color",
+        colors.selected,
+      );
+      map.setPaintProperty("ht-line-edge", "line-color", colors.backplate);
+      for (const strength of LINE_STRENGTHS)
+        map.setPaintProperty(
+          `ht-line-${strength}`,
+          "line-color",
+          lineColor(strength, colors),
+        );
+      if (calm || Number.isFinite(scene.linkReferenceTime)) setCalm();
+      drawImages((id, image) => map.updateImage(id, image));
+    },
+    zoom(direction) {
+      moved = true;
+      if (!progress.failed) map.jumpTo({ zoom: map.getZoom() + direction });
+    },
+    pan(horizontal, vertical) {
+      moved = true;
+      if (!progress.failed)
+        map.panBy([horizontal * 100, vertical * 100], { duration: 0 });
+    },
+    reset() {
+      moved = true;
+      if (!progress.failed) frameNodes(prepared.nodes);
+    },
+    center(point) {
+      moved = true;
+      if (!progress.failed)
+        map.jumpTo({ center: map.unproject([point.x, point.y]) });
+    },
+    locate(point) {
+      const { lng, lat } = map.unproject([point.x, point.y]);
+      // The map repeats the world, and a place has one longitude. Six digits are 0.1 m.
+      const longitude = ((((lng + 180) % 360) + 360) % 360) - 180;
+      return {
+        longitude: Number(longitude.toFixed(6)),
+        latitude: Number(
+          Math.min(MAX_LATITUDE, Math.max(-MAX_LATITUDE, lat)).toFixed(6),
+        ),
+      };
+    },
+    group(pixels) {
+      if (progress.disposed || progress.failed || pixels === clusterRadius)
+        return;
+      clusterRadius = pixels;
+      joinedGroups = null;
+      membership = null;
+      void regroup();
+      reportGroups();
+    },
+    cover(edges) {
+      if (progress.disposed || progress.failed) return;
+      const clear: [number, number] = [
+        (edges.left + container.clientWidth - edges.right) / 2,
+        (edges.top + container.clientHeight - edges.bottom) / 2,
+      ];
+      // The picture stays still while the panel over it changes.
+      map.jumpTo(
+        framed !== null
+          ? { center: map.unproject(clear), padding: edges }
+          : { padding: edges },
+      );
+    },
+    dispose() {
+      if (progress.disposed) return;
+      progress.dispose();
+      stopUnits();
+      stopNames();
+      followers.clear();
+      interaction += 1;
+      clearTimeout(styleTimeout);
+      clearTimeout(linkClock);
+      clearLabels();
+      map.getCanvas().removeEventListener("keydown", openFromKeyboard);
+      resize.disconnect();
+      for (const subscription of [
+        styleLoad,
+        render,
+        idle,
+        moving,
+        click,
+        touchStart,
+        touchEnd,
+        contextmenu,
+        error,
+        contextLost,
+        started,
+        rested,
+      ])
+        subscription.unsubscribe();
+      map.setMissingStyleImageResolver(null);
+      map.remove();
+    },
+  };
+}

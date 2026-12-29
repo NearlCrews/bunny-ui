@@ -1,0 +1,27 @@
+/* The page */
+.conversation,
+.facts-result,
+.analysis-settings,
+.analysis-settings > .panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-5);
+  min-inline-size: 0;
+}
+.analysis-settings > .panel {
+  max-inline-size: 60rem;
+}
+.analysis-settings > .panel + .panel,
+.analysis-settings > .panel > * {
+  margin-block: 0;
+}
+.analysis-settings > .panel > h3 {
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+@media (forced-colors: active) {
+  .answer-box {
+    border-color: CanvasText;
+  }
+}

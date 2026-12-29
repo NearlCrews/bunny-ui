@@ -1,0 +1,163 @@
+/* A run, its answer, and its evidence */
+.run,
+.answer-section,
+.preview-data {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+.answer-section {
+  gap: var(--space-3);
+}
+.answer-section > .ui-button {
+  justify-self: start;
+}
+.answer-box {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: var(--stroke-hairline) solid transparent;
+  border-radius: var(--radius-panel);
+  background: var(--color-background-raised);
+  overflow-wrap: anywhere;
+}
+.run + .run {
+  padding-block-start: var(--space-5);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+.run > h2 {
+  overflow-wrap: anywhere;
+}
+.run-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-notice-border);
+  border-radius: var(--radius-control);
+  background: var(--color-notice-surface);
+}
+.analysis-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.analysis-rows > li {
+  padding-block: var(--space-4);
+  border-block-end: 1px solid var(--color-border-subtle);
+  overflow-wrap: anywhere;
+}
+.finding {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+.finding > .status-label {
+  padding-block: var(--space-1);
+}
+.finding[data-finding="hypothesis"] > .status-label,
+.finding[data-finding="forecast_context"] > .status-label {
+  border-style: dashed;
+}
+.finding-limit {
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-bodySmall-size);
+}
+.citation {
+  position: relative;
+  min-block-size: 1.5rem;
+  padding: 0 var(--space-1);
+  border: 0;
+  color: var(--color-text-link);
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  cursor: pointer;
+}
+.citations > .citation {
+  min-inline-size: 1.5rem;
+  margin-inline-end: var(--space-2);
+}
+.citation:hover {
+  background: var(--color-background-hover);
+}
+.evidence-item {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.evidence-item:focus {
+  background: var(--color-selection-surface);
+}
+.evidence-name {
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+  line-height: 1.5rem;
+}
+.fact-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  max-inline-size: none;
+}
+.fact-head > :first-child {
+  min-inline-size: 0;
+}
+.fact-value {
+  flex-shrink: 0;
+  max-inline-size: 50%;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.analysis-facts {
+  gap: var(--space-3);
+  margin-block: 0;
+}
+.analysis-facts dd {
+  margin-block-start: var(--space-1);
+}
+.analysis-limits {
+  padding: var(--space-4);
+  border: 1px solid var(--color-notice-border);
+  border-radius: var(--radius-control);
+  color: var(--color-text-secondary);
+  background: var(--color-notice-surface);
+  font-size: var(--typography-role-bodySmall-size);
+}
+.analysis-limits > h3 {
+  color: var(--color-text-primary);
+}
+.alias-list,
+.analysis-limits ul,
+.answer-section ul:not(.analysis-rows) {
+  margin-block: var(--space-2) 0;
+  padding-inline-start: var(--space-5);
+}
+.payload-text {
+  max-block-size: 24rem;
+  margin: var(--space-3) 0 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-background-inset);
+  font-family: var(--typography-family-code);
+  font-size: var(--typography-role-code-size);
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.fact summary {
+  min-block-size: 1.5rem;
+  padding-block: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+}

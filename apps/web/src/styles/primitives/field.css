@@ -1,0 +1,51 @@
+.field-hint {
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+}
+.field-match {
+  font-size: var(--typography-role-bodySmall-size);
+  overflow-wrap: anywhere;
+}
+.field-error {
+  color: var(--color-text-danger);
+  font-size: var(--typography-role-bodySmall-size);
+  margin-block: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.field-error:empty {
+  margin: 0;
+}
+.ui-field {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+.ui-field > label {
+  font-weight: 500;
+  font-size: var(--typography-role-bodySmall-size);
+}
+.ui-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--size-controlDefault);
+}
+/* One short text and the button that uses it. The field grows with its text. */
+.field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+.field-row > :only-child {
+  grid-column: 1 / -1;
+}
+.field-row > textarea {
+  min-block-size: var(--size-controlTouch);
+  max-block-size: 9rem;
+  field-sizing: content;
+  resize: none;
+}
+.field-row > .ui-button {
+  min-block-size: var(--size-controlTouch);
+}

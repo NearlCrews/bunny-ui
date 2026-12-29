@@ -1,0 +1,21 @@
+# MQTT implementation references
+
+Verified December 23, 2026. The existing stack pins remain in place. New runtime dependencies and their transitive versions are locked in `uv.lock`.
+
+| Component | Selection | Primary evidence |
+| --- | --- | --- |
+| Async MQTT | `aiomqtt` 2.5.1 with locked Paho 2.2.0 | [PyPI release](https://pypi.org/project/aiomqtt/2.5.1/), [versioned source](https://github.com/empicano/aiomqtt/tree/v2.5.1). Version-specific Context7 documentation was used because the main documentation described an unreleased major version. |
+| Secret storage | `cryptography` 51.0.1, high-level HPKE suite with X25519, HKDF-SHA256, and AES-128-GCM | [PyPI release](https://pypi.org/project/cryptography/51.0.1/), [HPKE API](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/hpke/). Context binds secret kind, owner type, owner ID, and master key ID. Established library operations handle sealing and opening. |
+| Wire definitions | Existing pinned Meshtastic protobuf revision, generated into the production plugin's own namespace with protobuf 7.37.1 | [Schema repository](https://github.com/meshtastic/protobufs), plugin `generated/PROVENANCE.json`, and `scripts/generate_meshtastic.py --check`. The application does not import compatibility experiments. |
+| Test broker | Eclipse Mosquitto 2.1.4 Alpine, pinned Linux amd64 image digest | [Official image definitions](https://github.com/docker-library/official-images/blob/32079a6019fcd80e3fb9ba99efaf03a12787a0f5/library/eclipse-mosquitto), [broker documentation](https://mosquitto.org/man/mosquitto-conf-5.html). `deploy/mqtt.fixture.yaml` owns the exact digest and fictional ACL. |
+| JSON and concurrency | Existing SQLAlchemy 2.1.10 | [PostgreSQL JSON operators](https://docs.sqlalchemy.org/en/21/dialects/postgresql.html), [row locking](https://docs.sqlalchemy.org/en/21/core/selectable.html#sqlalchemy.sql.expression.GenerativeSelect.with_for_update). Context7 confirmed text extraction and `FOR UPDATE` behavior. Real PostgreSQL tests verify transactional behavior. |
+
+Transport uses MQTT 3.1.1 clean sessions, verified TLS by default, QoS 1 subscriptions, no Will, and no publish operation. A separate validation client checks the saved revision without ingesting data. Authentication failures, certificate failures, rejected subscriptions, and disconnects are finite status codes, without upstream exception strings.
+
+Channel decoding follows the pinned firmware's configured-key CTR and CCM formats using established cryptographic library operations. Functional fixtures include independently produced ciphertext. A successful decode establishes access to the configured channel, not an authenticated sender identity. Private-key message decryption is outside this adapter's scope.
+
+Source configuration uses write-only encrypted secrets. A separately provisioned private application fingerprint key compares canonical submitted secrets through an established HMAC operation. Exact retries retain the original receipt; changed credentials or channel keys return a conflict. Neither secret plaintext nor an unkeyed password digest enters the request fingerprint. Intentional replacement uses a new request key and current revision. Broker endpoint changes require credential re-entry to prevent silently forwarding saved credentials to another endpoint.
+
+The pending-work query uses an aggregate count and oldest timestamp in the snapshot transaction. A PostgreSQL partial index covers unprocessed work; full worker batches drain without a fixed polling delay. Context7 and the [SQLAlchemy PostgreSQL index contract](https://docs.sqlalchemy.org/en/21/dialects/postgresql.html#partial-indexes) informed the implementation, which is checked against actual PostgreSQL.
+
+The restore drill exposed inherited partition-constraint failures in an existing-schema clean restore. The [PostgreSQL inherited-constraint report](https://www.postgresql.org/message-id/16928-54e2ea7edca104c1@postgresql.org), [pg_restore documentation](https://www.postgresql.org/docs/19/app-pgrestore.html), and [psql transaction options](https://www.postgresql.org/docs/19/app-psql.html) support preparing SQL privately and executing schema replacement plus the complete archive in one transaction with stop-on-error. A real injected failure verifies rollback and startup blocking.

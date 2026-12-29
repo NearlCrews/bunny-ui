@@ -1,0 +1,57 @@
+# Manual diagnostics and identity review
+
+Status: implemented and accepted in M4a with owned fixtures. This guide describes the implemented service contracts, not a deployed radio service. The [command architecture](../docs/architecture/radio-commands.md) owns the requirements, and the M4a result owns the acceptance status.
+
+## Observation, trust, and control
+
+All collected nodes remain visible without management access. `observe:read` permits command readiness and recorded history. `radio:command` permits manual diagnostics and cancellation before dispatch. A credential with both `messages:send` and `messages:read` can also cancel its own waiting messages. Changing the application transmission pause requires both `radio:command` and `admin`. Identity pinning and explicit linking require `admin`.
+
+Key review retains public evidence and provenance. Unsigned claims cannot replace a trusted key or freeze authorized diagnostics. A genuine trusted conflict requires an explicit revisioned decision for operations that depend on that identity. These controls never return private keys or change a physical radio's identity. Signature-verified MeshCore senders use the same trust store; repeated matching evidence preserves an operator pin. Metadata updates lock and refresh identity state so they cannot restore obsolete trust warnings.
+
+Explicit same-network/protocol groups combine supported node-filtered history at query time. Workspace and page responses include `linked_identity`; summaries include `linked_identities`. Stored node IDs, watched states, source bindings, observations, and summary dimensions remain independent. Unlinking restores independent selection without rewriting facts. Command history remains scoped to the actual requested target, so historical sends do not move to another physical identity.
+
+## Supported contracts
+
+| API | Behavior |
+| --- | --- |
+| `GET /api/v1/nodes/{node_id}/identity` | Current public-key trust and conflict evidence |
+| `PUT /api/v1/nodes/{node_id}/identity` | Revisioned, idempotent operator pin decision |
+| `GET /api/v1/nodes/{node_id}/identity/history` | Bounded decision history |
+| `GET /api/v1/nodes/{node_id}/identity/link-candidates` | Bounded name/native-ID search within the same network/protocol |
+| `GET /api/v1/nodes/{node_id}/identity/links` | Current group with `active=true`, or reversible history with `active=false` |
+| `POST /api/v1/identity-links` | Explicitly link two to 32 distinct identities |
+| `POST /api/v1/identity-links/{group_id}/unlink` | Revisioned unlink retaining historical membership |
+| `GET /api/v1/nodes/{node_id}/commands/capabilities` | Current verified physical-source choices and missing prerequisites |
+| `GET`, `PUT /api/v1/commands/control` | Read or revision/epoch-bound change to the global transmission pause |
+| `POST /api/v1/commands` | Queue a manual diagnostic with an explicit target and physical source |
+| `GET /api/v1/commands` | Bounded newest-first history; optional `node_id`, `source_id`, and continuation |
+| `GET /api/v1/commands/{command_id}` | Original request, lifecycle, and retained evidence |
+| `POST /api/v1/commands/{command_id}/cancel` | Cancel only before dispatch |
+
+Mutations require the ordinary authentication, origin, and `Idempotency-Key` contracts. Preserve the exact key and body when a response is lost. An exact accepted submission can recover its result even if its source subsequently disconnects. Changing intent under the same key conflicts. Pause changes also name the installation epoch, so a restored backup cannot silently resume an old browser's request.
+
+The initial Meshtastic catalog contains traceroute, node information, position, device telemetry, and neighbor information requests. All callers share the durable queue and pacing of the actual sending radio. The dispatcher uses the collector's existing connection. MQTT observation subscriptions never gain publication authority. MeshCore command paths, remote administration, messaging, compatible virtual-node client sessions, and endpoint publication are explicitly unavailable until their respective support and acceptance exist.
+
+## Delivery evidence and intermittent links
+
+Dispatch and pacing commit before a physical write. A write failure, lost process ownership, or abandoned session produces `Outcome unknown`; reconnect does not blindly resend it. Queued requests can expire or be canceled. A dispatched request cannot be recalled. Missing diagnostic data produces `No response`, which does not establish a failed link.
+
+The API distinguishes accepted, queued, dispatched, broker accepted, gateway handled, transmitted, completed, no response, rejected, outcome unknown, expired, and canceled. Broker acknowledgment, a self-echo, and a local self-acknowledgment do not complete diagnostics. A decoded matching target reply can complete a request while retaining its authenticity class and MQTT provenance. Correlation does not authenticate a sender. Traceroutes retain forward and reverse hops and separate signal arrays; unreported signal remains unknown.
+
+The evidence of a reply keeps what the radio answered: its name, its measurements, the radios that it hears with their signals, or its route. For a position, it keeps only that one came. The coordinates stay with the positions, which have their own retention. A reply stays as long as its request, 90 days. A request from before this was stored has no answer, and the page says so.
+
+The page `Requests` of a radio names the physical sender. With two or more, a person has to choose one. It uses the first enabled channel unless another one is chosen. It reviews airtime use before submission, and keeps an uncertain action's body/key after `Back`, another window size, or reauthentication. Dismissing an uncertain confirmation preserves a resumable action. Queue-control review explains that resuming can send every eligible queued request in the application. Readiness and history are read when the page opens and when the window is shown again.
+
+## Optional physical-radio MQTT path
+
+Direct sources add disabled-by-default `mqtt_command_radio` and `mqtt_proxy_enabled` controls. `mqtt_proxy_broker` is an optional approved hostname or host:port; an empty string means no approval. `mqtt_proxy_allow_insecure` is a separate explicit opt-in. Editing a source with enabled command/proxy capabilities requires both administrator and radio-command permission, including disabling those capabilities.
+
+The firmware must report MQTT enabled, encryption enabled, supported native networking or an active approved client proxy, and uplink/downlink enabled for the chosen channel. The source keeps firmware account details only in session memory. The proxy uses a separate clean MQTT session, verified TLS by default, exact scoped topics, bounded queues, and ownership checks before publication or physical writes. It publishes only validated encrypted binary envelopes supplied by the actual firmware. Retained downlinks, plaintext envelopes, arbitrary topics, and generic publish requests are refused.
+
+Downlinks can rebroadcast unrelated broker traffic over local LoRa. These settings neither configure the radio's firmware MQTT module nor alter its channel keys. The observation connector stays read-only. A remote gateway's path remains unproven until its matching reply arrives. No current fixture result establishes production broker or hardware acceptance.
+
+Run the focused command suites with owned PostgreSQL and broker fixtures, then the complete `npm run verify:foundation` gate for milestone closeout. Ordinary unit tests and the compiled-browser runner need no production configurations or radios.
+
+Routine local configuration probes suspend new dispatch and proxy forwarding while keeping an unchanged-policy broker session connected. Bounded queues retain in-flight broker traffic; changed policies discard old queued work. Only already-dispatched requests can use the narrow probe-overlap reply path, with request, source, generation, target, reception, and response-window checks. General ingestion keeps its conservative cache classification.
+
+The owning dispatcher drains received evidence before ending a response period or publishing inactive health. Global maintenance settles lost, superseded, or silent owners as unknown rather than racing a live owner's timely evidence. Source command/proxy authority is checked against the locked saved settings after exact idempotent recovery. Appended schema revision 15 retains full public identifiers in audit; downgrading to an 80-character audit schema refuses retained longer targets instead of truncating them.

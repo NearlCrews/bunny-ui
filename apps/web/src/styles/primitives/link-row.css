@@ -1,0 +1,41 @@
+.link-rows {
+  margin-block: var(--space-4) 0;
+  padding: 0;
+  list-style: none;
+}
+.link-row {
+  display: grid;
+  align-content: center;
+  min-block-size: 3.75rem;
+  padding: var(--space-4) 0;
+  border-block-start: var(--stroke-hairline) solid var(--color-border-subtle);
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+/* A row that does something here, such as a choice, is a button. */
+button.link-row {
+  inline-size: 100%;
+  border-width: var(--stroke-hairline) 0 0;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+/* The text keeps the edge of the page, and the highlight reaches past it. */
+.link-row:not(.link-row-static):hover {
+  background: var(--color-background-raised);
+  box-shadow: 0 0 0 var(--space-3) var(--color-background-raised);
+  clip-path: inset(0 calc(-1 * var(--space-3)));
+}
+.text-link {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-controlTouch);
+}
+/* A row with its own button instead of a target of its own. */
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}

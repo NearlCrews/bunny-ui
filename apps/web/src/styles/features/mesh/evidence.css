@@ -1,0 +1,17 @@
+.mesh-links td {
+  vertical-align: middle;
+}
+.mesh-links td:first-child .ui-button {
+  min-block-size: var(--size-controlDefault);
+  padding-inline: 0;
+  text-align: start;
+}
+.mesh-coverage > ul {
+  display: grid;
+  gap: var(--space-5);
+  padding-inline-start: var(--space-5);
+}
+.mesh-coverage li {
+  font-size: var(--typography-role-bodySmall-size);
+  overflow-wrap: anywhere;
+}

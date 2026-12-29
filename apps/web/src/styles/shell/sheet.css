@@ -1,0 +1,80 @@
+/* In a narrow window the panel is a sheet with a half and a full height. */
+@media (max-width: 47.999rem) {
+  .app-shell {
+    --panel-inset: var(--layout-sheetInset);
+  }
+  .app-panel {
+    inset-block: auto var(--panel-inset);
+    inline-size: calc(100% - 2 * var(--panel-inset));
+    block-size: calc(var(--layout-sheetHalf) - var(--panel-inset));
+    max-block-size: none;
+    padding-block-start: 0;
+  }
+  .app-panel-tall {
+    block-size: calc(100% - var(--layout-sheetTop) - var(--panel-inset));
+  }
+  .app-panel-content {
+    padding-inline: var(--space-5);
+  }
+  .app-places {
+    padding-inline: var(--space-3) var(--space-1);
+  }
+  .app-panel-toggle {
+    margin-inline-end: var(--space-2);
+  }
+  .app-panel-alert {
+    max-inline-size: calc(100% - 2 * var(--space-3));
+    margin-inline: var(--space-3);
+  }
+  .app-panel-back {
+    margin-inline-start: var(--space-3);
+  }
+  .app-panel-handle {
+    display: grid;
+    place-items: center;
+    min-block-size: var(--size-markerTarget);
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: grab;
+    touch-action: none;
+  }
+  .app-panel-handle::before {
+    inline-size: 2.5rem;
+    block-size: 0.25rem;
+    border-radius: var(--radius-round);
+    background: var(--color-border-control);
+    content: "";
+  }
+}
+/* A short window has room for the sheet or for the map. `Map` shows the map. */
+@media (max-height: 31.999rem) {
+  .app-shell {
+    --panel-inset: var(--layout-sheetInset);
+  }
+}
+@media (max-width: 47.999rem) and (max-height: 31.999rem) {
+  .app-panel {
+    block-size: calc(100% - 2 * var(--panel-inset));
+  }
+  .app-shell[data-route="map"]
+    .app-panel:not(.app-panel-tall):not(:has([data-testid="mesh-selection"])) {
+    block-size: auto;
+    max-block-size: calc(100% - 2 * var(--panel-inset));
+  }
+  .app-shell[data-route="map"]
+    .app-panel:not(.app-panel-tall):not(:has([data-testid="mesh-selection"]))
+    .app-panel-content {
+    display: none;
+  }
+}
+@media (max-width: 47.999rem) and (pointer: coarse) {
+  .app-panel-handle {
+    min-block-size: var(--size-controlTouch);
+  }
+}
+@media (forced-colors: active) {
+  .app-panel-handle::before {
+    background: CanvasText;
+  }
+}

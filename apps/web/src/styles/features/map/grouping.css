@@ -1,0 +1,77 @@
+.renderer-popover {
+  inline-size: min(20rem, 100vw - 6rem);
+  padding: var(--space-5);
+  padding-block-end: var(--space-3);
+  box-shadow: var(--shadow-raised);
+}
+.renderer-group-label,
+.renderer-group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+}
+.renderer-group-label {
+  font-weight: 600;
+}
+.renderer-group-actions {
+  margin-inline: calc(-1 * var(--space-4));
+}
+.renderer-traffic-group {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.renderer-traffic-group > legend {
+  margin-block-end: var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+.renderer-traffic-group .ui-switch {
+  min-block-size: var(--size-controlTouch);
+}
+/* The circle shows the distance on the ground, in the middle of the clear part. */
+.renderer-clear {
+  overflow: hidden;
+}
+.renderer-ring {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border: 2px dashed var(--color-marker-own);
+  border-radius: var(--radius-round);
+  visibility: visible;
+}
+.renderer-choices {
+  --width: 11rem;
+  position: absolute;
+  z-index: var(--layer-popover);
+  inset-block-start: clamp(
+    var(--space-3),
+    var(--y, 0px),
+    100% -
+    var(--sheet-cover, 0px) -
+    10rem
+  );
+  inset-inline-start: clamp(
+    var(--panel-cover, 0px) +
+    var(--space-3),
+    var(--x, 0px) -
+    var(--width) /
+    2,
+    100% -
+    var(--width) -
+    var(--space-3)
+  );
+  display: grid;
+  inline-size: var(--width);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-background-surface);
+  box-shadow: var(--shadow-raised);
+}

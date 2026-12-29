@@ -1,0 +1,23 @@
+{
+  "verified_on": "2026-12-23",
+  "firmware": {
+    "repository": "https://github.com/meshtastic/firmware.git",
+    "tag": "v2.8.3.65961e2",
+    "commit": "65961e2cd524f1746e855357c1991a9d3f639892",
+    "image_tag": "docker.io/meshtastic/meshtasticd:2.8.3.65961e2-alpha",
+    "image_index_digest": "sha256:3cbc35d32a47e529bbd9eb7f7805aa292401d9d5fb4d23ef45fcb30af03cd052",
+    "image": "docker.io/meshtastic/meshtasticd@sha256:053ab409cb01b53ece79667489c8a5ef42cb694ff3196b6320000e2962049900",
+    "image_platform": "linux/amd64",
+    "image_config_digest": "sha256:4749a1e3a88fd7f8f387c11e311b064ac2eb42d3a49daf81f264094f0297172a",
+    "native_platform_commit": "86c62edfb7084d11669aa255411a70580e83823b",
+    "portduino_framework_commit": "0fdf803bc0b4e5977891a8e07b44b659d9c205b5",
+    "platformio_core": "6.1.19"
+  },
+  "capture_runtime": {
+    "image_tag": "docker.io/library/python:3.14.11-slim-trixie",
+    "image": "docker.io/library/python@sha256:8548aabd3961a19911cca28aabb3791b9301a018a99af27e5105b49db1b15b12",
+    "image_index_digest": "sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0",
+    "image_platform": "linux/amd64",
+    "dependencies": "Python standard library only"
+  }
+}

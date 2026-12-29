@@ -1,0 +1,98 @@
+.packet-canvas {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  font-family: var(--typography-family-interface);
+  pointer-events: none;
+}
+.packet-note {
+  position: absolute;
+  inset-block-start: var(--panel-inset);
+  inset-inline-end: var(--space-5);
+  z-index: var(--layer-overlay);
+  display: grid;
+  align-content: center;
+  max-inline-size: min(23rem, 100% - var(--panel-cover) - 2 * var(--space-5));
+  min-block-size: var(--size-controlTouch);
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-background-surface);
+  box-shadow: var(--shadow-raised);
+  color: var(--color-text-primary);
+  line-height: 1.3;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+a.packet-note:hover {
+  background: var(--color-background-raised);
+}
+.packet-note > strong {
+  font-weight: 600;
+}
+/* Both stand at the top of the map, so the other message makes room. */
+.renderer-stage:has(> .packet-note) > .renderer-notice {
+  inset-block-start: calc(var(--panel-inset) + 6rem);
+}
+.packet-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-4);
+  align-items: center;
+  min-block-size: 3.5rem;
+  padding-block: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.packet-row > strong {
+  line-height: 1.25;
+}
+.packet-row > .metadata {
+  grid-row: 2;
+}
+.trace-route {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.trace-route > li {
+  padding-block: var(--space-3);
+  border-block-start: var(--stroke-hairline) solid var(--color-border-subtle);
+}
+.trace-route .metadata {
+  margin: 0;
+}
+.line-sample {
+  inline-size: 1.75rem;
+  block-size: 1rem;
+  margin-inline-end: var(--space-3);
+  fill: none;
+  stroke: var(--color-map-line);
+  stroke-linecap: round;
+  stroke-width: 4;
+  vertical-align: -0.1875rem;
+}
+.line-sample.over-mqtt {
+  stroke: var(--color-map-lineMqtt);
+  stroke-dasharray: 0 7;
+  stroke-width: 4.5;
+}
+@media (max-width: 47.999rem) {
+  .packet-note {
+    inset: var(--space-3) var(--space-3) auto;
+    max-inline-size: none;
+    box-shadow: none;
+  }
+}
+@media (forced-colors: active) {
+  .line-sample,
+  .line-sample.over-mqtt {
+    stroke: CanvasText;
+  }
+  .packet-note {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}

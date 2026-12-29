@@ -1,0 +1,166 @@
+{
+  "components": {
+    "schemas": {
+      "Binding": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "pattern": "^fixture-[a-z0-9](?:[a-z0-9-]{0,40}[a-z0-9])?$",
+            "title": "Label",
+            "type": "string"
+          },
+          "native_node_id": {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+            "title": "Native Node Id",
+            "type": "string"
+          },
+          "publication_id": {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+            "title": "Publication Id",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "virtual_node_id": {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}$",
+            "title": "Virtual Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publication_id",
+          "virtual_node_id",
+          "native_node_id",
+          "label",
+          "revision"
+        ],
+        "title": "Binding",
+        "type": "object"
+      },
+      "Publication": {
+        "additionalProperties": false,
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/Binding"
+          },
+          "dns_name": {
+            "title": "Dns Name",
+            "type": "string"
+          },
+          "port": {
+            "const": 4403,
+            "default": 4403,
+            "title": "Port",
+            "type": "integer"
+          },
+          "provider": {
+            "const": "simulated",
+            "default": "simulated",
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_resource_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Provider Resource Id",
+            "type": "string"
+          },
+          "remotely_verified": {
+            "const": false,
+            "default": false,
+            "title": "Remotely Verified",
+            "type": "boolean"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/Stage"
+          }
+        },
+        "required": [
+          "binding",
+          "provider_resource_id",
+          "dns_name",
+          "stage"
+        ],
+        "title": "Publication",
+        "type": "object"
+      },
+      "ReadTool": {
+        "enum": [
+          "get_mesh_snapshot",
+          "get_link_history",
+          "compare_periods",
+          "get_change_events",
+          "get_activity_patterns",
+          "get_weather_context",
+          "get_evidence"
+        ],
+        "title": "ReadTool",
+        "type": "string"
+      },
+      "Stage": {
+        "enum": [
+          "prepared",
+          "simulated",
+          "draining",
+          "unpublished"
+        ],
+        "title": "Stage",
+        "type": "string"
+      }
+    }
+  },
+  "info": {
+    "title": "BunnyUI fixture contracts",
+    "version": "0.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/fixture/analysis-tools": {
+      "get": {
+        "operationId": "tools_api_v1_fixture_analysis_tools_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReadTool"
+                  },
+                  "title": "Response Tools Api V1 Fixture Analysis Tools Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Tools"
+      }
+    },
+    "/api/v1/fixture/publications": {
+      "get": {
+        "operationId": "publications_api_v1_fixture_publications_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Publication"
+                  },
+                  "title": "Response Publications Api V1 Fixture Publications Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Publications"
+      }
+    }
+  }
+}

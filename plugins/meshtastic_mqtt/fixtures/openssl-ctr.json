@@ -1,0 +1,18 @@
+{
+  "provenance": {
+    "kind": "authored interoperability fixture",
+    "cipher": "OpenSSL CLI AES-128-CTR",
+    "openssl": "OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)",
+    "firmware": "65961e2cd524f1746e855357c1991a9d3f639892",
+    "rules": "src/mesh/CryptoEngine.cpp initNonce and src/mesh/Channels.cpp hashFor",
+    "note": "All names, identifiers, and key bytes are fictional; generated independently of decoder."
+  },
+  "key_hex": "0102030405060708090a0b0c0d0e0f10",
+  "channel": "Synthetic",
+  "sender": 305419896,
+  "destination": 4294967295,
+  "packet_id": 270544960,
+  "nonce_hex": "40302010000000007856341200000000",
+  "data_hex": "080412230a09213132333435363738121053796e74686574696320426561636f6e1a0454455354",
+  "ciphertext_hex": "c0d91bb5e9867d5b06a2ee9a21a549a7f3d0a7bf3d872c30c283e6e3057d4adfdbf6521f8f51ea"
+}

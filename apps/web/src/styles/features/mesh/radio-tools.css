@@ -1,0 +1,49 @@
+/* The pages below the page of one radio, and the exact values of a link or a packet. */
+.radio-tool {
+  margin-block-start: var(--space-3);
+}
+.radio-tool h2 {
+  margin-block: var(--space-3);
+}
+.place-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-4);
+}
+.key-block {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+/* Grow with the wrapped key, so that every character stays readable. */
+.key-input {
+  field-sizing: content;
+  font-family: var(--typography-family-code);
+  overflow-wrap: anywhere;
+}
+.request-rows,
+.plain-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.request-rows > li,
+.plain-rows > li {
+  padding-block: var(--space-4);
+  border-block-start: var(--stroke-hairline) solid var(--color-border-subtle);
+  overflow-wrap: anywhere;
+}
+.request-rows > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-4);
+}
+.request-rows > li > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.fact-grid + .fact-grid {
+  margin-block-start: var(--space-4);
+  padding-block-start: var(--space-4);
+  border-block-start: var(--stroke-hairline) solid var(--color-border-subtle);
+}

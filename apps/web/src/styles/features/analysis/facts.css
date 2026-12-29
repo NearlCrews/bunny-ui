@@ -1,0 +1,31 @@
+/* Calculated facts without a model */
+.facts-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+@media (pointer: coarse) {
+  .fact summary {
+    min-block-size: var(--size-controlTouch);
+  }
+  /* A link in a sentence grows for a finger without moving the lines of the text. */
+  .citation::after {
+    position: absolute;
+    inset: calc(var(--space-2) * -1) 0;
+    content: "";
+  }
+}
+@media (forced-colors: active) {
+  .citation {
+    color: LinkText;
+  }
+  .series-plot {
+    color: CanvasText;
+    forced-color-adjust: none;
+  }
+  .evidence-item:focus {
+    outline: 2px solid Highlight;
+  }
+}

@@ -1,0 +1,60 @@
+[project]
+name = "bunny-ui"
+version = "0.1.0"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+  "fastapi==0.168.4",
+  "pydantic==2.14.4",
+  "sqlalchemy==2.1.10",
+  "alembic==1.20.1",
+  "psycopg[binary]==3.3.11",
+  "argon2-cffi==25.1.0",
+  "uvicorn==0.58.0",
+  "aiomqtt==2.5.1",
+  "cryptography==51.0.1",
+  "protobuf==7.37.1",
+  "bleak==3.1.0",
+  "pyserial==3.5",
+  "dbus-fast==5.2.0",
+  "meshcore==2.3.25",
+  "google-re2==1.1.20261208",
+  "zeroconf==0.154.1",
+]
+
+[dependency-groups]
+protocol = ["grpcio-tools==1.86.1"]
+dev = [
+  "ruff==0.17.8",
+  "pyright==1.1.414",
+  "pytest==9.2.0",
+  "pytest-cov==7.1.0",
+  "pip-audit==2.10.1",
+  "httpx2==2.18.1",
+]
+
+[tool.uv]
+package = false
+default-groups = ["dev", "protocol"]
+
+[tool.pytest.ini_options]
+testpaths = ["experiments/protocol/tests", "experiments/service-contracts/tests", "backend/tests"]
+pythonpath = [".", "backend/src", "backend/tests", "plugins/fixture", "plugins/meshtastic_mqtt", "plugins/meshtastic", "plugins/meshtastic_direct", "plugins/radio_io", "plugins/meshcore", "experiments/protocol/src", "experiments/service-contracts/src"]
+addopts = "-ra --strict-markers --import-mode=importlib"
+markers = ["integration: isolated firmware or HTTP contract integration"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+extend-exclude = ["experiments/protocol/vendor", "experiments/protocol/src/bunnyui_protocol_spike/generated", "plugins/meshtastic_mqtt/bunnyui_meshtastic_mqtt/generated", "plugins/meshtastic/bunnyui_meshtastic/generated"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pyright]
+pythonVersion = "3.14"
+typeCheckingMode = "strict"
+venvPath = "."
+venv = ".venv"
+include = ["backend/src", "backend/tests", "plugins/fixture", "plugins/meshtastic_mqtt", "plugins/meshtastic", "plugins/meshtastic_direct", "plugins/radio_io", "plugins/meshcore", "experiments/protocol/src", "experiments/protocol/tests", "experiments/service-contracts/src", "experiments/service-contracts/tests", "experiments/firmware-simulator", "scripts/*.py", "deploy"]
+exclude = ["**/generated", "**/vendor"]
+extraPaths = ["backend/src", "plugins/fixture", "plugins/meshtastic_mqtt", "plugins/meshtastic", "plugins/meshtastic_direct", "plugins/radio_io", "plugins/meshcore", "experiments/protocol/src", "experiments/service-contracts/src"]

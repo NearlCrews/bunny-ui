@@ -1,0 +1,79 @@
+name: Verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  foundation:
+    name: Complete foundation gate
+    runs-on: ubuntu-24.04
+    # The complete gate took 43 minutes in M5b on a faster computer.
+    timeout-minutes: 90
+    env:
+      UV_PYTHON: "3.14.10"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: publisher/go.mod
+          cache-dependency-path: publisher/go.sum
+
+      - name: Select the pinned npm release
+        # Node 26.15.1 bundles npm 11.21.3; bootstrap the exact packageManager pin.
+        run: | # zizmor: ignore[adhoc-packages] Exact bootstrap tool, not an application dependency.
+          if [ "$(npm --version)" != "12.2.3" ]; then
+            npm install --global --ignore-scripts npm@12.2.3
+          fi
+
+      - name: Install the pinned Python release
+        run: uv python install "$UV_PYTHON"
+
+      - name: Install locked dependencies
+        run: |
+          npm ci --ignore-scripts
+          uv sync --locked
+
+      - name: Confirm exact tool versions
+        run: |
+          test "$(node --version)" = "v26.15.1"
+          test "$(npm --version)" = "12.2.3"
+          test "$(uv --version | cut -d ' ' -f 2)" = "0.14.0"
+          test "$(.venv/bin/python --version)" = "Python 3.14.10"
+
+      - name: Validate Docker Compose installation
+        run: |
+          bash -n deploy/compose.sh
+          ./deploy/compose.sh config --quiet
+
+      - name: Install Chromium and its system libraries
+        run: npx playwright install --with-deps chromium
+
+      # The gate creates and removes its own database, broker, and application fixtures.
+      - name: Run the complete foundation gate
+        run: npm run verify:foundation

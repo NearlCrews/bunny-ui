@@ -1,0 +1,108 @@
+{
+  "evidence_kind": "sanitized_isolated_upstream_firmware_capture",
+  "synthetic": true,
+  "sanitized": true,
+  "scenario": "config-only",
+  "nonce": 69420,
+  "firmware": {
+    "repository": "https://github.com/meshtastic/firmware.git",
+    "tag": "v2.8.3.65961e2",
+    "commit": "65961e2cd524f1746e855357c1991a9d3f639892",
+    "image_tag": "docker.io/meshtastic/meshtasticd:2.8.3.65961e2-alpha",
+    "image_index_digest": "sha256:3cbc35d32a47e529bbd9eb7f7805aa292401d9d5fb4d23ef45fcb30af03cd052",
+    "image": "docker.io/meshtastic/meshtasticd@sha256:053ab409cb01b53ece79667489c8a5ef42cb694ff3196b6320000e2962049900",
+    "image_platform": "linux/amd64",
+    "image_config_digest": "sha256:4749a1e3a88fd7f8f387c11e311b064ac2eb42d3a49daf81f264094f0297172a",
+    "native_platform_commit": "86c62edfb7084d11669aa255411a70580e83823b",
+    "portduino_framework_commit": "0fdf803bc0b4e5977891a8e07b44b659d9c205b5",
+    "platformio_core": "6.1.19"
+  },
+  "captured_at": "2026-12-23T15:13:08.729301+00:00",
+  "raw_capture_sha256": "8fcbf0e1759bd6f7ad9a3f62103738151f5790db082e8b0365124b5b3de57318",
+  "sanitized_sha256": "1b01356bbd8a574e204924e843e7742371aa3bd34c067cc8da8c01c97101a9e7",
+  "frame_count": 46,
+  "changed_frames": 3,
+  "changes": [
+    {
+      "frame_index": 19,
+      "label": "config.bluetooth",
+      "field_paths": [
+        "config.bluetooth.fixed_pin"
+      ],
+      "serialization_only": false,
+      "source_payload_bytes": 12,
+      "sanitized_payload_bytes": 8,
+      "payload_byte_delta": -4
+    },
+    {
+      "frame_index": 20,
+      "label": "config.security",
+      "field_paths": [
+        "config.security.private_key"
+      ],
+      "serialization_only": false,
+      "source_payload_bytes": 74,
+      "sanitized_payload_bytes": 40,
+      "payload_byte_delta": -34
+    },
+    {
+      "frame_index": 23,
+      "label": "moduleConfig.mqtt",
+      "field_paths": [
+        "moduleConfig.mqtt.password"
+      ],
+      "serialization_only": false,
+      "source_payload_bytes": 53,
+      "sanitized_payload_bytes": 41,
+      "payload_byte_delta": -12
+    }
+  ],
+  "sequence": [
+    "my_info",
+    "deviceuiConfig",
+    "node_info",
+    "metadata",
+    "region_presets",
+    "channel",
+    "channel",
+    "channel",
+    "channel",
+    "channel",
+    "channel",
+    "channel",
+    "channel",
+    "config.device",
+    "config.position",
+    "config.power",
+    "config.network",
+    "config.display",
+    "config.lora",
+    "config.bluetooth",
+    "config.security",
+    "config.sessionkey",
+    "config.device_ui",
+    "moduleConfig.mqtt",
+    "moduleConfig.serial",
+    "moduleConfig.external_notification",
+    "moduleConfig.store_forward",
+    "moduleConfig.range_test",
+    "moduleConfig.telemetry",
+    "moduleConfig.canned_message",
+    "moduleConfig.audio",
+    "moduleConfig.remote_hardware",
+    "moduleConfig.neighbor_info",
+    "moduleConfig.ambient_lighting",
+    "moduleConfig.detection_sensor",
+    "moduleConfig.paxcounter",
+    "moduleConfig.statusmessage",
+    "moduleConfig.traffic_management",
+    "moduleConfig.tak",
+    "moduleConfig.mesh_beacon",
+    "fileInfo",
+    "fileInfo",
+    "fileInfo",
+    "fileInfo",
+    "fileInfo",
+    "config_complete_id"
+  ]
+}

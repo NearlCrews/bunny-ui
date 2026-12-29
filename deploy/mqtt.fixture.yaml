@@ -1,0 +1,55 @@
+# Fixture-only Mosquitto 2.1.4, verified 2026-12-23 against the official registry.
+# amd64 manifest below; official index: sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
+x-owned: &owned
+  org.bunnyui.fixture: mqtt-v1
+  org.bunnyui.owner: ${BUNNY_UI_MQTT_PROJECT:?}
+x-image: &image docker.io/library/eclipse-mosquitto@sha256:339bc867f81aff6a22c106563858b2b52612b38e4aa783d8a8e018202168d984
+services:
+  permissions:
+    image: *image
+    labels: *owned
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - "chown ${BUNNY_UI_MQTT_UID:?}:${BUNNY_UI_MQTT_GID:?} /mosquitto/data && chmod 700 /mosquitto/data"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER]
+    security_opt: [no-new-privileges:true]
+    volumes: ["data:/mosquitto/data"]
+    tmpfs: ["/mosquitto/log"]
+  broker:
+    image: *image
+    labels: *owned
+    user: "${BUNNY_UI_MQTT_UID:?}:${BUNNY_UI_MQTT_GID:?}"
+    entrypoint: ["/usr/sbin/mosquitto"]
+    command: ["-c", "/fixture/mosquitto.conf"]
+    depends_on:
+      permissions:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1::1883"
+      - "127.0.0.1::8883"
+    networks: [fixture, test-access]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    pids_limit: 64
+    volumes:
+      - type: bind
+        source: ${BUNNY_UI_MQTT_DIRECTORY:?}
+        target: /fixture
+        read_only: true
+      - data:/mosquitto/data
+    tmpfs: ["/mosquitto/log"]
+networks:
+  fixture:
+    internal: true
+    labels: *owned
+  test-access:
+    labels: *owned
+volumes:
+  data:
+    labels: *owned

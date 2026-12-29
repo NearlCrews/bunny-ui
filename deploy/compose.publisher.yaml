@@ -1,0 +1,46 @@
+# Explicit opt-in to give virtual nodes their own names in a Tailscale network.
+# The publisher is the only service with these private keys. It has an outbound network, and no
+# database, secret, radio, or published port. The connectors service shares one directory of
+# sockets with it, and cannot read its state.
+services:
+  connectors:
+    environment:
+      BUNNY_UI_PUBLISHER_DIR: /run/bunnyui-publisher
+    volumes:
+      - "${BUNNY_UI_PUBLISHER_DIR:?Select a private directory for the publisher}/sockets:/run/bunnyui-publisher"
+
+  publisher:
+    image: "bunny-ui-publisher:${BUNNY_UI_PROJECT:?Use the fixture harness}"
+    build:
+      context: ../publisher
+      labels:
+        org.bunnyui.owner: "${BUNNY_UI_PROJECT:?Use the fixture harness}"
+        org.bunnyui.fixture: "app-v1"
+    platform: linux/amd64
+    user: "${BUNNY_UI_UID:?}:${BUNNY_UI_GID:?}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+    restart: "no"
+    networks: [web]
+    environment:
+      BUNNY_UI_PUBLISHER_DIR: /run/bunnyui-publisher
+      BUNNY_UI_PUBLISHER_STATE_DIR: /var/lib/publisher
+    volumes:
+      - "${BUNNY_UI_PUBLISHER_DIR:?Select a private directory for the publisher}/sockets:/run/bunnyui-publisher"
+      - "${BUNNY_UI_PUBLISHER_DIR:?Select a private directory for the publisher}/state:/var/lib/publisher"
+    healthcheck:
+      test: [CMD, /publisher, health]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    logging:
+      driver: json-file
+      options: {max-size: 2m, max-file: "2"}

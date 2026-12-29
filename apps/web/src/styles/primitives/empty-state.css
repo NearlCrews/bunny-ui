@@ -1,0 +1,8 @@
+.empty-state {
+  padding-block: var(--space-7);
+  color: var(--color-text-secondary);
+}
+.empty-state :is(h2, h3) {
+  color: var(--color-text-primary);
+  margin-block-end: var(--space-3);
+}

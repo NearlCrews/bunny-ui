@@ -1,0 +1,61 @@
+name: Publish release images
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Select versioned image names
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != tag || "$GITHUB_REF_NAME" == latest || ! "$GITHUB_REF_NAME" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+            printf '%s\n' 'Use a versioned release tag that is valid as a Docker tag.' >&2
+            exit 1
+          fi
+          repository="${GITHUB_REPOSITORY,,}"
+          printf 'APP_IMAGE=ghcr.io/%s:%s\n' "$repository" "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+          printf 'PUBLISHER_IMAGE=ghcr.io/%s-publisher:%s\n' "$repository" "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Build BunnyUI and the Tailscale publisher
+        shell: bash
+        run: |
+          labels=(
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            --label "org.opencontainers.image.revision=$GITHUB_SHA"
+            --label "org.opencontainers.image.version=$GITHUB_REF_NAME"
+          )
+          docker build --platform linux/amd64 "${labels[@]}" --tag "$APP_IMAGE" --file deploy/Dockerfile .
+          docker build --platform linux/amd64 "${labels[@]}" --tag "$PUBLISHER_IMAGE" publisher
+
+      - name: Push both images to GitHub Container Registry
+        shell: bash
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s\n' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          printf '### Published release images\n\n' >> "$GITHUB_STEP_SUMMARY"
+          docker push "$APP_IMAGE"
+          printf -- '- %s\n' "$APP_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          docker push "$PUBLISHER_IMAGE"
+          printf -- '- %s\n' "$PUBLISHER_IMAGE" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,27 @@
+# Local session state
+.remember/
+.claude/settings.local.json
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+secrets/
+
+# Operational archives and captures
+backups/
+captures/
+*.dump
+
+# Build and test output
+node_modules/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+test-results/
+playwright-report/
+.cache/

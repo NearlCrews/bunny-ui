@@ -1,0 +1,85 @@
+# Messages
+
+Status: M5b behavior under owned synthetic fixtures. No real radio took part in its tests. This guide describes implemented behavior, not a deployed service. The [access model](../docs/architecture/access-model.md#messages-and-locations) owns the privacy rules, and the M5b brief records the engineering choices and the acceptance matrix.
+
+BunnyUI keeps the channel and direct messages of each Meshtastic network, sends messages through one of its direct radios, and shows what is known about their delivery. MeshCore messages are not part of it.
+
+## What is stored
+
+| Kind | Text | Default |
+| --- | --- | --- |
+| Channel | Stored after an administrator turns it on for that channel | Off |
+| Direct, to or from one of the direct radios | Stored, with a switch for each network | On |
+| Direct, between other nodes | Never, and no message appears | None |
+
+The rule is the same for a message that a source received, that a person or a connected app sent, and that a rule sent. A message whose text is not stored still appears, with its sender, time, and receptions. Its text shows as `not_stored`.
+
+A channel is identified by its name within a network. Two radios of one network that know a channel under the same name share its conversation and its setting.
+
+| Data | Kept for |
+| --- | --- |
+| Text | 30 days |
+| Sender, time, delivery, receptions, and decoding record | 90 days |
+| Text that waits for the projector | Deleted by the transaction that classifies the message, and after 24 hours at the latest |
+| Text of a queued message whose conversation stores none | Deleted when its command is dispatched or ends |
+
+Text that is still on its way is not in backups. Stored text is. A deletion does not reach a backup that already exists.
+
+Text never enters an event, a log, an export, an audit record, or the spool of a source. The event `messages.changed` names nothing, because every observer can receive it. While the database is away, a source process holds the text of up to 500 messages in memory, for up to 24 hours. If that process also stops, those messages arrive without their text.
+
+## Requests
+
+| Request | Permission | Effect |
+| --- | --- | --- |
+| `GET /api/v1/conversations` | `messages:read` | The networks with their settings, the direct radios, and up to 500 conversations with their unread count and their newest message. A reaction is not shown there, and the text follows the storage rules |
+| `POST /api/v1/conversations` | `messages:send` and `messages:read` | Opens the direct conversation of one radio and one node. It sends nothing |
+| `GET /api/v1/conversations/{id}/messages` | `messages:read` | One page, from the newest message |
+| `POST /api/v1/conversations/{id}/messages` | `messages:send` and `messages:read` | Queues a message, a reply, or a tapback |
+| `POST /api/v1/commands/{command_id}/cancel` | `messages:send` and `messages:read` for the original sender, or `radio:command` | Cancels a waiting message |
+| `GET /api/v1/conversations/{id}/senders` | `messages:send` and `messages:read` | The radios of the conversation, and why one of them cannot send |
+| `PUT /api/v1/conversations/{id}/read` | `messages:read` | Moves the read position forward |
+| `PUT /api/v1/conversations/{id}/storage` | `admin` and `messages:read` | Turns the text of a channel on or off |
+| `PUT /api/v1/message-policies/{network_id}` | `admin` and `messages:read` | Turns the text of direct messages on or off |
+| `DELETE /api/v1/messages/{id}/text`, `/conversations/{id}/text`, and `/message-text` | `admin` and `messages:read` | Deletes the text of one message, one conversation, or everything |
+| `GET` and `POST /api/v1/decoding-jobs` | `admin` and `messages:read` | Lists jobs, or starts one |
+| `POST /api/v1/decoding-jobs/{id}/stop` and `/continue` | `admin` and `messages:read` | Stops or continues a job |
+
+Changes of storage, deletions, and jobs are audited without any text. Turning storage off keeps the text that is already stored.
+
+The downgrade from migration 18 refuses while stored text or a message from the browser exists, because the earlier code can read neither. Restore a backup instead.
+
+Every browser session of the owner shares one read position for each conversation. An API credential has its own. Only text that arrived live, or that a source delivered late from its spool, counts as unread. Retained, cached, imported, and decoded messages do not.
+
+## One message
+
+Several sources can hear one packet. The projector joins their receptions by network, conversation, sender, and packet ID, so the message appears once with up to 16 named receptions. A copy joins its message at any age. It decides whether text may be stored under the same locks that a deletion takes. Text that was written before a deletion is not stored, however late its copy is. If a later copy proves that a stored text is that old, BunnyUI removes the text. For a retained packet, the time that its gateway reported decides. If that time is missing or not plausible, the message appears without its text. A message older than 90 days is not recorded.
+
+If a second packet within 10 minutes has the same sender and number but different text, the first text stays, and the message is marked as conflicting. After that time, it is another message, because a node can use a number again. `verified` appears only for a message with public-key encryption. A name in a channel proves nothing.
+
+## Sending
+
+A message uses the [shared command queue](COMMANDS.md), with its pauses, pacing, and evidence. It has at most 200 bytes, and leaves within 10 minutes or not at all. A direct message needs the public key of its target, because without it other nodes could read the text. The queue checks for an identity conflict or a different recipient key both at submission and before dispatch. A channel message needs a radio that has a channel with that name.
+
+The text is stored in the transaction that creates the command. A restart of any process neither loses nor repeats the message. The same `Idempotency-Key` always names the same message. A different conversation, sender, kind, or answered packet returns `idempotency_conflict`. A reply must name a sent or received message in that conversation. A different body also conflicts while its text is stored. Without stored text, BunnyUI cannot compare bodies and returns the original message. It keeps no separate digest for retry comparison. Tapbacks fit on one line and use up to 16 UTF-8 bytes.
+
+| State | Meaning |
+| --- | --- |
+| `waiting` | The message is in the queue. It can still be canceled |
+| `sent` | The radio transmitted it, or another node repeated it |
+| `delivered` | The target confirmed it. A channel message never has this state |
+| `no_confirmation` | The target did not answer within 2 minutes. The message may still have arrived |
+| `refused` | It did not leave. The reason names the cause |
+| `unknown` | The connection ended while the message was leaving. BunnyUI does not send it again |
+| `expired`, `canceled` | It did not leave |
+
+Deleting the text of a waiting message does not stop it. Cancel it instead.
+
+## Decoding stored packets later
+
+BunnyUI keeps the encrypted content of packets that it cannot read. After a channel key was added, an administrator can start a job for that key and a range of up to 90 days. The job runs in the connectors process, which alone can open a channel key. It contacts no radio, sends nothing, and starts no rule.
+
+A packet counts as decoded only if its channel hash or channel name matches, its content is a well-formed message of a known type, and its text is valid. Meshtastic channel encryption has no integrity check, so these checks are what separates a match from noise.
+
+The stored packet does not change. A separate record names the job, the channel, the revision of its key, and the time. A text message also joins its conversation, under the storage rule of that conversation, and never counts as unread. Other types of packets get only the record. Packets stored before migration 18 have no channel hash. For them, the channel name must match.
+
+A job works in batches of 1,000 packets and continues after a restart. One job for each channel can run at a time. A second pass over the same range adds nothing. A job ends with `channel_key_changed` if the key is replaced while it runs.

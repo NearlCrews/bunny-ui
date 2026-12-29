@@ -1,0 +1,19 @@
+# The installer reuses the service isolation, health checks, and secrets in compose.yaml.
+x-installed-app: &installed-app
+  image: "${BUNNY_UI_INSTALL_IMAGE:?Use deploy/compose.sh}"
+
+services:
+  database:
+    restart: unless-stopped
+  migrate:
+    <<: *installed-app
+  app:
+    <<: *installed-app
+    build: !reset null
+    restart: unless-stopped
+  worker:
+    <<: *installed-app
+    restart: unless-stopped
+  connectors:
+    <<: *installed-app
+    restart: unless-stopped

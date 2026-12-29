@@ -1,0 +1,69 @@
+# BunnyUI
+
+BunnyUI is a self-hosted map and activity dashboard for Meshtastic and MeshCore. See which radios were heard, follow reported packet paths, and inspect the evidence behind each link.
+
+[Install with Docker](#run-bunnyui) · [Read the user guide](docs/user-guide/README.md)
+
+![A fictional BunnyUI map with a traceroute between Hilltop Base and Lake Station, signal evidence, and the map toolbar](docs/user-guide/media/map.webp)
+
+## Run BunnyUI
+
+Use a Linux x86-64 host with Git, Docker Engine, and the Compose plugin.
+
+Paste this into a terminal on the Docker host. The first run builds BunnyUI from source.
+
+```sh
+git clone https://github.com/NearlCrews/bunny-ui.git &&
+  cd bunny-ui &&
+  ./deploy/compose.sh up &&
+  ./deploy/compose.sh setup-token
+```
+
+Open [BunnyUI on the Docker host](http://127.0.0.1:4180/) and use the setup token to create your owner account. Then open **Settings → Connections → Add a connection** to start collecting your own mesh data.
+
+[Connect your first source](docs/user-guide/quick-start.md) · [Docker deployment guide](deploy/README.md)
+
+## Packet movement
+
+A fictional traceroute passes through Pine Ridge and Mill Relay before reaching Lake Station over MQTT.
+
+<details>
+<summary>Show the traceroute animation</summary>
+
+![The traceroute moves from Hilltop Base through Pine Ridge and Mill Relay, then follows a dotted MQTT hop to Lake Station](docs/user-guide/media/packet-movement.gif)
+
+</details>
+
+[Read how to follow a route](docs/user-guide/map-and-packets.md)
+
+## What sets BunnyUI apart
+
+- **Routes with evidence.** Follow an animated traceroute across radio and MQTT hops. Inspect which links were heard directly, reported by a neighbor, or recorded by a traceroute.
+- **One map for multiple sources.** View Meshtastic observations from serial, Bluetooth, TCP, and MQTT alongside supported MeshCore sources.
+- **Automation you can preview.** Try a rule that traces a radio when it is heard again after a day of silence. Review the dry run and set a transmission limit before turning it on.
+- **Optional AI with sources.** Ask “Which links got weaker this week?” and open the calculated facts behind the answer. You can also run those calculations locally without AI. [Use Ask and Calculated facts](docs/user-guide/ask.md).
+- **Weather alongside mesh history.** Add a site and compare its Open-Meteo precipitation history with signal readings from the same period. Use the comparison to investigate when a link changed. [Compare weather and signal](docs/user-guide/ask.md#compare-weather-and-mesh-history).
+
+## More screenshots
+
+<details>
+<summary>Connect a source, start a rule, and see a route on a phone</summary>
+
+![The Add a connection panel offers a radio by address or an MQTT server](docs/user-guide/media/add-connection.webp)
+
+![The New rule panel shows starting points for mesh alerts and automation](docs/user-guide/media/new-rule.webp)
+
+![The map and traceroute details on a phone](docs/user-guide/media/phone.webp)
+
+</details>
+
+## Roadmap
+
+- **Scheduled summaries** for mesh health and conversations you opt in to summarize.
+- **Phone notifications** when a summary is ready, from an installable web app.
+- **Easier self-hosting** with scheduled backups, visible backup status, and upgrade rollback.
+- **Node management** with connection status, firmware versions, and last-seen times in one fleet view. Configuration edits are planned for radios with a verified administration path.
+
+## Documentation and contributions
+
+[API and architecture](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Container releases](deploy/RELEASING.md)

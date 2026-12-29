@@ -1,0 +1,184 @@
+:root {
+  font-family: var(--typography-family-interface);
+  color: var(--color-text-primary);
+  background: var(--color-background-canvas);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+/* A layout class must not bring back what a page hides. */
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: Layout styles must respect the hidden attribute. */
+  display: none !important;
+}
+a {
+  color: var(--color-text-link);
+  text-underline-offset: 0.2em;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+button,
+a,
+input,
+select,
+summary {
+  touch-action: manipulation;
+}
+button,
+input,
+select,
+textarea,
+summary {
+  max-inline-size: 100%;
+}
+input,
+select,
+textarea {
+  inline-size: 100%;
+  min-block-size: var(--size-controlDefault);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  padding: var(--space-3) var(--space-4);
+  color: var(--color-text-primary);
+  background: var(--color-background-inset);
+}
+/* The browser gives each kind of field its own height. In a form they are equal. */
+input,
+select {
+  block-size: var(--size-controlTouch);
+}
+input[type="checkbox"],
+input[type="radio"] {
+  inline-size: 1.125rem;
+  min-block-size: 1.125rem;
+  block-size: 1.125rem;
+  flex-shrink: 0;
+  padding: 0;
+  accent-color: var(--color-action-fill);
+}
+input[type="range"] {
+  display: block;
+  inline-size: 100%;
+  block-size: var(--size-controlTouch);
+  margin: 0;
+  padding: 0;
+  accent-color: var(--color-action-fill);
+}
+textarea {
+  min-block-size: 6rem;
+  resize: vertical;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  border-color: var(--color-border-focus);
+}
+input[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: var(--color-border-danger);
+}
+input:disabled,
+select:disabled,
+textarea:disabled {
+  color: var(--color-text-disabled);
+  border-color: var(--color-border-disabled);
+}
+:focus-visible {
+  outline: var(--stroke-focus) solid var(--color-focus-ring);
+  outline-offset: var(--stroke-focusOffset);
+}
+progress {
+  inline-size: 100%;
+  accent-color: var(--color-action-fill);
+}
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: var(--typography-role-title-size);
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+h2 {
+  font-size: var(--typography-role-section-size);
+  line-height: 1.3;
+  font-weight: 600;
+}
+h3 {
+  font-size: 1rem;
+  line-height: 1.4;
+  font-weight: 600;
+}
+h4 {
+  font-size: var(--typography-role-bodySmall-size);
+  line-height: var(--typography-role-bodySmall-lineHeight);
+  font-weight: var(--typography-weight-semibold);
+}
+p {
+  max-inline-size: 70ch;
+  text-wrap: pretty;
+}
+code {
+  font-family: var(--typography-family-code);
+  font-size: var(--typography-role-code-size);
+  overflow-wrap: anywhere;
+}
+dl {
+  display: grid;
+  gap: var(--space-4);
+  margin-block: var(--space-5);
+}
+dt {
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+}
+dd {
+  margin: var(--space-2) 0 0;
+  overflow-wrap: anywhere;
+}
+fieldset {
+  min-inline-size: 0;
+}
+form {
+  display: grid;
+  gap: var(--space-5);
+}
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: var(--typography-role-body-size);
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    min-block-size: 1.125rem;
+  }
+}
+@media (max-width: 47.999rem) {
+  input,
+  select,
+  textarea {
+    font-size: var(--typography-role-body-size);
+  }
+}
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+}

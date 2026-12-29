@@ -1,0 +1,194 @@
+x-runtime: &runtime
+  image: "bunny-ui-fixture:${BUNNY_UI_PROJECT:?Use the fixture harness}"
+  platform: linux/amd64
+  user: "${BUNNY_UI_UID:?}:${BUNNY_UI_GID:?}"
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=32m,mode=1777
+  mem_limit: 512m
+  cpus: 1
+  pids_limit: 64
+  restart: "no"
+  networks: [private]
+  environment: &runtime-environment
+    BUNNY_UI_DATABASE_HOST: database
+    BUNNY_UI_DATABASE_PORT: "5432"
+    BUNNY_UI_DATABASE_NAME: bunnyui
+    # The defaults serve the loopback fixture. An HTTPS proxy needs its own origin and "false".
+    BUNNY_UI_PUBLIC_ORIGIN: "${BUNNY_UI_PUBLIC_ORIGIN:-http://127.0.0.1:${BUNNY_UI_APP_PORT:-4180}}"
+    BUNNY_UI_ALLOW_INSECURE_HTTP: "${BUNNY_UI_ALLOW_INSECURE_HTTP:-true}"
+    BUNNY_UI_STATIC_DIR: /app/web
+    BUNNY_UI_LISTEN_HOST: 0.0.0.0
+    BUNNY_UI_LISTEN_PORT: "4180"
+    BUNNY_UI_FIXTURE_MODE: "${BUNNY_UI_FIXTURE_MODE:-true}"
+  logging:
+    driver: json-file
+    options: {max-size: 2m, max-file: "2"}
+
+services:
+  database:
+    image: docker.io/library/postgres@sha256:d455254c50c665d80688ad9e17f061fcb1ce9c317a213ef8a3816022f10efd81
+    platform: linux/amd64
+    user: "${BUNNY_UI_UID:?}:${BUNNY_UI_GID:?}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+    restart: "no"
+    networks: [private]
+    environment:
+      POSTGRES_USER: bunnyui
+      POSTGRES_DB: bunnyui
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets: [database_password]
+    volumes:
+      - database:/var/lib/postgresql
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+      - /var/run/postgresql:rw,noexec,nosuid,size=16m,mode=1777
+    healthcheck:
+      # The first start runs a temporary server that listens on the socket alone, so a probe
+      # of the socket would report a database that is about to stop.
+      test: [CMD-SHELL, "mkdir -p /var/lib/postgresql/.bunnyui-space && pg_isready --host=127.0.0.1 --username=bunnyui --dbname=bunnyui"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    logging:
+      driver: json-file
+      options: {max-size: 2m, max-file: "2"}
+
+  migrate:
+    <<: *runtime
+    command: [migrate]
+    environment:
+      <<: *runtime-environment
+      # Only this service signs in as the owner. It gives the other accounts their rights.
+      BUNNY_UI_DATABASE_USER: bunnyui
+      BUNNY_UI_DATABASE_PASSWORD_FILE: /run/secrets/database_password
+      BUNNY_UI_DATABASE_APP_PASSWORD_FILE: /run/secrets/database_app_password
+      BUNNY_UI_DATABASE_WORKER_PASSWORD_FILE: /run/secrets/database_worker_password
+      BUNNY_UI_DATABASE_CONNECTORS_PASSWORD_FILE: /run/secrets/database_connectors_password
+    secrets:
+      - database_password
+      - database_app_password
+      - database_worker_password
+      - database_connectors_password
+    depends_on:
+      database: {condition: service_healthy}
+
+  app:
+    <<: *runtime
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      labels:
+        org.bunnyui.owner: "${BUNNY_UI_PROJECT:?Use the fixture harness}"
+        org.bunnyui.fixture: "app-v1"
+    command: [app]
+    networks: [private, web]
+    environment:
+      <<: *runtime-environment
+      BUNNY_UI_DATABASE_USER: bunnyui_app
+      BUNNY_UI_DATABASE_PASSWORD_FILE: /run/secrets/database_app_password
+      BUNNY_UI_SETUP_TOKEN_FILE: /run/secrets/setup_token
+      BUNNY_UI_MASTER_PUBLIC_KEY_FILE: /run/secrets/master_public_key
+      BUNNY_UI_SECRET_FINGERPRINT_KEY_FILE: /run/secrets/fingerprint_key
+      BUNNY_UI_TRUSTED_PROXY_IPS: "${BUNNY_UI_TRUSTED_PROXY_IPS:-}"
+    secrets: [database_app_password, setup_token, master_public_key, fingerprint_key]
+    ports:
+      - "127.0.0.1:${BUNNY_UI_APP_PORT:-4180}:4180"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -m, bunnyui.runtime.http_health]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  worker:
+    <<: *runtime
+    command: [worker]
+    environment:
+      <<: *runtime-environment
+      BUNNY_UI_DATABASE_USER: bunnyui_worker
+      BUNNY_UI_DATABASE_PASSWORD_FILE: /run/secrets/database_worker_password
+      BUNNY_UI_DATABASE_VOLUME_PATH: /database-space
+      BUNNY_UI_WORKER_PROGRESS_PATH: /tmp/bunnyui-worker-progress
+    secrets: [database_worker_password]
+    volumes:
+      # Mount the empty directory created by database readiness, leaving PGDATA private.
+      - type: volume
+        source: database
+        target: /database-space
+        read_only: true
+        volume: {nocopy: true, subpath: .bunnyui-space}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -m, bunnyui.runtime.database_health]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 5s
+
+  connectors:
+    <<: *runtime
+    mem_limit: 1g
+    memswap_limit: 1g
+    stop_grace_period: 35s
+    command: [connectors]
+    networks: [private, web]
+    environment:
+      <<: *runtime-environment
+      BUNNY_UI_DATABASE_USER: bunnyui_connectors
+      BUNNY_UI_DATABASE_PASSWORD_FILE: /run/secrets/database_connectors_password
+      BUNNY_UI_MASTER_PRIVATE_KEY_FILE: /run/secrets/master_private_key
+      BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_FILE: /run/secrets/observation_fingerprint_key
+      BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID: "${BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID:-observation-v1}"
+      BUNNY_UI_RUNTIME_DIR: /var/lib/bunnyui
+    secrets: [database_connectors_password, master_private_key, observation_fingerprint_key]
+    volumes:
+      - "${BUNNY_UI_RUNTIME_DIR:?Use the fixture harness}:/var/lib/bunnyui"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -m, bunnyui.runtime.database_health]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 5s
+
+networks:
+  private: {internal: true}
+  web: {}
+
+volumes:
+  database: {}
+
+secrets:
+  database_password:
+    file: "${BUNNY_UI_SECRET_DIR:?}/database_password"
+  database_app_password:
+    file: "${BUNNY_UI_SECRET_DIR:?}/database_app_password"
+  database_worker_password:
+    file: "${BUNNY_UI_SECRET_DIR:?}/database_worker_password"
+  database_connectors_password:
+    file: "${BUNNY_UI_SECRET_DIR:?}/database_connectors_password"
+  setup_token:
+    file: "${BUNNY_UI_SECRET_DIR:?}/setup_token"
+  master_public_key:
+    file: "${BUNNY_UI_SECRET_DIR:?}/master_public_key"
+  master_private_key:
+    file: "${BUNNY_UI_SECRET_DIR:?}/master_private_key"
+  fingerprint_key:
+    file: "${BUNNY_UI_SECRET_DIR:?}/fingerprint_key"
+  observation_fingerprint_key:
+    file: "${BUNNY_UI_SECRET_DIR:?}/observation_fingerprint_key"

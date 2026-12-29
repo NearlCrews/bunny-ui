@@ -1,0 +1,498 @@
+{
+  "retrieved_at": "2026-12-23T05:38:04.763286+00:00",
+  "source": "https://openrouter.ai/api/v1/models",
+  "catalog_count": 488,
+  "purpose": "Evaluation candidates only. Metadata is not a benchmark or a successful inference test.",
+  "models": [
+    {
+      "id": "anthropic/claude-sonnet-5.6",
+      "name": "Anthropic: Claude Sonnet 5.6",
+      "created": 1797877358,
+      "context_length": 1000000,
+      "supported_parameters": [
+        "include_reasoning",
+        "max_completion_tokens",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "stop",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "pricing_usd_per_token": {
+        "prompt": "0.000002",
+        "completion": "0.00001",
+        "input_cache_read": "0.0000001"
+      },
+      "endpoints_source": "https://openrouter.ai/api/v1/models/anthropic/claude-sonnet-5.6/endpoints",
+      "endpoints": [
+        {
+          "name": "Google | anthropic/claude-sonnet-5.6-20261221",
+          "provider_name": "Google",
+          "model_id": "anthropic/claude-sonnet-5.6",
+          "tag": "google-vertex/global",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_tokens",
+            "response_format",
+            "tool_choice",
+            "tools",
+            "verbosity",
+            "structured_outputs",
+            "stop",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "Claude Platform on AWS | anthropic/claude-sonnet-5.6-20261221",
+          "provider_name": "Claude Platform on AWS",
+          "model_id": "anthropic/claude-sonnet-5.6",
+          "tag": "claude-on-aws",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_tokens",
+            "stop",
+            "tool_choice",
+            "tools",
+            "response_format",
+            "verbosity",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "Azure | anthropic/claude-sonnet-5.6-20261221",
+          "provider_name": "Azure",
+          "model_id": "anthropic/claude-sonnet-5.6",
+          "tag": "azure/global",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "structured_outputs",
+            "max_tokens",
+            "max_completion_tokens",
+            "tools",
+            "tool_choice",
+            "response_format",
+            "verbosity",
+            "stop",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "Amazon Bedrock | anthropic/claude-sonnet-5.6-20261221",
+          "provider_name": "Amazon Bedrock",
+          "model_id": "anthropic/claude-sonnet-5.6",
+          "tag": "amazon-bedrock",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_tokens",
+            "stop",
+            "tool_choice",
+            "tools",
+            "response_format",
+            "verbosity",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "Anthropic | anthropic/claude-sonnet-5.6-20261221",
+          "provider_name": "Anthropic",
+          "model_id": "anthropic/claude-sonnet-5.6",
+          "tag": "anthropic",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_tokens",
+            "stop",
+            "tools",
+            "tool_choice",
+            "structured_outputs",
+            "response_format",
+            "verbosity",
+            "reasoning_effort"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "openai/gpt-6.2-sol",
+      "name": "OpenAI: GPT-6.2 Sol",
+      "created": 1794938371,
+      "context_length": 1050000,
+      "supported_parameters": [
+        "include_reasoning",
+        "max_completion_tokens",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "pricing_usd_per_token": {
+        "prompt": "0.000002",
+        "completion": "0.00001",
+        "input_cache_read": "0.0000001"
+      },
+      "endpoints_source": "https://openrouter.ai/api/v1/models/openai/gpt-6.2-sol/endpoints",
+      "endpoints": [
+        {
+          "name": "Google | openai/gpt-6.2-sol-20261117",
+          "provider_name": "Google",
+          "model_id": "openai/gpt-6.2-sol",
+          "tag": "google-vertex/global",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_tokens",
+            "seed",
+            "response_format",
+            "tools",
+            "tool_choice",
+            "structured_outputs",
+            "verbosity",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "OpenAI | openai/gpt-6.2-sol-20261117",
+          "provider_name": "OpenAI",
+          "model_id": "openai/gpt-6.2-sol",
+          "tag": "openai",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "seed",
+            "max_tokens",
+            "response_format",
+            "structured_outputs",
+            "tools",
+            "tool_choice",
+            "verbosity",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "Azure | openai/gpt-6.2-sol-20261117",
+          "provider_name": "Azure",
+          "model_id": "openai/gpt-6.2-sol",
+          "tag": "azure",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_completion_tokens",
+            "tools",
+            "tool_choice",
+            "verbosity",
+            "response_format",
+            "seed",
+            "structured_outputs",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "Amazon Bedrock | openai/gpt-6.2-sol-20261117",
+          "provider_name": "Amazon Bedrock",
+          "model_id": "openai/gpt-6.2-sol",
+          "tag": "amazon-bedrock/global",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_tokens",
+            "tools",
+            "tool_choice",
+            "verbosity",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "OpenAI | openai/gpt-6.2-sol-20261117",
+          "provider_name": "OpenAI",
+          "model_id": "openai/gpt-6.2-sol",
+          "tag": "openai/fast",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "seed",
+            "max_tokens",
+            "response_format",
+            "structured_outputs",
+            "tools",
+            "tool_choice",
+            "verbosity",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "OpenAI | openai/gpt-6.2-sol-20261117",
+          "provider_name": "OpenAI",
+          "model_id": "openai/gpt-6.2-sol",
+          "tag": "openai/ultrafast",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "seed",
+            "max_tokens",
+            "response_format",
+            "structured_outputs",
+            "tools",
+            "tool_choice",
+            "verbosity",
+            "reasoning_effort"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "openai/gpt-6.1-terra",
+      "name": "OpenAI: GPT-6.1 Terra",
+      "created": 1793038409,
+      "context_length": 1050000,
+      "supported_parameters": [
+        "include_reasoning",
+        "max_completion_tokens",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "pricing_usd_per_token": {
+        "prompt": "0.000001",
+        "completion": "0.000005",
+        "input_cache_read": "0.00000005"
+      },
+      "endpoints_source": "https://openrouter.ai/api/v1/models/openai/gpt-6.1-terra/endpoints",
+      "endpoints": [
+        {
+          "name": "OpenAI | openai/gpt-6.1-terra-20261026",
+          "provider_name": "OpenAI",
+          "model_id": "openai/gpt-6.1-terra",
+          "tag": "openai/flex",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "seed",
+            "max_tokens",
+            "response_format",
+            "structured_outputs",
+            "tools",
+            "tool_choice",
+            "verbosity",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "Google | openai/gpt-6.1-terra-20261026",
+          "provider_name": "Google",
+          "model_id": "openai/gpt-6.1-terra",
+          "tag": "google-vertex/global",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_tokens",
+            "seed",
+            "response_format",
+            "tools",
+            "tool_choice",
+            "structured_outputs",
+            "verbosity",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "Azure | openai/gpt-6.1-terra-20261026",
+          "provider_name": "Azure",
+          "model_id": "openai/gpt-6.1-terra",
+          "tag": "azure",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_completion_tokens",
+            "tools",
+            "tool_choice",
+            "verbosity",
+            "response_format",
+            "seed",
+            "structured_outputs",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "OpenAI | openai/gpt-6.1-terra-20261026",
+          "provider_name": "OpenAI",
+          "model_id": "openai/gpt-6.1-terra",
+          "tag": "openai",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "seed",
+            "max_tokens",
+            "response_format",
+            "structured_outputs",
+            "tools",
+            "tool_choice",
+            "verbosity",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "OpenAI | openai/gpt-6.1-terra-20261026",
+          "provider_name": "OpenAI",
+          "model_id": "openai/gpt-6.1-terra",
+          "tag": "openai/fast",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "seed",
+            "max_tokens",
+            "response_format",
+            "structured_outputs",
+            "tools",
+            "tool_choice",
+            "verbosity",
+            "reasoning_effort"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "google/gemini-helium",
+      "name": "Google: Gemini Helium",
+      "created": 1797612338,
+      "context_length": 1048576,
+      "supported_parameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "pricing_usd_per_token": {
+        "prompt": "0.0000015",
+        "completion": "0.0000075",
+        "input_cache_read": "0.000000075"
+      },
+      "endpoints_source": "https://openrouter.ai/api/v1/models/google/gemini-helium/endpoints",
+      "endpoints": [
+        {
+          "name": "Google AI Studio | google/gemini-helium-20261218",
+          "provider_name": "Google AI Studio",
+          "model_id": "google/gemini-helium",
+          "tag": "google-ai-studio/flex",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_tokens",
+            "temperature",
+            "top_p",
+            "seed",
+            "response_format",
+            "tools",
+            "tool_choice",
+            "structured_outputs",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "Google | google/gemini-helium-20261218",
+          "provider_name": "Google",
+          "model_id": "google/gemini-helium",
+          "tag": "google-vertex/global",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_tokens",
+            "temperature",
+            "top_p",
+            "seed",
+            "response_format",
+            "tools",
+            "tool_choice",
+            "stop",
+            "structured_outputs",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "Google AI Studio | google/gemini-helium-20261218",
+          "provider_name": "Google AI Studio",
+          "model_id": "google/gemini-helium",
+          "tag": "google-ai-studio",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_tokens",
+            "temperature",
+            "top_p",
+            "seed",
+            "response_format",
+            "tools",
+            "tool_choice",
+            "structured_outputs",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "Google | google/gemini-helium-20261218",
+          "provider_name": "Google",
+          "model_id": "google/gemini-helium",
+          "tag": "google-vertex/global/priority",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_tokens",
+            "temperature",
+            "top_p",
+            "seed",
+            "response_format",
+            "tools",
+            "tool_choice",
+            "stop",
+            "structured_outputs",
+            "reasoning_effort"
+          ]
+        },
+        {
+          "name": "Google AI Studio | google/gemini-helium-20261218",
+          "provider_name": "Google AI Studio",
+          "model_id": "google/gemini-helium",
+          "tag": "google-ai-studio/priority",
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_tokens",
+            "temperature",
+            "top_p",
+            "seed",
+            "response_format",
+            "tools",
+            "tool_choice",
+            "structured_outputs",
+            "reasoning_effort"
+          ]
+        }
+      ]
+    }
+  ]
+}
