@@ -1,27 +1,21 @@
 # Run BunnyUI with Docker Compose
 
-Use a regular account on a Linux x86-64 host with Git and access to a local Docker Engine 26 or later. Use a recent Compose plugin with volume subpath support. The installer uses Docker to build and run the app and to create its private setup files. [Install the Docker Compose plugin](https://docs.docker.com/compose/install/linux/).
+Use a regular account on a Linux x86-64 host with Git and access to a local Docker Engine 26 or later. Use a recent Compose plugin with volume subpath support. The installer pulls the published image, creates private setup files, and starts the Compose services. [Install the Docker Compose plugin](https://docs.docker.com/compose/install/linux/).
 
 ## Quick installation
 
-Paste this into a terminal on the Docker host.
+Paste this into a terminal on the Docker host. The command gets the Compose files and pulls the latest stable image without a registry login.
 
 ```sh
-git clone https://github.com/NearlCrews/bunny-ui.git &&
+git clone --depth 1 https://github.com/NearlCrews/bunny-ui.git &&
   cd bunny-ui &&
-  ./deploy/compose.sh up &&
+  BUNNY_UI_IMAGE=ghcr.io/nearlcrews/bunny-ui:latest ./deploy/compose.sh up &&
   ./deploy/compose.sh setup-token
 ```
 
-If you already cloned the repository, run the two `./deploy/compose.sh` commands from its root. Open [BunnyUI on the Docker host](http://127.0.0.1:4180/) and use the setup token to create your owner account. Follow the [quick start](../docs/user-guide/quick-start.md#start-collecting) to connect your own mesh.
+If you already cloned the repository, run the final two commands from its root. Open [BunnyUI on the Docker host](http://127.0.0.1:4180/) and use the setup token to create your owner account. Follow the [quick start](../docs/user-guide/quick-start.md#start-collecting) to connect your own mesh.
 
-The first run builds the app locally. To skip the build, start a versioned release image from the cloned repository. See the [release guide](RELEASING.md).
-
-```sh
-BUNNY_UI_IMAGE=ghcr.io/nearlcrews/bunny-ui:v0.1.0 ./deploy/compose.sh up
-```
-
-Pass the same `BUNNY_UI_IMAGE` each time you start a release installation. Use a new tag when upgrading. Keep the same state directory to reuse the database and secrets. The default is `$XDG_STATE_HOME/bunny-ui`, or `~/.local/state/bunny-ui`. Each `BUNNY_UI_STATE_DIR` selects a separate Compose project and database volume. Set `BUNNY_UI_APP_PORT` if the default port 4180 is taken. The app binds to host loopback. See [HTTPS through a trusted proxy](#https-through-a-trusted-proxy) for private remote access.
+Starting again with `:latest` pulls the current stable release. Update your checkout before upgrading so you have the current Compose files. Keep the same state directory to reuse the database and secrets. The default is `$XDG_STATE_HOME/bunny-ui`, or `~/.local/state/bunny-ui`. Each `BUNNY_UI_STATE_DIR` selects a separate Compose project and database volume. Set `BUNNY_UI_APP_PORT` if the default port 4180 is taken. The app binds to host loopback. See [HTTPS through a trusted proxy](#https-through-a-trusted-proxy) for private remote access.
 
 ```sh
 ./deploy/compose.sh ps
@@ -42,7 +36,7 @@ umask 077
 
 This deployment has PostgreSQL, a one-shot migration job, the HTTP app, a worker, and supervised connectors. Initialization defaults to synthetic observations. A separate empty profile supports configured MQTT and direct Meshtastic observation. These commands create a local development profile, not a production cutover or a physical radio handoff.
 
-See the [container release guide](RELEASING.md) for versioned images and registry access.
+To build a development checkout locally, run `./deploy/compose.sh up` without setting `BUNNY_UI_IMAGE`. See the [container release guide](RELEASING.md) for versioned images.
 
 ### Requirements and pins
 

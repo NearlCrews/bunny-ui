@@ -59,3 +59,49 @@ jobs:
           printf -- '- %s\n' "$APP_IMAGE" >> "$GITHUB_STEP_SUMMARY"
           docker push "$PUBLISHER_IMAGE"
           printf -- '- %s\n' "$PUBLISHER_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+
+  latest:
+    name: Tag the current stable release as latest
+    needs: publish
+    if: ${{ !github.event.release.prerelease }}
+    concurrency:
+      group: release-images-latest
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Update both latest tags
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          release_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$release_tag" == latest || ! "$release_tag" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+            printf '%s\n' 'The latest GitHub release needs a versioned Docker tag.' >&2
+            exit 1
+          fi
+
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          images=("$repository" "${repository}-publisher")
+          printf '%s\n' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+
+          # GitHub can select a newer stable release while these images build.
+          for image in "${images[@]}"; do
+            if ! docker buildx imagetools inspect "$image:$release_tag" >/dev/null; then
+              if [[ "$release_tag" == "$GITHUB_REF_NAME" ]]; then
+                exit 1
+              fi
+              printf 'Waiting for the current stable release %s to publish both images.\n' "$release_tag"
+              exit 0
+            fi
+          done
+
+          printf '### Latest stable images (%s)\n\n' "$release_tag" >> "$GITHUB_STEP_SUMMARY"
+          for image in "${images[@]}"; do
+            docker buildx imagetools create --prefer-index=false --tag "$image:latest" "$image:$release_tag"
+            printf -- '- %s\n' "$image:latest" >> "$GITHUB_STEP_SUMMARY"
+          done

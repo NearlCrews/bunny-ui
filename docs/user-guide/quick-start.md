@@ -4,12 +4,12 @@ Use a Linux x86-64 host with Git, Docker Engine, and the Compose plugin.
 
 ## Start BunnyUI
 
-Paste this into a terminal on the Docker host. The first build downloads dependencies and container images.
+Paste this into a terminal on the Docker host. Git gets the installer and Compose files. Docker pulls the latest stable image without a registry login.
 
 ```sh
-git clone https://github.com/NearlCrews/bunny-ui.git &&
+git clone --depth 1 https://github.com/NearlCrews/bunny-ui.git &&
   cd bunny-ui &&
-  ./deploy/compose.sh up &&
+  BUNNY_UI_IMAGE=ghcr.io/nearlcrews/bunny-ui:latest ./deploy/compose.sh up &&
   ./deploy/compose.sh setup-token
 ```
 
@@ -35,6 +35,6 @@ From the checkout, run:
 ./deploy/compose.sh down
 ```
 
-The database is kept for the next time you run `./deploy/compose.sh up`. If port 4180 is already in use, see the [Docker deployment guide](../../deploy/README.md#quick-installation) for port settings, storage, and remote access.
+The database is kept for the next time you run `BUNNY_UI_IMAGE=ghcr.io/nearlcrews/bunny-ui:latest ./deploy/compose.sh up`. If port 4180 is already in use, see the [Docker deployment guide](../../deploy/README.md#quick-installation) for port settings, storage, and remote access.
 
 [Back to the user guide](README.md)
