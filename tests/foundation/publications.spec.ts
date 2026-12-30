@@ -171,10 +171,15 @@ test("adds a first name after it says who can connect", async ({ page }) => {
   await section(page).getByRole("link", { name: "Add Tailscale name" }).click();
   await expect(page).toHaveURL(new RegExp(`${NAMES}/new$`));
   await expect(page.locator("#page-heading")).toBeFocused();
-  const field = section(page).getByLabel("Name", { exact: true });
+  const field = section(page).getByLabel("Tailscale device name", {
+    exact: true,
+  });
   await expect(section(page)).toContainText("No password protects it");
   await expect(section(page)).toContainText("cannot read those rules");
-  await field.fill("ht.ridge");
+  await expect(field).toHaveAccessibleDescription(
+    "Use a short name like roof. Tailscale supplies the full MagicDNS address.",
+  );
+  await field.fill("ht-ridge.fictional.ts.net");
   await section(page).getByRole("button", { name: "Add name" }).click();
   await expect(field).toBeFocused();
   await expect(field).toHaveAttribute("aria-invalid", "true");
@@ -184,6 +189,7 @@ test("adds a first name after it says who can connect", async ({ page }) => {
   await field.fill("HT-Ridge");
   await section(page).getByRole("button", { name: "Add name" }).click();
   await expect(page).toHaveURL(new RegExp(`${NAMES}$`));
+  await expect(section(page)).toContainText("ht-ridge saved.");
   await expect(shown(page, "ht-ridge")).toContainText("Starting");
   await expect(shown(page, "ht-ridge")).not.toContainText("ts.net");
   expect(mock.requests).toEqual([
@@ -215,7 +221,9 @@ test("changes a name in steps, and warns before it deletes the only proven name"
     .click();
   await expect(section(page)).toContainText("ht-ridge keeps working");
   await expect(section(page)).toContainText("1 app connected now");
-  await section(page).getByLabel("New name", { exact: true }).fill("ht-cove");
+  await section(page)
+    .getByLabel("New Tailscale device name", { exact: true })
+    .fill("ht-cove");
   await section(page).getByRole("button", { name: "Add name" }).click();
   await expect(page).toHaveURL(new RegExp(`${NAMES}$`));
   await expect(shown(page, "ht-cove")).toContainText("New name");
@@ -372,7 +380,7 @@ const problems: [string, Partial<Publication>, RegExp, string | null][] = [
   [
     "publisher-absent",
     { state: "unavailable", status: { tailnet: "unavailable" } },
-    /publisher service is not running/,
+    /Start the BunnyUI publisher on the Docker host/,
     null,
   ],
 ];
@@ -483,7 +491,9 @@ test("works with the keyboard alone at 200% zoom, and copies the full name", asy
   await page.keyboard.press("Enter");
   await expect(page.locator("#page-heading")).toBeFocused();
   await expect(page.locator("#page-heading")).toHaveText("New Tailscale name");
-  await tabTo(section(page).getByLabel("New name", { exact: true }));
+  await tabTo(
+    section(page).getByLabel("New Tailscale device name", { exact: true }),
+  );
   await noSidewaysScroll(page);
   await tabTo(section(page).getByRole("button", { name: "Cancel" }));
   await page.keyboard.press("Enter");
@@ -646,7 +656,9 @@ test("leads from a waiting name to the token, and keeps the typed name on the wa
   const mock = new PublicationMock([], none);
   await open(page, mock);
   await section(page).getByRole("link", { name: "Add Tailscale name" }).click();
-  const field = section(page).getByLabel("Name", { exact: true });
+  const field = section(page).getByLabel("Tailscale device name", {
+    exact: true,
+  });
   await field.fill("ht-ridge");
   const token = section(page).getByRole("link", { name: "Tailscale token" });
   await token.click();

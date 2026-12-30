@@ -26,7 +26,7 @@ For frontend development against a local API, follow the [web development guide]
 | Complete foundation gate | `npm run verify:foundation` | Ordinary checks with owned PostgreSQL and MQTT fixtures, browser suites, image build, backup and restore, and dependency audits |
 | Application UI | `npm run verify:foundation:browser` | Compiled app and generated client with fictional data |
 | Compatibility renderer | `npm run verify:browser` | Chromium checks of the renderer sample |
-| Docker installation | `./deploy/compose.sh config --quiet` and `npm run test:deploy` | Compose configuration and deployment harness tests |
+| Docker installation | `./deploy/test_install.sh` and `npm run test:deploy` | Compose configuration and deployment harness tests |
 | Meshtastic session | `npm run protocol:client` | Compatibility against a loopback fake |
 | MQTT transport and schemas | `npm run test:mqtt:broker` and `npm run mqtt:schemas:check` | Synthetic broker integration and generated schema drift |
 

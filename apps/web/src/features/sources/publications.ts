@@ -69,7 +69,7 @@ export function nameProblem(name: Publication, virtualNodeOn: boolean): string {
     case "tag_refused":
       return "Tailscale does not allow the tag tag:bunnyui. Add the tag to your tailnet policy with an owner, then try again.";
     case "unavailable":
-      return "Apps cannot connect through this name, because the publisher service is not running. Start it.";
+      return "Start the BunnyUI publisher on the Docker host to publish this name.";
     case "unknown":
       return "BunnyUI has no recent report about this name. Check that the connectors service is running.";
     default:
@@ -155,7 +155,7 @@ const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 export const labelError = (value: string): string =>
   LABEL.test(value.trim().toLowerCase())
     ? ""
-    : "Use 1 to 40 letters, digits, and hyphens. Start and end with a letter or digit.";
+    : "Use a short name with 1 to 40 letters, digits, or hyphens. Start and end with a letter or digit.";
 
 const TOKEN_STATES: Record<string, string> = {
   valid: "Accepted by Tailscale",

@@ -1,0 +1,5 @@
+services:
+  publisher:
+    image: "${BUNNY_UI_INSTALL_PUBLISHER_IMAGE:?Use deploy/compose.sh}"
+    build: !reset null
+    restart: unless-stopped

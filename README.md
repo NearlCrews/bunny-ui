@@ -10,7 +10,7 @@ BunnyUI is a self-hosted map and activity dashboard for Meshtastic and MeshCore.
 
 Use a Linux x86-64 host with Git, Docker Engine, and the Compose plugin.
 
-Paste this into a terminal on the Docker host. Git gets the installer and Compose files. Docker pulls the latest stable image without a registry login.
+Paste this into a terminal on the Docker host. Git gets the installer and Compose files. Docker pulls the latest stable app and Tailscale publisher images without a registry login.
 
 ```sh
 git clone --depth 1 https://github.com/NearlCrews/bunny-ui.git &&

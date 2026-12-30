@@ -30,8 +30,36 @@ export BUNNY_UI_INSTALL_IMAGE=${BUNNY_UI_IMAGE:-bunny-ui-local:$BUNNY_UI_PROJECT
 if [[ ${BUNNY_UI_PUBLIC_ORIGIN:-} == https://* ]]; then
     export BUNNY_UI_ALLOW_INSECURE_HTTP=false
 fi
+unset BUNNY_UI_INSTALL_PUBLISHER_IMAGE
 compose=(docker compose --project-name "$BUNNY_UI_PROJECT"
     --file "$deploy_dir/compose.yaml" --file "$deploy_dir/compose.install.yaml")
+
+# A previous installation may already have names waiting for a publisher.
+# Creating its private state directory records the operator's decision across restarts.
+configure_publisher() {
+    if [[ -d $BUNNY_UI_SECRET_DIR && ! -d $state/publisher && ${BUNNY_UI_ENABLE_PUBLISHER:-false} != true ]]; then
+        return
+    fi
+    export BUNNY_UI_PUBLISHER_DIR="$state/publisher"
+    local app_ref=${BUNNY_UI_IMAGE:-} repo tag
+    if [[ -n ${BUNNY_UI_PUBLISHER_IMAGE:-} ]]; then
+        BUNNY_UI_INSTALL_PUBLISHER_IMAGE=$BUNNY_UI_PUBLISHER_IMAGE
+    elif [[ -z $app_ref ]]; then
+        BUNNY_UI_INSTALL_PUBLISHER_IMAGE="bunny-ui-publisher-local:$BUNNY_UI_PROJECT"
+    elif [[ $app_ref == *@* ]]; then
+        fail 'Set BUNNY_UI_PUBLISHER_IMAGE to the matching publisher image when using an app digest.'
+    else
+        repo=$app_ref
+        tag=latest
+        if [[ ${app_ref##*/} == *:* ]]; then
+            repo=${app_ref%:*}
+            tag=${app_ref##*:}
+        fi
+        BUNNY_UI_INSTALL_PUBLISHER_IMAGE="$repo-publisher:$tag"
+    fi
+    export BUNNY_UI_INSTALL_PUBLISHER_IMAGE
+    compose+=(--file "$deploy_dir/compose.publisher.yaml" --file "$deploy_dir/compose.install-publisher.yaml")
+}
 
 lock_installation() {
     mkdir -p -- "$state"
@@ -59,12 +87,21 @@ case "$command" in
             [[ -f $mode && $(<"$mode") == "$BUNNY_UI_FIXTURE_MODE" ]] ||
                 fail 'Use the original fixture mode or choose a new installation directory.'
         fi
+        configure_publisher
         if [[ -n ${BUNNY_UI_IMAGE:-} ]]; then
             docker pull --platform linux/amd64 "$BUNNY_UI_INSTALL_IMAGE"
         else
             build=(docker build --platform linux/amd64 --file "$deploy_dir/Dockerfile"
                 --tag "$BUNNY_UI_INSTALL_IMAGE" "$root")
             "${build[@]}"
+        fi
+        if [[ -n ${BUNNY_UI_INSTALL_PUBLISHER_IMAGE:-} ]]; then
+            if [[ -n ${BUNNY_UI_IMAGE:-} || -n ${BUNNY_UI_PUBLISHER_IMAGE:-} ]]; then
+                docker pull --platform linux/amd64 "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE"
+            else
+                docker build --platform linux/amd64 --tag "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE" "$root/publisher"
+            fi
+            mkdir -p -- "$BUNNY_UI_PUBLISHER_DIR"/{sockets,state}
         fi
         if [[ ! -e $BUNNY_UI_SECRET_DIR ]]; then
             provision=(docker run --rm --interactive --network none --read-only
@@ -86,9 +123,11 @@ case "$command" in
     down)
         [[ -d $state ]] || exit 0
         lock_installation
+        configure_publisher
         exec "${compose[@]}" down "$@"
         ;;
     ps | logs | config | exec)
+        configure_publisher
         exec "${compose[@]}" "$command" "$@"
         ;;
     *)

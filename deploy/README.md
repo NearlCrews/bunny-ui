@@ -1,10 +1,10 @@
 # Run BunnyUI with Docker Compose
 
-Use a regular account on a Linux x86-64 host with Git and access to a local Docker Engine 26 or later. Use a recent Compose plugin with volume subpath support. The installer pulls the published image, creates private setup files, and starts the Compose services. [Install the Docker Compose plugin](https://docs.docker.com/compose/install/linux/).
+Use a regular account on a Linux x86-64 host with Git and access to a local Docker Engine 26 or later. Use a recent Compose plugin with volume subpath support. The installer pulls the published images, creates private setup files, and starts the Compose services. [Install the Docker Compose plugin](https://docs.docker.com/compose/install/linux/).
 
 ## Quick installation
 
-Paste this into a terminal on the Docker host. The command gets the Compose files and pulls the latest stable image without a registry login.
+Paste this into a terminal on the Docker host. The command gets the Compose files and pulls the latest stable app and publisher images without a registry login.
 
 ```sh
 git clone --depth 1 https://github.com/NearlCrews/bunny-ui.git &&
@@ -48,7 +48,7 @@ Use a non-root host account with access to a local Linux Docker Engine 26 or lat
 | Browser build | Node 26.15.1 and npm 12.2.3, Debian bookworm slim |
 | Python dependency installer | uv 0.14.0 |
 | Database | PostgreSQL 19.0, Debian trixie |
-| Publisher build, only with `--publisher` | Go 1.27.5, into an empty image |
+| Publisher build | Go 1.27.5, into an empty image |
 
 Registry metadata was resolved December 23, 2026. [Dockerfile](Dockerfile) uses the locked Python and npm dependencies, builds the production browser files, and copies the virtual environment, backend source, migrations, fixture and protocol plugins, and browser output into one Python runtime image. App, migration, worker, and connector roles use that same image. The Python container deliberately stays below 3.15 for SDK compatibility. It explicitly selects the base image's Python interpreter instead of downloading the developer patch version from `.python-version`.
 
@@ -211,7 +211,17 @@ In the Compose example, loopback is the connectors container itself, so no app o
 
 ## Names in Tailscale
 
-`compose.publisher.yaml` adds the publisher, which gives virtual nodes names of their own in a Tailscale network. The [publication guide](../backend/PUBLICATIONS.md) explains the states and the stored token. Without this file, nothing contacts Tailscale. Select it when you create a fixture:
+Fresh Docker installations start the publisher alongside the app. Adding a radio under **Connections** starts collection. To make that radio reachable from a phone on your tailnet, turn on its phone connection under **Settings → Phone app**, then choose **Add Tailscale name**. Enter your own short device name, such as `ridge`. When the status shows **Published**, use the displayed MagicDNS address and TCP port 4403 in the Meshtastic app.
+
+**Upgrading an older installation:** Review the names already turned on in **Settings → Phone app**. Starting the publisher will try to register those names. To enable it, update the checkout and run the following with your installation’s usual state directory, port, and HTTPS settings:
+
+```sh
+BUNNY_UI_ENABLE_PUBLISHER=true BUNNY_UI_IMAGE=ghcr.io/nearlcrews/bunny-ui:latest ./deploy/compose.sh up
+```
+
+The installer remembers this choice. Later starts include the publisher automatically. Pulling a new app image alone keeps the old Compose configuration. For a custom registry, the installer appends `-publisher` to the app image repository and uses the same tag. Set `BUNNY_UI_PUBLISHER_IMAGE` explicitly if your images use different names or you pin the app by digest.
+
+The [publication guide](../backend/PUBLICATIONS.md) explains the states and token. Development fixtures opt in when created:
 
 ```sh
 fixture_state=$(uv run --locked python deploy/fixture.py --empty --publisher init)
@@ -224,7 +234,7 @@ fixture_state=$(uv run --locked python deploy/fixture.py --empty --publisher ini
 
 Both directories are private to the user that runs the containers. The publisher has an outbound network, 512 MB of memory, and no published port, secret, or database. It sends no logs to Tailscale.
 
-Before the first name, add the tag `tag:bunnyui` to the access rules of the tailnet, and store an API access token on the page `Phone app`. Everyone whom those rules allow can use a name without a password.
+Before adding the first name, define `tag:bunnyui` in the tailnet policy, allow the intended clients to reach that tag on TCP port 4403, and save a Tailscale API access token under **Settings → Phone app**. Each allowed client can use the radio connection without a separate password. Published names keep working if you remove the saved token. Adding a new name requires a valid token.
 
 A backup does not contain the state directory. To move the publisher, use its `pack` and `unpack` commands, and never run two copies. After a restore, look in Tailscale for devices with the tag `tag:bunnyui` that `Phone app` does not show, and delete them there.
 

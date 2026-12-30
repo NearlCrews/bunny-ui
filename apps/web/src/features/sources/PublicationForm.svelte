@@ -72,7 +72,7 @@
     try {
       onadded(
         await publicationsApi.create(body, keys.forBody(body)),
-        `${body.label} added. BunnyUI is connecting it to Tailscale.`,
+        `${body.label} saved.`,
       );
     } catch (failure) {
       if (isUnauthorized(failure)) return;
@@ -101,11 +101,11 @@
   >
     <Field
       id="publication-label"
-      label={current ? "New name" : "Name"}
+      label={current ? "New Tailscale device name" : "Tailscale device name"}
       bind:value={label}
       required
       maxlength={40}
-      hint="The app then connects to its MagicDNS name, such as roof.example.ts.net."
+      hint="Use a short name like roof. Tailscale supplies the full MagicDNS address."
       error={fieldError}
     />
     {#if current}<p>

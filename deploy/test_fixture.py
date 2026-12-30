@@ -275,7 +275,9 @@ class FixtureSafetyTests(unittest.TestCase):
         self.assertIn("/state:", publisher)
         self.assertNotIn("/state:", connectors)
         for path in (DEPLOY / "compose.yaml", *DEPLOY.glob("compose.*.yaml")):
-            if path.name != "compose.publisher.yaml":
+            if path.name == "compose.install-publisher.yaml":
+                self.assertNotIn("volumes:", path.read_text())
+            elif path.name != "compose.publisher.yaml":
                 self.assertNotIn("PUBLISHER", path.read_text())
 
     def test_the_publisher_is_a_part_of_a_fixture_only_on_request(self) -> None:

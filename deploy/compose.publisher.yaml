@@ -1,4 +1,4 @@
-# Explicit opt-in to give virtual nodes their own names in a Tailscale network.
+# Give enabled virtual nodes their own names on a Tailscale network.
 # The publisher is the only service with these private keys. It has an outbound network, and no
 # database, secret, radio, or published port. The connectors service shares one directory of
 # sockets with it, and cannot read its state.

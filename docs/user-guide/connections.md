@@ -14,7 +14,7 @@ A radio can appear in **All radios** after another source reports it. Add a dire
 
 In **Settings → Phone app**, choose a connected Meshtastic radio and review where the phone can connect from. The connection settings show whether apps can send and how many can connect. Confirm **Turn on for my phone** when you're ready. Enter the address shown for that connection in the Meshtastic app as a TCP connection.
 
-For a phone on the LAN, use the local address displayed by the connection. For a named connection on a tailnet, follow the [Tailscale publication guide](../../backend/PUBLICATIONS.md). The **Connected apps** section on a connection's page shows whether the phone reached BunnyUI.
+For a phone on the LAN, use the local address displayed by the connection. For a named connection on a tailnet, configure [Tailscale access](../../deploy/README.md#names-in-tailscale). New Docker installations include the publisher. Older installations can enable it during an upgrade. In **Add Tailscale name**, enter a short device name such as `roof`. After the name says **Published**, copy the full MagicDNS address into the Meshtastic app and use port 4403. The **Connected apps** section on a connection's page shows whether the phone reached BunnyUI.
 
 ## When a connection goes quiet
 
