@@ -1,5 +1,7 @@
 import type {
   OwnerEditInput,
+  OwnerEnrollment,
+  OwnerEnrollmentInput,
   OwnerManagement,
   OwnerOperation,
   OwnerPreview,
@@ -7,7 +9,7 @@ import type {
 import { request, write } from "../../shared/api";
 import { byteLength } from "../../shared/text-limit";
 
-export type { OwnerManagement, OwnerOperation, OwnerPreview };
+export type { OwnerEnrollment, OwnerManagement, OwnerOperation, OwnerPreview };
 export const ownerRoot = (target: string) =>
   `/nodes/${encodeURIComponent(target)}/management`;
 export const ownerOperations = "/management/operations";
@@ -22,6 +24,17 @@ export function nameError(value: string): string {
 }
 
 export const ownerApi = {
+  enrollment: (target: string, signal: AbortSignal) =>
+    request<OwnerEnrollment>(`${ownerRoot(target)}/enrollment`, { signal }),
+  setEnrollment: (
+    target: string,
+    body: OwnerEnrollmentInput,
+    signal: AbortSignal,
+  ) =>
+    request<OwnerEnrollment>(
+      `${ownerRoot(target)}/enrollment`,
+      write("PUT", body, crypto.randomUUID(), signal),
+    ),
   management: (target: string, signal: AbortSignal) =>
     request<OwnerManagement>(ownerRoot(target), { signal }),
   preview: (target: string, body: Rename, signal: AbortSignal) =>
@@ -94,6 +107,13 @@ export function reasonText(reason: string | null): string {
     radio_refused: "The radio refused this request.",
     owner_profile_unqualified:
       "This firmware and connection have no verified name editor.",
+    owner_enrollment_required:
+      "Name reads and changes need your approval on this connection.",
+    owner_enrollment_revoked: "Name access was removed for this connection.",
+    owner_enrollment_mismatch:
+      "The live connection differs from the one allowed for this radio. Review the connection before allowing access again.",
+    owner_enrollment_conflict:
+      "The connection or its name access changed. Review the updated access before trying again.",
     owner_read_required: "Read the name from the radio before editing.",
     owner_revision_conflict:
       "The saved name or connection changed. Read the name again.",

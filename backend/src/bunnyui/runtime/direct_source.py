@@ -147,6 +147,7 @@ class DirectCollector(ObservationCollector):
                 and profile.transport == self.settings.transport
                 and profile.board == session.board
                 and profile.firmware == session.firmware
+                and profile.role == session.role
             ),
             None,
         )
@@ -389,6 +390,7 @@ class DirectCollector(ObservationCollector):
                         radio_firmware=session.firmware,
                         radio_firmware_reported_at=session.firmware_reported_at,
                         radio_board=session.board,
+                        radio_role=session.role,
                         radio_hop_limit=session.command_hop_limit,
                         radio_tx_enabled=session.command_tx_enabled,
                         radio_modem_preset=session.modem_preset,

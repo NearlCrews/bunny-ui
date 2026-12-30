@@ -18,7 +18,7 @@ from bunnyui.security.observation_fingerprints import HmacObservationFingerprint
 from bunnyui.security.secrets import HpkeSecretOpener, MappingPrivateKeys
 from bunnyui.storage.database import Database
 from bunnyui.storage.models import RuntimeState
-from bunnyui_meshtastic.generated.meshtastic import admin_pb2, mesh_pb2, portnums_pb2
+from bunnyui_meshtastic.generated.meshtastic import admin_pb2, config_pb2, mesh_pb2, portnums_pb2
 
 from backend.tests.direct.fake_gateway import LOCAL, FakeGateway
 from backend.tests.direct.test_runtime import (
@@ -40,9 +40,14 @@ class OwnerRadio(FakeGateway):
             id=f"!{LOCAL:08x}", long_name="Meadow", short_name="MDW", public_key=bytes(range(32))
         )
         self.requests: list[str] = []
+        self.resume_reads = asyncio.Event()
+        self.resume_reads.set()
 
     def _handshake(self, nonce: int) -> list[mesh_pb2.FromRadio]:
         frames = super()._handshake(nonce)
+        device = mesh_pb2.FromRadio()
+        device.config.device.role = config_pb2.Config.DeviceConfig.CLIENT
+        frames.insert(1, device)
         for value in frames:
             if value.HasField("metadata"):
                 value.metadata.hw_model = mesh_pb2.PORTDUINO
@@ -63,6 +68,7 @@ class OwnerRadio(FakeGateway):
         response = frame.packet.decoded
         response.request_id = packet.id
         if variant == "get_owner_request":
+            await self.resume_reads.wait()
             response.portnum = portnums_pb2.ADMIN_APP
             response.payload = admin_pb2.AdminMessage(
                 get_owner_response=self.owner
@@ -89,6 +95,16 @@ def post(harness: Harness, path: str, value: dict[str, str], status: int) -> dic
     return reply.json()
 
 
+def enroll(harness: Harness, base: str, enabled: bool) -> None:
+    path = base + "/enrollment"
+    reply = harness.client.put(
+        "/api/v1" + path,
+        headers={"Origin": ORIGIN, "Idempotency-Key": str(uuid4())},
+        json={"enabled": enabled, "revision": harness.read(path)["revision"]},
+    )
+    assert reply.status_code == 200 and reply.json()["enrolled"] == enabled, reply.text
+
+
 async def receipt(harness: Harness, job: dict[str, Any]) -> dict[str, Any]:
     path = "/management/operations/" + job["id"]
     await eventually(lambda: harness.read(path)["state"] in {"verified", "rejected", "unknown"})
@@ -96,12 +112,12 @@ async def receipt(harness: Harness, job: dict[str, Any]) -> dict[str, Any]:
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("disconnect_after_write", [False, True], ids=["readback", "lost-reply"])
+@pytest.mark.parametrize("outcome", ["readback", "lost-reply", "revoke-before-write"])
 def test_name_read_preview_apply_and_device_readback(
-    database: Database, tmp_path: Path, disconnect_after_write: bool
+    database: Database, tmp_path: Path, outcome: str
 ) -> None:
     async def check() -> None:
-        async with OwnerRadio(disconnect_after_write) as radio:
+        async with OwnerRadio(outcome == "lost-reply") as radio:
             repository = seed(database, radio.port)
             source = repository.start_generation(SOURCE, 2)
             with database.session() as session:
@@ -116,6 +132,7 @@ def test_name_read_preview_apply_and_device_readback(
                 radio.port,
                 mesh_pb2.PORTDUINO,
                 "2.8.3.65961e2",
+                0,
             )
             config = Config(
                 database.engine.url, "fixture", fixture_mode=False, owner_profiles=(profile,)
@@ -141,10 +158,16 @@ def test_name_read_preview_apply_and_device_readback(
 
                     def ready() -> bool:
                         project(database)
-                        response = harness.get(base)
-                        return response.status_code == 200 and response.json()["available"]
+                        response = harness.get(base + "/enrollment")
+                        return (
+                            response.status_code == 200
+                            and response.json()["qualified"]
+                            and response.json()["reason"] is None
+                        )
 
                     await eventually(ready)
+                    assert harness.read(base)["reason"] == "owner_enrollment_required"
+                    enroll(harness, base, True)
                     assert radio.requests == []
                     job = post(harness, base + "/reads", {"source_id": SOURCE}, 202)
                     initial = await receipt(harness, job)
@@ -159,8 +182,31 @@ def test_name_read_preview_apply_and_device_readback(
                     preview = post(harness, base + "/previews", edit, 200)
                     assert (preview["before"], preview["after"]) == ("Meadow", "Meadow Base")
                     assert radio.requests == ["get_owner_request"]
+                    if outcome == "revoke-before-write":
+                        radio.resume_reads.clear()
+                        change = post(harness, base + "/changes", edit, 202)
+                        await eventually(lambda: radio.requests == ["get_owner_request"] * 2)
+                        enroll(harness, base, False)
+                        enroll(harness, base, True)
+                        radio.resume_reads.set()
+                        saved = await receipt(harness, change)
+                        assert (saved["state"], saved["code"]) == (
+                            "rejected",
+                            "owner_enrollment_revoked",
+                        )
+                        reread = await receipt(
+                            harness, post(harness, base + "/reads", {"source_id": SOURCE}, 202)
+                        )
+                        assert reread["snapshot"]["revision"] != snapshot["revision"]
+                        assert (
+                            post(harness, base + "/changes", edit, 409)["code"]
+                            == "owner_revision_conflict"
+                        )
+                        assert radio.requests == ["get_owner_request"] * 3
+                        assert radio.owner.long_name == "Meadow" and radio.connections == 1
+                        return
                     saved = await receipt(harness, post(harness, base + "/changes", edit, 202))
-                    if disconnect_after_write:
+                    if outcome == "lost-reply":
                         assert saved["state"] == "unknown" and saved["snapshot"] is None, saved
                         await asyncio.wait_for(asyncio.shield(first), 8)
                         reconnect = services.source_providers.create_collector(

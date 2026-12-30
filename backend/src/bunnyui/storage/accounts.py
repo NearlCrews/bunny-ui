@@ -131,6 +131,7 @@ RIGHTS: Mapping[str, Mapping[Account, Right]] = {
     "node_name": _rights("S", "SIUD", ""),
     "node_projection": _rights("S +watched", "SIU", ""),
     "observation_history": _rights("S", "", "S"),
+    "owner_enrollment": _rights("SIU", "", "S"),
     "owner_management_actor": _rights("S", "", "S"),
     "packet_fact": _rights("S", "SIUD", ""),
     "packet_key": _rights("", "SIUD", ""),

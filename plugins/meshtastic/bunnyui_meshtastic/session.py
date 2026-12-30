@@ -144,6 +144,7 @@ class RadioSession:
         self.firmware: str | None = None
         self.firmware_reported_at: datetime | None = None
         self.board: int | None = None
+        self.role: int | None = None
         self.local_public_key: bytes | None = None
         self.node_id: int | None = None
         self.command_hop_limit: int | None = None
@@ -182,6 +183,7 @@ class RadioSession:
         if self._heard is not None:
             self._heard.clear()
         self.local_public_key = None
+        self.role = None
         self._channels.clear()
         self._default_channel = None
         self.command_hop_limit = None
@@ -620,6 +622,13 @@ class RadioSession:
                 self.last_reason = "unusable_channel_name"
         elif variant == "node_info":
             return self._node(frame.node_info, received_at)
+        elif variant == "config" and frame.config.HasField("device"):
+            role = frame.config.device.role
+            if self.pending_probe and self._seen_identity:
+                self.role = role if role in config_pb2.Config.DeviceConfig.Role.values() else None
+            elif role != self.role:
+                # A changed role needs a fresh, complete local configuration before management.
+                self.role = None
         elif variant == "config" and frame.config.WhichOneof("payload_variant") == "lora":
             lora = self._lora = frame.config.lora
             self.command_hop_limit = lora.hop_limit if 0 <= lora.hop_limit <= 7 else None

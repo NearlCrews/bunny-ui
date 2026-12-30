@@ -223,6 +223,10 @@ DETAILS = {
     "owner_profile_unqualified": (
         "BunnyUI has no qualified name editor for this radio and connection."
     ),
+    "owner_enrollment_required": "Enroll this radio and connection before reading its name.",
+    "owner_enrollment_mismatch": "The verified connection differs from the saved enrollment.",
+    "owner_enrollment_conflict": "The enrollment or connection changed. Review its current state.",
+    "owner_enrollment_revoked": "Authorization for this radio name operation was revoked.",
     "owner_source_ambiguous": (
         "Several connections identify this radio. A name change needs one verified source."
     ),

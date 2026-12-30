@@ -4,6 +4,7 @@ from bunnyui.domain.auth import Principal, require_permissions
 from bunnyui.domain.owner_management import (
     OWNER_PERMISSIONS,
     OwnerAction,
+    OwnerEnrollment,
     OwnerManagement,
     OwnerOperation,
     OwnerPreview,
@@ -19,6 +20,16 @@ class OwnerService:
     def management(self, principal: Principal, target: str) -> OwnerManagement:
         require_permissions(principal, "admin")
         return self._repository.management(target, actor_id(principal))
+
+    def enrollment(self, principal: Principal, target: str) -> OwnerEnrollment:
+        require_permissions(principal, "admin")
+        return self._repository.enrollment(target)
+
+    def set_enrollment(
+        self, principal: Principal, key: str, target: str, revision: str, enabled: bool
+    ) -> OwnerEnrollment:
+        require_permissions(principal, *OWNER_PERMISSIONS)
+        return self._repository.set_enrollment(actor_id(principal), key, target, revision, enabled)
 
     def preview(
         self, principal: Principal, target: str, source: str, revision: str, name: str

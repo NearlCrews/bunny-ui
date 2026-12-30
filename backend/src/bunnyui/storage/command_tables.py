@@ -113,6 +113,20 @@ class CommandRow(Base):
     )
 
 
+class OwnerEnrollmentRow(Base):
+    """One durable opt-in for the local Meshtastic owner-name operation on this target."""
+
+    __tablename__ = "owner_enrollment"
+    target_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    epoch: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    revision: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    source_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    source_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    source_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    profile: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
 class CommandTextRow(Base):
     """The text of a waiting channel message. The claim that returns it also deletes it."""
 

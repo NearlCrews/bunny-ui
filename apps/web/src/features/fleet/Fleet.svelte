@@ -70,6 +70,10 @@
   let loading = $state(false);
   let failure = $state("");
   let restartPaging = $state(false);
+  let missingRadio = $state(false);
+  const savedRecord = $derived(
+    receipt || (section === "access" && missingRadio),
+  );
   let savedQuery: string | null = null;
   let focusResults = false;
   let status = $state<HTMLElement>();
@@ -124,6 +128,7 @@
     });
     failure = "";
     restartPaging = false;
+    missingRadio = false;
     radio = null;
     if (!canObserve) {
       loading = false;
@@ -186,12 +191,13 @@
           error instanceof ApiError &&
           (error.code === "page_epoch_changed" ||
             error.code === "invalid_page_cursor");
-        failure =
-          id && error instanceof ApiError && error.status === 404
-            ? "This radio is no longer in the fleet."
-            : signal.aborted
-              ? "Reading the saved radio information timed out."
-              : errorMessage(error);
+        missingRadio =
+          !!id && error instanceof ApiError && error.status === 404;
+        failure = missingRadio
+          ? "This radio is no longer in the fleet."
+          : signal.aborted
+            ? "Reading the saved radio information timed out."
+            : errorMessage(error);
       } finally {
         if (!controller.signal.aborted) loading = false;
       }
@@ -205,11 +211,13 @@
   <bdi>
     {section === "activity"
       ? "Radio management activity"
-      : section === "settings"
-        ? `Radio name on ${radio?.name ?? "this radio"}`
-        : target
-          ? (radio?.name ?? "Radio details")
-          : "Radio management"}
+      : section === "access"
+        ? `Radio name access for ${radio?.name ?? target}`
+        : section === "settings"
+          ? `Radio name on ${radio?.name ?? "this radio"}`
+          : target
+            ? (radio?.name ?? "Radio details")
+            : "Radio management"}
   </bdi>
 </h1>
 {#if !target}
@@ -261,9 +269,9 @@
 {/if}
 {#if section && !canAdd}
   <AccessDenied>This account cannot view saved radio settings.</AccessDenied>
-{:else if loading && !receipt}
+{:else if loading && !savedRecord}
   <p role="status">Reading saved radio information…</p>
-{:else if failure && !receipt}
+{:else if failure && !savedRecord}
   <p class="field-error" role="alert">{failure}</p>
   <Button
     onclick={() => {
@@ -274,12 +282,12 @@
   >
     {restartPaging ? "Return to first page" : "Try again"}
   </Button>
-{:else if radio || receipt || (!canObserve && section && canAdd)}
+{:else if radio || savedRecord || (!canObserve && section && canAdd)}
   {#if !section && radio}<FleetDetails
       {radio}
       protectedFacts={showsOwner}
     />{/if}
-  {#if showsOwner || (section && canAdd && (receipt || !canObserve))}
+  {#if showsOwner || (section && canAdd && (savedRecord || !canObserve))}
     {#key `${target}:${canCommand}:${permissionRevision}`}
       <LazyFeature load={loadOwner} title="Radio name settings">
         {#snippet children({ default: OwnerPage })}

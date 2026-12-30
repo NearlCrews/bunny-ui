@@ -3884,6 +3884,54 @@ export type OwnerEditInput = {
 };
 
 /**
+ * OwnerEnrollment
+ */
+export type OwnerEnrollment = {
+    /**
+     * Enrolled
+     */
+    enrolled: boolean;
+    /**
+     * Qualified
+     */
+    qualified: boolean;
+    /**
+     * Reason
+     */
+    reason: string | null;
+    /**
+     * Revision
+     */
+    revision: string;
+    /**
+     * Source Id
+     */
+    source_id: string | null;
+    /**
+     * Source Name
+     */
+    source_name: string | null;
+    /**
+     * Target Id
+     */
+    target_id: string;
+};
+
+/**
+ * OwnerEnrollmentInput
+ */
+export type OwnerEnrollmentInput = {
+    /**
+     * Enabled
+     */
+    enabled: boolean;
+    /**
+     * Revision
+     */
+    revision: string;
+};
+
+/**
  * OwnerManagement
  */
 export type OwnerManagement = {
@@ -6628,6 +6676,10 @@ export type SourceHealth = {
      * Radio Node Id
      */
     radio_node_id?: string | null;
+    /**
+     * Radio Role
+     */
+    radio_role?: number | null;
     /**
      * Radio Time Untrusted
      */
@@ -13973,6 +14025,136 @@ export type ChangeOwnerApiV1NodesIdManagementChangesPostResponses = {
 };
 
 export type ChangeOwnerApiV1NodesIdManagementChangesPostResponse = ChangeOwnerApiV1NodesIdManagementChangesPostResponses[keyof ChangeOwnerApiV1NodesIdManagementChangesPostResponses];
+
+export type OwnerEnrollmentApiV1NodesIdManagementEnrollmentGetData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/nodes/{id}/management/enrollment';
+};
+
+export type OwnerEnrollmentApiV1NodesIdManagementEnrollmentGetErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type OwnerEnrollmentApiV1NodesIdManagementEnrollmentGetError = OwnerEnrollmentApiV1NodesIdManagementEnrollmentGetErrors[keyof OwnerEnrollmentApiV1NodesIdManagementEnrollmentGetErrors];
+
+export type OwnerEnrollmentApiV1NodesIdManagementEnrollmentGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnerEnrollment;
+};
+
+export type OwnerEnrollmentApiV1NodesIdManagementEnrollmentGetResponse = OwnerEnrollmentApiV1NodesIdManagementEnrollmentGetResponses[keyof OwnerEnrollmentApiV1NodesIdManagementEnrollmentGetResponses];
+
+export type SetOwnerEnrollmentApiV1NodesIdManagementEnrollmentPutData = {
+    body: OwnerEnrollmentInput;
+    headers: {
+        /**
+         * UUID retained for this credential and operation for 24 hours.
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/nodes/{id}/management/enrollment';
+};
+
+export type SetOwnerEnrollmentApiV1NodesIdManagementEnrollmentPutErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type SetOwnerEnrollmentApiV1NodesIdManagementEnrollmentPutError = SetOwnerEnrollmentApiV1NodesIdManagementEnrollmentPutErrors[keyof SetOwnerEnrollmentApiV1NodesIdManagementEnrollmentPutErrors];
+
+export type SetOwnerEnrollmentApiV1NodesIdManagementEnrollmentPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnerEnrollment;
+};
+
+export type SetOwnerEnrollmentApiV1NodesIdManagementEnrollmentPutResponse = SetOwnerEnrollmentApiV1NodesIdManagementEnrollmentPutResponses[keyof SetOwnerEnrollmentApiV1NodesIdManagementEnrollmentPutResponses];
 
 export type OwnerByKeyApiV1NodesIdManagementOperationsByKeyKeyGetData = {
     body?: never;

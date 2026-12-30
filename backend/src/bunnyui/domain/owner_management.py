@@ -24,6 +24,18 @@ class OwnerProfile:
     port: int
     board: int
     firmware: str
+    role: int
+
+
+@dataclass(frozen=True)
+class OwnerEnrollment:
+    target_id: str
+    source_id: str | None
+    source_name: str | None
+    qualified: bool
+    enrolled: bool
+    revision: str
+    reason: str | None
 
 
 @dataclass(frozen=True)
@@ -71,5 +83,6 @@ class OwnerOperation:
 class OwnerJob:
     id: str
     action: OwnerAction
+    enrollment_revision: str
     expected_revision: str | None
     long_name: str | None

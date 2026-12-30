@@ -37,7 +37,7 @@ With the pinned container images present, run:
 uv run --locked python experiments/firmware-simulator/run.py owner-name
 ```
 
-This exercises BunnyUI's local Meshtastic name exchange against the actual upstream Linux firmware without transmitting RF. The client uses the locked protobuf runtime and the same encoder and response checks as the direct collector. It reads the owner, renames the simulated radio, reads the result, restores the original name, and compares the complete owner record with its baseline.
+This exercises BunnyUI's local Meshtastic name exchange against the actual upstream Linux firmware without transmitting RF. The client uses the locked protobuf runtime and the same encoder and response checks as the direct collector. It checks the firmware version, board, and device role from the local configuration handshake, reads the owner, renames the simulated radio, reads the result, and restores the original name. It then compares the complete owner record with its baseline.
 
 A fresh simulator can retain an old ID in its owner record after adopting a new node number. In this case the test first verifies that the editor refuses the rename. The fixture then explicitly normalizes the disposable radio's stored ID to establish the second test case. The application performs no such normalization. The same container isolation and private log policy apply to both cases.
 

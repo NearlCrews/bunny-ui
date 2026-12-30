@@ -21,6 +21,7 @@
     type Submitted,
     reasonText,
   } from "./owner";
+  import NameAccess from "./NameAccess.svelte";
   import OwnerReceipt from "./OwnerReceipt.svelte";
 
   let {
@@ -113,7 +114,7 @@
     const page = section;
     const radio = target;
     void refresh;
-    if (denied || page === "activity") return;
+    if (denied || page === "activity" || page === "access") return;
     const controller = new AbortController();
     active = controller;
     const signal = AbortSignal.any([
@@ -255,6 +256,13 @@
     Access to this radio's settings changed. Check your account before
     continuing.
   </AccessDenied>
+{:else if section === "access"}
+  {#if held}
+    <p>This view came from a paused or historical selection.</p>
+    <LinkButton href={home} {onnavigate}>Open live radio details</LinkButton>
+  {:else}
+    <NameAccess {target} {canCommand} />
+  {/if}
 {:else if section === "activity"}
   {#key `${byKey}:${receipt}`}
     <OwnerReceipt
@@ -378,6 +386,11 @@
       </LinkButton>
     </p>
   {/if}
+{/if}
+{#if !denied && !held && !section}
+  <LinkButton href={home + "/access"} {onnavigate}>
+    Radio name access
+  </LinkButton>
 {/if}
 <ConfirmDialog
   open={!!preview && permitted && fresh}

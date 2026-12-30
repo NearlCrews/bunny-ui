@@ -68,8 +68,9 @@ class LocalOwnerDriver:
             if job is None:
                 return
             self._job, self._profile = job, profile
-            # Identical owner records on different nodes cannot share a revision.
-            key = hmac.digest(self._key, profile.native_id.encode(), "sha256")
+            # A new enrollment needs a fresh read even on the same radio and connection.
+            binding = f"{profile.native_id}:{job.enrollment_revision}"
+            key = hmac.digest(self._key, binding.encode(), "sha256")
             self._exchange = LocalOwnerExchange(
                 int(profile.native_id[1:], 16),
                 job.action,

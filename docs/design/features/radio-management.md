@@ -6,6 +6,12 @@ A person looking at a radio needs to know which device it is, how BunnyUI knows 
 
 Use the existing panel, search field, advanced disclosure, link rows, fact rows, and pagination controls. Show 25 records at a time, preserving search and filters on Back. Distinguish an empty installation, no matches, unknown values, conflicting reports, and a failed or unauthorized read. Tell the reader when the fleet changed between pages. No new token or top-level destination is required. Each row uses the radio's protocol and mesh group. The timestamp for an observation belongs to its sender. A connected source alone cannot establish when a remote radio was last heard.
 
+## Radio name access
+
+Link to **Radio name access** from the selected radio's details. On that page, identify the radio, its connection, and the operation the owner is authorizing. Opening the page and changing access use stored information. Reading a name from the radio remains a separate action.
+
+For an unqualified radio, explain what prevents enrollment. For an eligible radio, offer enrollment after review. Once enrolled, keep revocation available even if the radio disconnects. If the radio or its access changed while the panel was open, show the current state and let the owner decide again. A new enrollment requires a fresh name read before an edit.
+
 ## Name editor
 
 The protected name editor loads separately from the observer view. Getting a summary reads cached state. A separate button initiates a radio read. A named physical source, fresh target revision, and available capability are required. Use the existing confirmation dialog to show the old name, new name, source, and possible announcement. A result distinguishes a confirmed readback, a refusal, and an uncertain outcome. Opening a bookmarked receipt or returning after a network error queries only saved state. Keep pending requests recoverable by the original actor and request key.

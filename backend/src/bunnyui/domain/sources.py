@@ -174,6 +174,7 @@ class SourceHealth:
     traffic_received: int = 0
     radio_board: int | None = None
     radio_firmware_reported_at: datetime | None = None
+    radio_role: int | None = None
 
 
 def _health_fields(kind: type) -> tuple[str, ...]:

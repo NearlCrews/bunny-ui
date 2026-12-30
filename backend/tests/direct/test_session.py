@@ -71,6 +71,33 @@ def test_only_requested_metadata_can_qualify_a_board_for_owner_operations() -> N
     assert session.board == mesh_pb2.PORTDUINO and session.firmware_reported_at == later
 
 
+def test_only_a_fresh_local_device_config_can_qualify_the_management_role() -> None:
+    session = ready()
+    device = mesh_pb2.FromRadio()
+    device.config.device.role = config_pb2.Config.DeviceConfig.CLIENT
+    consume(session, device)
+    assert session.role is None
+    nonce = mesh_pb2.ToRadio.FromString(session.probe()).want_config_id
+    identify(session, "2.8.3.65961e2")
+    consume(session, device)
+    complete(session, nonce)
+    assert session.role == config_pb2.Config.DeviceConfig.CLIENT
+
+    device.config.device.role = config_pb2.Config.DeviceConfig.ROUTER
+    consume(session, device)
+    assert session.role is None
+    nonce = mesh_pb2.ToRadio.FromString(session.probe()).want_config_id
+    identify(session, "2.8.3.65961e2")
+    consume(session, device)
+    complete(session, nonce)
+    assert session.role == config_pb2.Config.DeviceConfig.ROUTER
+
+    nonce = mesh_pb2.ToRadio.FromString(session.probe()).want_config_id
+    identify(session, "2.8.3.65961e2")
+    complete(session, nonce)
+    assert session.role is None
+
+
 def packet(*, packet_id: int = 99, rssi: int | None = -70) -> mesh_pb2.MeshPacket:
     result = mesh_pb2.MeshPacket(
         id=packet_id,

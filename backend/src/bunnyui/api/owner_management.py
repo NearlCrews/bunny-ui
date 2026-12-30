@@ -8,6 +8,7 @@ from bunnyui.api.schemas import Input
 from bunnyui.domain.auth import AuthError, Principal
 from bunnyui.domain.owner_management import (
     OWNER_PERMISSIONS,
+    OwnerEnrollment,
     OwnerManagement,
     OwnerOperation,
     OwnerPreview,
@@ -19,6 +20,11 @@ from pydantic import Field
 
 class OwnerReadInput(Input):
     source_id: Annotated[str, Field(min_length=1, max_length=120)]
+
+
+class OwnerEnrollmentInput(Input):
+    revision: Annotated[str, Field(min_length=1, max_length=128)]
+    enabled: bool
 
 
 class OwnerEditInput(OwnerReadInput):
@@ -45,6 +51,23 @@ def router(context: Context) -> APIRouter:
         id: str, principal: Annotated[Principal, Depends(admin)]
     ) -> OwnerManagement:
         return service().management(principal, id)
+
+    @routes.get(base + "/enrollment", response_model=OwnerEnrollment, openapi_extra=protected)
+    def owner_enrollment(
+        id: str, principal: Annotated[Principal, Depends(admin)]
+    ) -> OwnerEnrollment:
+        return service().enrollment(principal, id)
+
+    @routes.put(base + "/enrollment", response_model=OwnerEnrollment, openapi_extra=mutation)
+    def set_owner_enrollment(
+        id: str,
+        value: OwnerEnrollmentInput,
+        request: Request,
+        principal: Annotated[Principal, Depends(operate)],
+    ) -> OwnerEnrollment:
+        return service().set_enrollment(
+            principal, idempotency_key(request), id, value.revision, value.enabled
+        )
 
     @routes.post(base + "/previews", response_model=OwnerPreview, openapi_extra=protected)
     def preview_owner(

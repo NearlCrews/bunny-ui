@@ -457,6 +457,7 @@ def test_all_protected_routes_enforce_declared_scope(harness: Harness) -> None:
             "minimum_free_bytes": 0,
         },
         ("POST", "/api/v1/auth/credentials"): {"name": "Test", "scopes": ["observe:read"]},
+        ("PUT", "/api/v1/nodes/{id}/management/enrollment"): {"revision": "test", "enabled": True},
         ("PUT", "/api/v1/nodes/{id}/watched"): {"watched": True},
         ("POST", "/api/v1/networks"): {"name": "Fictional mesh"},
         ("POST", "/api/v1/mqtt/sources"): {

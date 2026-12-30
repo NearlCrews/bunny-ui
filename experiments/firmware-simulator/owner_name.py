@@ -6,7 +6,7 @@ import time
 from collections.abc import Iterator
 
 from bunnyui_meshtastic.command_wire import encode_packet
-from bunnyui_meshtastic.generated.meshtastic import admin_pb2, mesh_pb2, portnums_pb2
+from bunnyui_meshtastic.generated.meshtastic import admin_pb2, config_pb2, mesh_pb2, portnums_pb2
 from bunnyui_meshtastic.local_owner import LocalOwnerExchange, OwnerResult
 from bunnyui_meshtastic_direct.framing import FrameDecoder, frame
 from capture import connect
@@ -33,17 +33,23 @@ def run() -> None:
         link.sendall(frame(mesh_pb2.ToRadio(want_config_id=nonce).SerializeToString()))
         node = 0
         firmware = ""
+        board = None
+        role = None
         public_key = b""
         for message in messages(link, decoder):
             if message.HasField("my_info"):
                 node = message.my_info.my_node_num
             elif message.HasField("metadata"):
                 firmware = message.metadata.firmware_version
+                board = message.metadata.hw_model
+            elif message.HasField("config") and message.config.HasField("device"):
+                role = message.config.device.role
             elif message.HasField("node_info") and message.node_info.num == node:
                 public_key = message.node_info.user.public_key
             elif message.config_complete_id == nonce:
                 break
         assert node and firmware == "2.8.3.65961e2" and len(public_key) == 32
+        assert board == mesh_pb2.PORTDUINO and role == config_pb2.Config.DeviceConfig.CLIENT
         secret = secrets.token_bytes(32)
         reported = mesh_pb2.User()
 

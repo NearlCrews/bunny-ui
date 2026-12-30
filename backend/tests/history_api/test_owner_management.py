@@ -15,13 +15,14 @@ from bunnyui.services.commands import CommandService
 from bunnyui.services.owner_management import OwnerService
 from bunnyui.storage.auth_tables import CredentialRow
 from bunnyui.storage.command_routes import PostgresCommandRoutes
-from bunnyui.storage.command_tables import CommandRow
+from bunnyui.storage.command_tables import CommandRow, OwnerEnrollmentRow
 from bunnyui.storage.commands import PostgresCommandRepository
 from bunnyui.storage.database import Database
 from bunnyui.storage.ingestion import ensure_meshtastic_node
+from bunnyui.storage.migrations import migrate
 from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.owner_management import PostgresOwnerManagement
-from bunnyui.storage.source_tables import SourceConfigurationRow
+from bunnyui.storage.source_tables import SourceConfigurationRow, SourceHealthRow
 from sqlalchemy import select
 
 from backend.tests.direct.fake_gateway import LOCAL, PEER
@@ -40,6 +41,21 @@ class OwnerHarness:
     epoch: str
     generation: int
 
+    def set_enrollment(
+        self,
+        enabled: bool,
+        revision: str | None = None,
+        *,
+        key: str | None = None,
+        auth: dict[str, str] | None = None,
+    ) -> Any:
+        path = self.base + "/enrollment"
+        return self.api.client.put(
+            "/api/v1" + path,
+            headers={"Origin": ORIGIN, "Idempotency-Key": key or str(uuid4()), **(auth or {})},
+            json={"enabled": enabled, "revision": revision or self.api.read(path)["revision"]},
+        )
+
     def post(
         self,
         path: str,
@@ -56,7 +72,7 @@ class OwnerHarness:
 
 
 @pytest.fixture
-def owner(database: Database) -> Iterator[OwnerHarness]:
+def candidate(database: Database) -> Iterator[OwnerHarness]:
     port = 45123
     runtime = seed(database, port)
     with database.session() as session:
@@ -64,7 +80,15 @@ def owner(database: Database) -> Iterator[OwnerHarness]:
     current = runtime.start_generation(SOURCE, 2)
     native = f"!{LOCAL:08x}"
     profile = OwnerProfile(
-        SOURCE, current.settings.network_id, native, "tcp", "127.0.0.1", port, 17, "2.8.9.fixture"
+        SOURCE,
+        current.settings.network_id,
+        native,
+        "tcp",
+        "127.0.0.1",
+        port,
+        17,
+        "2.8.9.fixture",
+        0,
     )
     assert runtime.health(
         current,
@@ -74,6 +98,7 @@ def owner(database: Database) -> Iterator[OwnerHarness]:
             radio_verified_at=utc_now(),
             radio_firmware=profile.firmware,
             radio_board=profile.board,
+            radio_role=profile.role,
         ),
     )
     project(database)
@@ -96,6 +121,109 @@ def owner(database: Database) -> Iterator[OwnerHarness]:
             current.epoch,
             current.generation,
         )
+
+
+@pytest.fixture
+def owner(candidate: OwnerHarness) -> OwnerHarness:
+    reply = candidate.set_enrollment(True)
+    assert reply.status_code == 200 and reply.json()["enrolled"], reply.text
+    return candidate
+
+
+def test_qualification_cannot_enroll_and_enrollment_cannot_qualify(candidate: OwnerHarness) -> None:
+    h = candidate
+    path = h.base + "/enrollment"
+    assert h.api.get(path, h.api.credential("observe:read")).status_code == 403
+    initial = h.api.read(path)
+    assert initial["qualified"] and not initial["enrolled"] and initial["reason"] is None
+    assert h.api.read(h.base)["reason"] == "owner_enrollment_required"
+    assert (
+        h.post(h.base + "/reads", {"source_id": SOURCE}).json()["code"]
+        == "owner_enrollment_required"
+    )
+    for scope in ["admin", "radio:command"]:
+        assert h.set_enrollment(True, auth=h.api.credential(scope)).status_code == 403
+    assert h.store.claim(h.profile, h.generation, h.epoch) is None
+    key = str(uuid4())
+    granted = h.set_enrollment(True, initial["revision"], key=key).json()
+    assert granted["enrolled"] and granted["revision"] != initial["revision"]
+    assert PostgresOwnerManagement(h.api.database, (h.profile,)).enrollment(h.target).enrolled
+    assert (
+        h.set_enrollment(False, initial["revision"]).json()["code"] == "owner_enrollment_conflict"
+    )
+    # The production default has no qualified profile, even with a stored fixture grant.
+    empty = PostgresOwnerManagement(h.api.database).enrollment(h.target)
+    assert empty.enrolled and not empty.qualified and empty.reason == "owner_profile_unqualified"
+    cleared = h.set_enrollment(False, granted["revision"]).json()
+    assert not cleared["enrolled"] and cleared["revision"] != initial["revision"]
+    assert h.set_enrollment(True, initial["revision"], key=key).json() == cleared
+    assert h.set_enrollment(True, initial["revision"]).json()["code"] == "owner_enrollment_conflict"
+
+
+@pytest.mark.parametrize("stage", ["queued", "reading", "writing"])
+def test_revoke_and_reenroll_stop_an_edit_and_invalidate_its_read(
+    owner: OwnerHarness, stage: str
+) -> None:
+    h = owner
+    args = (h.profile, h.generation, h.epoch)
+    source = {"source_id": SOURCE}
+    read = h.post(h.base + "/reads", source).json()["id"]
+    assert (first := h.store.claim(*args))
+    h.store.finish(read, *args, "verified", None, "Grove", "first-read")
+    edit = {**source, "long_name": "Grove Base", "revision": "first-read"}
+    id = h.post(h.base + "/changes", edit).json()["id"]
+    if stage != "queued":
+        assert h.store.claim(*args)
+    if stage == "writing":
+        assert h.store.advance(id, *args, "writing")
+    assert h.set_enrollment(False).status_code == 200
+    assert h.set_enrollment(True).status_code == 200
+    receipt = h.api.read("/management/operations/" + id)
+    assert receipt["code"] == "owner_enrollment_revoked"
+    assert receipt["state"] == ("unknown" if stage == "writing" else "rejected")
+    assert h.store.claim(*args) is None
+    assert not h.store.advance(id, *args, "writing")
+    assert h.api.read(h.base)["snapshot"] is None
+    assert h.post(h.base + "/changes", edit).json()["code"] == "owner_read_required"
+    h.post(h.base + "/reads", source)
+    assert (fresh := h.store.claim(*args))
+    assert fresh.enrollment_revision != first.enrollment_revision
+
+
+@pytest.mark.parametrize(
+    ("field", "replacement", "reason"),
+    [
+        ("radio_node_id", f"!{PEER:08x}", "owner_connection_unavailable"),
+        ("radio_firmware", "2.8.9.different", "owner_profile_unqualified"),
+        ("radio_role", 2, "owner_profile_unqualified"),
+        ("radio_role", None, "owner_profile_unqualified"),
+    ],
+)
+def test_substitution_stops_claim_or_write_and_offline_revocation_works(
+    owner: OwnerHarness, field: str, replacement: object, reason: str
+) -> None:
+    h = owner
+    args = (h.profile, h.generation, h.epoch)
+    source = {"source_id": SOURCE}
+    read = h.post(h.base + "/reads", source).json()["id"]
+    assert h.store.claim(*args)
+    h.store.finish(read, *args, "verified", None, "Grove", "first-read")
+    id = h.post(
+        h.base + "/changes", {**source, "revision": "first-read", "long_name": "Grove Base"}
+    ).json()["id"]
+    assert h.store.claim(*args)
+    previous = h.api.read(h.base + "/enrollment")
+    with h.api.database.session() as session:
+        health = session.get_one(SourceHealthRow, SOURCE)
+        health.payload = {**health.payload, field: replacement}
+    assert not h.store.advance(id, *args, "writing")
+    view = h.api.read(h.base + "/enrollment")
+    assert view["enrolled"] and not view["qualified"] and view["reason"] == reason
+    assert view["source_id"] == SOURCE
+    receipt = h.api.read("/management/operations/" + id)
+    assert receipt["state"] == "rejected" and receipt["code"] == reason
+    assert not h.set_enrollment(False, previous["revision"]).json()["enrolled"]
+    assert h.set_enrollment(True).json()["code"] == reason
 
 
 def test_grants_recovery_readback_and_private_command_queue(owner: OwnerHarness) -> None:
@@ -134,6 +262,12 @@ def test_grants_recovery_readback_and_private_command_queue(owner: OwnerHarness)
     assert (
         h.api.get("/management/operations/" + id, actor).json()["snapshot"]["long_name"] == "Meadow"
     )
+    with h.api.database.session() as session:
+        session.get_one(RuntimeState, 1).transmissions_paused = True
+    paused = h.api.read(h.base)
+    assert not paused["available"] and paused["snapshot"]["revision"] == "revision-one"
+    with h.api.database.session() as session:
+        session.get_one(RuntimeState, 1).transmissions_paused = False
     edit = {**query, "long_name": "Meadow Base", "revision": "revision-one"}
     preview = h.post(h.base + "/previews", edit, auth=admin)
     assert preview.status_code == 200 and preview.json()["before"] == "Meadow"
@@ -352,7 +486,59 @@ def test_cancel_preserves_the_read_and_queued_edit_cannot_outlive_it(owner: Owne
 def test_downgrade_keeps_management_receipts_out_of_the_legacy_decoder(owner: OwnerHarness) -> None:
     h = owner
     job = h.post(h.base + "/reads", {"source_id": SOURCE}).json()
+    with pytest.raises(RuntimeError, match="retains owner enrollment records"):
+        downgrade(h.api.database, "20261230_30")
+    assert h.api.read(h.base + "/enrollment")["enrolled"]
+    # Independently exercise the older boundary for a retained pre-enrollment receipt.
+    with h.api.database.session() as session:
+        session.delete(session.get_one(OwnerEnrollmentRow, h.target))
     with pytest.raises(RuntimeError, match="retains radio management operations"):
         downgrade(h.api.database, "20261230_29")
     assert h.api.database.schema_ready()
     assert h.api.read("/management/operations/" + job["id"]) == job
+
+
+def test_upgrade_closes_legacy_jobs_and_preserves_uncertainty(candidate: OwnerHarness) -> None:
+    h = candidate
+    db = h.api.database
+    downgrade(db, "20261230_30")
+    now = utc_now()
+    with db.session() as session:
+        epoch = session.get_one(RuntimeState, 1).epoch
+        for id, stage, install in [
+            ("waiting", "owner_queued", epoch),
+            ("sent", "owner_writing", epoch),
+            ("restored", "owner_queued", uuid4()),
+        ]:
+            session.add(
+                CommandRow(
+                    id=id,
+                    epoch=install,
+                    request_key=id,
+                    fingerprint="fictional",
+                    actor_id="fixture",
+                    source_id=SOURCE,
+                    network_id=h.profile.network_id,
+                    physical_id=h.profile.native_id,
+                    target_id=h.target,
+                    operation="owner_rename",
+                    state=stage,
+                    changed_at=now,
+                    request={
+                        "created_at": now.isoformat(),
+                        "expires_at": (now + timedelta(seconds=60)).isoformat(),
+                    },
+                    evidence=[],
+                    outcome_seen=True,
+                )
+            )
+    migrate(db)
+    assert not h.store.enrollment(h.target).enrolled
+    assert h.store.claim(h.profile, h.generation, h.epoch) is None
+    for id, status, code in [
+        ("waiting", "rejected", "owner_enrollment_required"),
+        ("sent", "unknown", "owner_enrollment_required"),
+        ("restored", "unknown", "installation_restored"),
+    ]:
+        receipt = h.store.receipt("fixture", id)
+        assert (receipt.state, receipt.code) == (status, code)

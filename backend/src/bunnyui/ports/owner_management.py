@@ -4,6 +4,7 @@ from typing import Protocol
 
 from bunnyui.domain.owner_management import (
     OwnerAction,
+    OwnerEnrollment,
     OwnerManagement,
     OwnerOperation,
     OwnerPreview,
@@ -12,6 +13,10 @@ from bunnyui.domain.owner_management import (
 
 class OwnerRepository(Protocol):
     def management(self, target: str, actor: str) -> OwnerManagement: ...
+    def enrollment(self, target: str) -> OwnerEnrollment: ...
+    def set_enrollment(
+        self, actor: str, key: str, target: str, revision: str, enabled: bool
+    ) -> OwnerEnrollment: ...
     def preview(self, target: str, source: str, revision: str, name: str) -> OwnerPreview: ...
     def submit(
         self,

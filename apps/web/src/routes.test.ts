@@ -59,6 +59,7 @@ describe("routes", () => {
     expect(backFrom(target)).toBe("fleet");
     expect(backFrom("/settings/radios")).toBe("settings");
     expect(opensTall(target)).toBe(true);
+    expect(routeFor(`${target}/access`)).toBe("fleet");
     expect(routeFor(`${target}/settings/name`)).toBe("fleet");
     const receipt = "695e9d52-bfd4-4bfe-96c5-7da3a7634c01";
     expect(routeFor(`${target}/activity/${receipt}`)).toBe("fleet");

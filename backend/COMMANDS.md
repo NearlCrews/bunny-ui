@@ -64,7 +64,18 @@ Find a target in the [read-only radio fleet](WORKSPACE.md#radio-fleet). Use its 
 availability, the selected source, the latest safe name and revision where
 available, and the caller's latest operation ID. Production currently has no
 qualified owner-name profile. The accepted test path uses an explicitly injected
-fictional source, network, native identity, endpoint, transport, board, and build. The [firmware simulator](../experiments/firmware-simulator/README.md#verify-a-local-radio-name-change) independently verifies the owner exchange.
+fictional source, network, native identity, endpoint, transport, board, firmware, and device role. The [firmware simulator](../experiments/firmware-simulator/README.md#verify-a-local-radio-name-change) independently verifies the owner exchange.
+
+An administrator can inspect name access with `GET /api/v1/nodes/{id}/management/enrollment`.
+The response identifies the source, whether its profile is qualified, whether the owner
+has enrolled it, and a revision for the decision. To allow or remove access, send
+`PUT` to that URL with `enabled`, the returned `revision`, and a UUID
+`Idempotency-Key` header. The caller needs both `admin` and `radio:command`.
+On `owner_enrollment_conflict`, fetch the current state and review the decision again.
+
+Enrollment changes only the installation's access record. It cannot qualify a new
+hardware profile or send a packet. Access can be revoked while the source is offline.
+Re-enrolling requires a new read from the radio before a name edit.
 
 A deliberate `POST /api/v1/nodes/{id}/management/reads` takes `source_id`.
 `POST .../previews` takes `source_id`, `revision`, and `long_name` and returns
@@ -86,9 +97,9 @@ queued edit also expires with its reviewed reading. Canceling an edit before
 dispatch preserves the last verified reading. Receipts follow the shared
 command queue's 90-day history retention. Schema revision 30 refuses a
 downgrade while management receipts remain, because older versions cannot
-decode them. Restore a compatible pre-upgrade backup if rollback is necessary.
+decode them. Schema revision 31 refuses a downgrade while it retains enrollment records. A restored installation requires a fresh enrollment.
 
-The source owner checks the pause, identity, generation, profile, and caller's
+The source owner checks the pause, identity, generation, profile, enrollment, and caller's
 current permissions before each frame. It rereads the complete owner record
 before the write, changes only the long name, and verifies the returned owner
 record independently. An ambiguous write has an unknown outcome. A deliberate

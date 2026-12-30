@@ -1,6 +1,6 @@
 """A local-owner operation has a protected receipt in the source's existing command queue."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import datetime, timedelta
 from uuid import uuid7
 
@@ -11,6 +11,7 @@ from bunnyui.domain.owner_management import (
     OWNER_OPERATIONS,
     OwnerAction,
     OwnerEnd,
+    OwnerEnrollment,
     OwnerJob,
     OwnerManagement,
     OwnerOperation,
@@ -22,11 +23,11 @@ from bunnyui.domain.owner_management import (
 from bunnyui.domain.pages import selection_fingerprint
 from bunnyui.domain.radio_names import valid_owner_name
 from bunnyui.storage.auth_tables import AuditRow
-from bunnyui.storage.command_tables import CommandRow
+from bunnyui.storage.command_tables import CommandRow, OwnerEnrollmentRow
 from bunnyui.storage.command_transactions import lock_radio
 from bunnyui.storage.database import Database
-from bunnyui.storage.fleet_evidence import bindings
-from bunnyui.storage.models import NodeProjection, RuntimeState
+from bunnyui.storage.models import RuntimeState
+from bunnyui.storage.owner_enrollment import Local, binding
 from bunnyui.storage.owner_operations import (
     ACTIVE,
     DEADLINE,
@@ -42,28 +43,18 @@ from bunnyui.storage.owner_operations import (
     snapshot,
 )
 from bunnyui.storage.request_keys import lookup_request, remember_request
-from bunnyui.storage.source_tables import SourceConfigurationRow, SourceHealthRow
 from bunnyui.storage.sources import release_request
-from bunnyui.storage.sql_workspace import storable
-from bunnyui.storage.virtual_node_tables import VirtualNodeRow
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
-
-
-@dataclass(frozen=True)
-class Local:
-    profile: OwnerProfile
-    generation: int
-    config_revision: int
 
 
 def _key(actor: str, value: str) -> str:
     return "owner:" + digest(actor + ":" + value)
 
 
-def _state(session: Session) -> RuntimeState:
+def _state(session: Session, *, exclusive: bool = False) -> RuntimeState:
     return session.scalars(
-        select(RuntimeState).where(RuntimeState.id == 1).with_for_update(read=True)
+        select(RuntimeState).where(RuntimeState.id == 1).with_for_update(read=not exclusive)
     ).one()
 
 
@@ -84,10 +75,11 @@ def _same(row: CommandRow, local: Local, state: RuntimeState) -> bool:
     return (
         row.epoch == state.epoch
         and row.source_id == local.profile.source_id
+        and row.request.get("enrollment_revision") == local.enrollment_revision
         and row.request["generation"] == local.generation
         and row.request["source_revision"] == local.config_revision
         and row.request["firmware"] == local.profile.firmware
-        and row.request["profile"] == selection_fingerprint(asdict(local.profile))
+        and row.request["profile"] == local.fingerprint
         and row.request["board"] == local.profile.board
     )
 
@@ -112,81 +104,84 @@ class PostgresOwnerManagement:
         self._database = database
         self._profiles = profiles
 
-    def _binding(
-        self, session: Session, target: str, state: RuntimeState, *, verify_exists: bool = True
-    ) -> tuple[Local | None, str | None, str | None, AuthError | None]:
-        if len(target) > 120 or not storable(target):
-            raise NodeNotFound
-        bound = [item for item in bindings(session) if item.target.id == target]
-        if verify_exists and not bound and session.get(NodeProjection, target) is None:
-            raise NodeNotFound
-        if len(bound) != 1:
-            return (
-                None,
-                None,
-                None,
-                AuthError("owner_source_ambiguous", 409)
-                if bound
-                else AuthError("owner_connection_unavailable", 409),
+    def enrollment(self, target: str) -> OwnerEnrollment:
+        with self._database.session("REPEATABLE READ") as session:
+            return binding(session, target, self._profiles, session.get_one(RuntimeState, 1)).view
+
+    def set_enrollment(
+        self, actor: str, key: str, target: str, revision: str, enabled: bool
+    ) -> OwnerEnrollment:
+        scoped = "enroll:" + _key(actor, key)
+        fingerprint = selection_fingerprint([target, revision, enabled])
+        with self._database.session() as session:
+            prior = lookup_request(
+                session, scoped, fingerprint, expire=release_request, clock=utc_now
             )
-        item = bound[0]
-        source = item.source
-        config = session.get_one(SourceConfigurationRow, source.source_id)
-        data = session.get_one(SourceHealthRow, source.source_id).payload
-        local = None
-        board, firmware = data.get("radio_board"), data.get("radio_firmware")
-        if (
-            config.kind == "direct"
-            and item.target.native_id is not None
-            and type(board) is int
-            and isinstance(firmware, str)
-        ):
-            actual = OwnerProfile(
-                source.source_id,
-                config.network_id,
-                item.target.native_id,
-                config.settings["transport"],
-                config.settings["endpoint"],
-                config.settings.get("port", 4403),
-                board,
-                firmware,
-            )
-            if actual in self._profiles:
-                local = Local(actual, config.generation, config.revision)
-        refusal = None
-        if local is None:
-            refusal = AuthError("owner_profile_unqualified", 409)
-        elif source.state not in {"connected", "limited"} or data.get("probe_active"):
-            refusal = AuthError("owner_connection_unavailable", 409)
-        elif state.transmissions_paused:
-            refusal = AuthError("transmissions_paused", 409)
-        elif state.fixture_mode:
-            refusal = AuthError("fixture_source_active", 409)
-        elif (
-            config.settings.get("mqtt_command_radio")
-            or config.settings.get("mqtt_proxy_enabled")
-            or session.scalar(
-                select(VirtualNodeRow.id)
-                .where(VirtualNodeRow.source_id == config.id, VirtualNodeRow.enabled)
-                .limit(1)
-            )
-            is not None
-        ):
-            refusal = AuthError("owner_connection_in_use", 409)
-        return local, source.source_id, source.source_name, refusal
+            # All owner submissions, claims, and advances hold a shared lock on
+            # this row. A grant change serializes with them, including its first insert.
+            state = _state(session, exclusive=True)
+            if not permitted(session, actor):
+                raise AuthError("permission_denied", 403)
+            current = binding(session, target, self._profiles, state)
+            view = current.view
+            if prior is not None:
+                return view
+            if revision != view.revision:
+                raise AuthError("owner_enrollment_conflict", 409)
+            now = utc_now()
+            if enabled != view.enrolled:
+                row = current.row
+                if enabled:
+                    if current.refusal is not None:
+                        raise current.refusal
+                    if current.candidate is None or view.source_name is None:
+                        raise AuthError("owner_profile_unqualified", 409)
+                    if row is None:
+                        row = OwnerEnrollmentRow(target_id=target)
+                        session.add(row)
+                    row.profile = current.candidate.fingerprint
+                    row.source_revision = current.candidate.config_revision
+                    row.source_id = current.candidate.profile.source_id
+                    row.source_name = view.source_name
+                else:
+                    for pending in session.scalars(
+                        select(CommandRow)
+                        .where(
+                            CommandRow.target_id == target,
+                            CommandRow.operation.in_(OWNER_OPERATIONS),
+                            CommandRow.state.in_(ACTIVE),
+                        )
+                        .order_by(CommandRow.sequence)
+                        .with_for_update()
+                    ):
+                        status, code = effective(pending, state, now)
+                        if status in ACTIVE:
+                            loss(pending, "owner_enrollment_revoked", now)
+                        else:
+                            pending.state, pending.reason, pending.changed_at = status, code, now
+                        _audit(session, pending.actor_id, pending.state, pending.id, now)
+                assert row is not None
+                row.epoch, row.revision, row.enabled = state.epoch, uuid7(), enabled
+                _audit(session, actor, "enrolled" if enabled else "revoked", target, now)
+                session.flush()
+            remember_request(session, scoped, fingerprint, {"target_id": target}, now)
+            return binding(session, target, self._profiles, state).view
 
     def management(self, target: str, actor: str) -> OwnerManagement:
         with self._database.session("REPEATABLE READ") as session:
             state = session.get_one(RuntimeState, 1)
-            local, source, name, refusal = self._binding(session, target, state)
+            current = binding(session, target, self._profiles, state)
+            view = current.view
+            reason = view.reason or (None if view.enrolled else "owner_enrollment_required")
+            local = current.granted
             saved = _snapshot(session, target, local, state) if local is not None else None
             latest = _latest(session, target, CommandRow.actor_id == actor)
             return OwnerManagement(
                 target,
-                source,
-                name,
-                refusal is None,
-                refusal.code if refusal else None,
+                view.source_id,
+                view.source_name,
+                reason is None,
+                reason,
                 saved,
                 latest.id if latest else None,
             )
@@ -194,10 +189,8 @@ class PostgresOwnerManagement:
     def _require_binding(
         self, session: Session, target: str, source: str, state: RuntimeState
     ) -> Local:
-        local, found, _, refusal = self._binding(session, target, state)
-        if refusal is not None:
-            raise refusal
-        if local is None or found != source:
+        local = binding(session, target, self._profiles, state).authorized()
+        if local.profile.source_id != source:
             raise AuthError("owner_connection_unavailable", 409)
         return local
 
@@ -295,7 +288,8 @@ class PostgresOwnerManagement:
                 request={
                     "generation": local.generation,
                     "source_revision": local.config_revision,
-                    "profile": selection_fingerprint(asdict(local.profile)),
+                    "profile": local.fingerprint,
+                    "enrollment_revision": local.enrollment_revision,
                     "board": local.profile.board,
                     "firmware": local.profile.firmware,
                     "revision": revision,
@@ -374,18 +368,18 @@ class PostgresOwnerManagement:
             reason = "permission_denied"
         else:
             try:
-                local, _, _, refusal = self._binding(
-                    session, row.target_id, state, verify_exists=False
-                )
-                reason = refusal.code if refusal else None
+                local = self._require_binding(session, row.target_id, profile.source_id, state)
+                if row.request.get("enrollment_revision") != local.enrollment_revision:
+                    reason = "owner_enrollment_revoked"
+                elif (
+                    local.profile != profile
+                    or local.generation != generation
+                    or not _same(row, local, state)
+                ):
+                    reason = "owner_connection_unavailable"
+            except AuthError as error:
+                reason = error.code
             except NodeNotFound:
-                local, reason = None, "owner_connection_unavailable"
-            if (
-                local is None
-                or local.profile != profile
-                or local.generation != generation
-                or not _same(row, local, state)
-            ):
                 reason = "owner_connection_unavailable"
         if reason:
             loss(row, reason, now)
@@ -430,6 +424,7 @@ class PostgresOwnerManagement:
             return OwnerJob(
                 row.id,
                 "rename" if row.operation == "owner_rename" else "read",
+                row.request["enrollment_revision"],
                 row.request["revision"],
                 row.request["long_name"],
             )

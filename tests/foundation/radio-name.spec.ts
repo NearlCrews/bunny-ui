@@ -1,6 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 import type {
   FleetRadio,
+  OwnerEnrollment,
+  OwnerEnrollmentInput,
   OwnerManagement,
   OwnerOperation,
   OwnerPreview,
@@ -15,6 +17,7 @@ import {
   captureReference,
   expectAccessible,
   expectReflow,
+  tabTo,
   withPermissions,
 } from "./page-checks";
 
@@ -589,4 +592,161 @@ test("returns from a refused submission without polling for a receipt", async ({
   await expect(page.getByLabel("Long name", { exact: true })).toHaveCount(0);
   expect(mock.submissions).toHaveLength(0);
   expect(lookups).toBe(0);
+});
+
+test("reviews a changed connection before allowing name access and revokes it offline", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await fakeOwner(page, { available: false });
+  let saved: OwnerEnrollment = {
+    target_id: radio.id,
+    source_id: source,
+    source_name: "Cabin USB",
+    revision: "first-connection",
+    enrolled: false,
+    qualified: true,
+    reason: null,
+  };
+  const writes: string[] = [];
+  const attempts: OwnerEnrollmentInput[] = [];
+  const keys: string[] = [];
+  let checks = 0;
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/v1/") && request.method() !== "GET")
+      writes.push(`${request.method()} ${path}`);
+  });
+  await page.route(`**${service}/enrollment`, (route) => {
+    const request = route.request();
+    if (request.method() === "GET") {
+      checks++;
+      return route.fulfill({ json: saved });
+    }
+    const body = request.postDataJSON() as OwnerEnrollmentInput;
+    attempts.push(body);
+    keys.push(request.headers()["idempotency-key"] ?? "");
+    if (body.revision !== saved.revision)
+      return route.fulfill({
+        status: 409,
+        json: { code: "owner_enrollment_conflict" },
+      });
+    saved = {
+      ...saved,
+      enrolled: body.enabled,
+      revision: `change-${attempts.length}`,
+    };
+    return route.fulfill({ json: saved });
+  });
+  await page.goto(home);
+  const link = page.getByRole("link", {
+    name: "Radio name access",
+    exact: true,
+  });
+  await tabTo(link);
+  expect(checks).toBe(0);
+  await link.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Radio name access for Meadow" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Cabin USB (cabin)", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Saving this permission sends no radio command."),
+  ).toBeVisible();
+  await captureReference(page, "fleet", "name-access-eligible-compact");
+  expect(writes).toEqual([]);
+  saved = {
+    ...saved,
+    source_id: "grove",
+    source_name: "Grove USB",
+    revision: "new-connection",
+  };
+  const allow = page.getByRole("button", {
+    name: "Allow name reads and changes",
+  });
+  await tabTo(allow);
+  await allow.press("Enter");
+  await expect(page.getByRole("alert")).toContainText(
+    "Review the updated access",
+  );
+  await expect(
+    page.getByText("Grove USB (grove)", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Name access is off.", { exact: true }),
+  ).toBeVisible();
+  expect(attempts).toEqual([{ enabled: true, revision: "first-connection" }]);
+  await allow.press("Enter");
+  await expect(
+    page.getByText("Name access is on.", { exact: true }),
+  ).toBeVisible();
+  saved = {
+    ...saved,
+    qualified: false,
+    reason: "owner_connection_unavailable",
+    revision: "offline",
+  };
+  await page.route("**/api/v1/fleet/meadow", (route) =>
+    route.fulfill({ status: 404, json: { code: "node_not_found" } }),
+  );
+  await page.reload();
+  await expect(
+    page.getByText("The verified local connection is unavailable."),
+  ).toBeVisible();
+  await expectAccessible(page);
+  await captureReference(page, "fleet", "name-access-offline-compact");
+  const revoke = page.getByRole("button", { name: "Remove name access" });
+  await tabTo(revoke);
+  await revoke.press("Enter");
+  await expect(
+    page.getByText("Name access is off.", { exact: true }),
+  ).toBeVisible();
+  await expect(revoke.or(allow)).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  expect(attempts).toEqual([
+    { enabled: true, revision: "first-connection" },
+    { enabled: true, revision: "new-connection" },
+    { enabled: false, revision: "offline" },
+  ]);
+  expect(writes).toEqual(attempts.map(() => `PUT ${service}/enrollment`));
+  expect(new Set(keys).size).toBe(3);
+  for (const key of keys) expect(key).toMatch(/^[a-f\d-]{36}$/);
+});
+
+test("keeps name access read-only for a historical selection and an administrator without radio command access", async ({
+  page,
+}) => {
+  await fakeOwner(page);
+  let checks = 0;
+  await page.route(`**${service}/enrollment`, (route) => {
+    checks++;
+    expect(route.request().method()).toBe("GET");
+    const access: OwnerEnrollment = {
+      target_id: radio.id,
+      source_id: source,
+      source_name: "Cabin USB",
+      revision: "current",
+      qualified: true,
+      enrolled: false,
+      reason: null,
+    };
+    return route.fulfill({ json: access });
+  });
+  await page.goto(`${home}/access?view=history`);
+  await expect(
+    page.getByRole("link", { name: "Open live radio details" }),
+  ).toBeVisible();
+  expect(checks).toBe(0);
+  await withPermissions(page, ["admin", "observe:read"]);
+  await page.goto(`${home}/access`);
+  await expect(
+    page.getByText("Changing this permission requires radio command access."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Allow name reads and changes" }),
+  ).toHaveCount(0);
+  expect(checks).toBe(1);
 });

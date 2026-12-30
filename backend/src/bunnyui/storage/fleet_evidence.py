@@ -41,6 +41,8 @@ class Binding:
     target: Identity
     source: FleetSource
     firmware: FleetFirmware | None
+    generation: int
+    config_revision: int
 
 
 def bound_identity(
@@ -74,6 +76,7 @@ def bindings(session: Session) -> list[Binding]:
             config.kind,
             config.network_id,
             config.generation,
+            config.revision,
             settings["name"].astext.label("name"),
             settings["transport"].astext.label("transport"),
             settings["enabled"].as_boolean().label("enabled"),
@@ -133,7 +136,7 @@ def bindings(session: Session) -> list[Binding]:
             and (reported_at is None or row.started_at <= reported_at <= at)
             else None
         )
-        result.append(Binding(target, source, firmware))
+        result.append(Binding(target, source, firmware, row.generation, row.revision))
     return result
 
 
