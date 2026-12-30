@@ -633,6 +633,8 @@ for (const viewport of [
     await page.reload();
     await ready(page, "topology");
     await expect(statement).toHaveCount(0);
+    if (viewport.width === 390)
+      await page.getByLabel("Graph tools", { exact: true }).click();
     await expect(
       page.getByRole("button", { name: "Zoom in graph", exact: true }),
     ).toBeVisible();

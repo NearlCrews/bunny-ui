@@ -112,6 +112,11 @@ for (const { width, height } of [
     );
     const selection = selectionPanel(page);
     await expect(selection).toBeVisible();
+    const tools = page.getByLabel("Graph tools", { exact: true });
+    if (width === 390) {
+      await tools.focus();
+      await page.keyboard.press("Enter");
+    }
     const pan = page.locator(".renderer-controls details");
     await openWithKeyboard(page, pan);
 
@@ -120,6 +125,12 @@ for (const { width, height } of [
     await expect(pan.locator("summary")).toBeFocused();
     await expect(selection).toBeVisible();
 
+    if (width === 390) {
+      await page.keyboard.press("Escape");
+      await expect(tools).toBeFocused();
+      await expect(pan).toBeHidden();
+      await expect(selection).toBeVisible();
+    }
     await page.keyboard.press("Escape");
     await expect(selection).toHaveCount(0);
     // The address opened the radio, and the list has a row for it.

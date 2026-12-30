@@ -734,6 +734,8 @@ for (const width of [1440, 390])
       /^There: Mill\s*Attic to Mill: signal 6 dB, strong\s*Mill to Dune: signal -17.25 dB, weak$/,
       /^Back: 1 unknown radio, then Creek\s*Dune to 1 unknown radio: signal -8 dB\s*1 unknown radio to Creek: signal unknown\s*Creek to Attic: signal 3.5 dB, strong$/,
     ]);
+    if (width === 390)
+      await page.getByLabel("Map tools", { exact: true }).click();
     await expect(button(page)).toHaveAttribute("aria-pressed", "false");
     await expectAccessible(page);
     await expectReflow(page);
