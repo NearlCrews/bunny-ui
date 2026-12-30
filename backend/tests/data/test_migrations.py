@@ -17,6 +17,7 @@ from bunnyui.domain.identity import KeyTrust
 from bunnyui.domain.sources import mesh_node_id
 from bunnyui.storage.commands import PostgresCommandRepository
 from bunnyui.storage.database import SCHEMA_REVISION, Database
+from bunnyui.storage.evidence_tables import TRACEROUTE_RECEIPTS
 from bunnyui.storage.identities import PostgresIdentityRepository
 from bunnyui.storage.identity_keys import project_key_claim
 from bunnyui.storage.ingestion import ensure_ingestion_partitions
@@ -82,7 +83,11 @@ def test_two_simultaneous_migrators_complete_one_valid_schema(database: Database
                 ]
                 epochs = [future.result(timeout=20) for future in futures]
             assert epochs[0] == epochs[1]
-            assert schema_tables(first, schema) == set(Base.metadata.tables) | {"alembic_version"}
+            assert schema_tables(first, schema) == {
+                *Base.metadata.tables,
+                TRACEROUTE_RECEIPTS.name,
+                "alembic_version",
+            }
             with first.session() as session:
                 assert session.execute(
                     text("SELECT version_num FROM alembic_version")
@@ -114,7 +119,11 @@ def test_later_revision_failure_rolls_back_prior_ddl_and_releases_migration_lock
             session.execute(text("DROP TABLE auth_owner"))
         migrate(candidate)
         assert candidate.schema_ready()
-        assert schema_tables(candidate, schema) == set(Base.metadata.tables) | {"alembic_version"}
+        assert schema_tables(candidate, schema) == {
+            *Base.metadata.tables,
+            TRACEROUTE_RECEIPTS.name,
+            "alembic_version",
+        }
 
 
 def test_mqtt_configuration_and_pending_checks_survive_direct_source_upgrade(

@@ -179,7 +179,8 @@ the separate deduplication rules documented in [MQTT.md](MQTT.md) and
 `GET /api/v1/workspace/movements` requires `observe:read` and supplies the packet view of
 the map. It returns the notable packets of the last 15 minutes, newest first, at most 50.
 `truncated` is true when more were notable. The browser asks only while the packet view is
-on or a trace waits for its answer.
+on or a trace waits for its answer. The app reads the selected traceroute receipt IDs
+from a database view. The raw logical packet table stays restricted to the worker.
 
 A packet is notable when it is one of these:
 

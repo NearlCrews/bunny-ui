@@ -31,8 +31,8 @@ from bunnyui.storage.command_tables import CommandRow
 from bunnyui.storage.database import Database
 from bunnyui.storage.evidence import is_reportable, link_samples, reception, route_paths
 from bunnyui.storage.evidence_projection import PACKET_COLUMNS, history_copies
-from bunnyui.storage.evidence_tables import LinkFact, PacketFact, ReceptionFact
-from bunnyui.storage.ingest_tables import LogicalPacketRow, ObservationHistoryRow
+from bunnyui.storage.evidence_tables import TRACEROUTE_RECEIPTS, LinkFact, PacketFact, ReceptionFact
+from bunnyui.storage.ingest_tables import ObservationHistoryRow
 from bunnyui.storage.meshcore_ingestion import known_hops
 from bunnyui.storage.models import NodeProjection, RuntimeState
 from bunnyui.storage.rollup_tables import RollupPacketRow
@@ -453,12 +453,12 @@ def _copies(
     copies: defaultdict[str, list[ObservationHistoryRow]] = defaultdict(list)
     included = ranked.c.place <= MAX_COPIES
     if reports:
-        recorded = LogicalPacketRow.payload["reports"]
+        recorded = TRACEROUTE_RECEIPTS.c
         # Keep the chosen directions even if a gap prevented every link in that direction.
         included = or_(
             included,
-            row.receipt_id == recorded["traceroute_forward"].as_string(),
-            row.receipt_id == recorded["traceroute_reverse"].as_string(),
+            row.receipt_id == recorded.forward_receipt,
+            row.receipt_id == recorded.reverse_receipt,
             exists().where(
                 LinkFact.packet == row.logical_id,
                 LinkFact.source_id == row.source_id,
@@ -475,7 +475,9 @@ def _copies(
         .order_by(row.received_at, row.receipt_id)
     )
     if reports:
-        statement = statement.outerjoin(LogicalPacketRow, LogicalPacketRow.id == row.logical_id)
+        statement = statement.outerjoin(
+            TRACEROUTE_RECEIPTS, TRACEROUTE_RECEIPTS.c.packet == row.logical_id
+        )
     for copy in session.scalars(statement.where(included)):
         copies[copy.logical_id].append(copy)
     return copies

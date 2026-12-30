@@ -46,6 +46,7 @@ from bunnyui.storage.identities import PostgresIdentityRepository
 from bunnyui.storage.ingestion import PostgresIngestionRepository, ensure_ingestion_partitions
 from bunnyui.storage.messages import PostgresMessageRepository
 from bunnyui.storage.model_requests import PostgresModelRequests
+from bunnyui.storage.movements import PostgresMovementRepository
 from bunnyui.storage.observations import PostgresObservationRepository
 from bunnyui.storage.projector import Projector
 from bunnyui.storage.publications import PostgresPublicationRepository
@@ -79,6 +80,7 @@ COMPONENTS: dict[Account, tuple[type, ...]] = {
         PostgresHistoryRepository,
         PostgresIdentityRepository,
         PostgresMessageRepository,
+        PostgresMovementRepository,
         PostgresObservationRepository,
         PostgresPublicationRepository,
         PostgresRadioSetup,

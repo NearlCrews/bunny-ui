@@ -22,6 +22,8 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    column,
+    table,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -34,6 +36,14 @@ EVIDENCE_VERSION = 2
 # Queries must repeat the literal expression for the planner to match the index.
 REPORT_SPAN = "tstzrange(first_report_at, last_report_at, '(]')"
 HAS_REPORT = "first_report_at IS NOT NULL"
+
+# A read-only view of the chosen copies, without access to logical_packet.
+TRACEROUTE_RECEIPTS = table(
+    "traceroute_receipt",
+    column("packet", String(36)),
+    column("forward_receipt", Text),
+    column("reverse_receipt", Text),
+)
 
 
 class PacketFact(Base):

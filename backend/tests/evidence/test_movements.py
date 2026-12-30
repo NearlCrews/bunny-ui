@@ -16,6 +16,7 @@ from bunnyui.services.movements import MovementService
 from bunnyui.storage.command_tables import CommandRow
 from bunnyui.storage.database import Database
 from bunnyui.storage.evidence_tables import LinkFact
+from bunnyui.storage.migrations import migrate
 from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.movements import PostgresMovementRepository
 from bunnyui.storage.observations import PostgresObservationRepository
@@ -28,6 +29,7 @@ from sqlalchemy import event, select, text
 
 from backend.tests.commands import test_command_repository as commands
 from backend.tests.commands.test_command_repository import Bench
+from backend.tests.evidence.support import downgrade
 from backend.tests.history_api.support import expect_problem, open_harness
 from backend.tests.meshcore import test_projection as meshcore
 from backend.tests.mqtt.test_ingestion import NOW, apply, delivery, observation, seed
@@ -220,8 +222,9 @@ def test_a_later_route_stays_visible_without_giving_other_copies_its_links(
     assert movement.routes[0].nodes == (node(SENDER), node(HOP), node(FAR))
 
 
+@pytest.mark.parametrize("upgrade", [False, True], ids=["fresh", "existing"])
 def test_a_selected_route_without_drawable_hops_survives_the_copy_limit(
-    mesh: Mesh, monkeypatch: pytest.MonkeyPatch
+    mesh: Mesh, monkeypatch: pytest.MonkeyPatch, upgrade: bool
 ) -> None:
     monkeypatch.setattr("bunnyui.storage.movements.MAX_COPIES", 1)
     packet = {
@@ -241,6 +244,9 @@ def test_a_selected_route_without_drawable_hops_survives_the_copy_limit(
         **packet,
         traceroute=RouteReport((0xFFFFFFFF,), (None, None), (), (), 1),
     )
+    if upgrade:
+        downgrade(mesh.database, "20261229_26")
+        migrate(mesh.database)
     forward = one(mesh.page()).routes[0]
     assert forward.nodes == (node(SENDER), None, node(FAR))
     assert forward.native_ids == (f"!{SENDER:08x}", None, f"!{FAR:08x}")

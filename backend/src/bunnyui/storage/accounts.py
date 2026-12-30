@@ -200,6 +200,7 @@ RIGHTS: Mapping[str, Mapping[Account, Right]] = {
     "summary_request": _rights("SIUD", "", "S +state +cost +code +reply +sent_at"),
     "tailscale_access": _rights("SIU -secret_ciphertext", "", "S +state +expires_at +checked_at"),
     "telemetry_fact": _rights("S", "SIUD", ""),
+    "traceroute_receipt": _rights("S", "", ""),
     "ui_event": _rights("S", "SID", ""),
     "virtual_node": _rights("SIUD", "", "S +revision"),
     "virtual_node_status": _rights("S", "", "SIU"),

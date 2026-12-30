@@ -6,6 +6,7 @@ import pytest
 from bunnyui.storage import accounts
 from bunnyui.storage.accounts import PARTITIONED, RIGHTS, Account, Right, apply_accounts
 from bunnyui.storage.database import Database
+from bunnyui.storage.evidence_tables import TRACEROUTE_RECEIPTS
 from bunnyui.storage.ingestion import ensure_ingestion_partitions
 from bunnyui.storage.migrations import migrate
 from bunnyui.storage.models import Base
@@ -59,7 +60,7 @@ def refused(database: Database, statement: str) -> bool:
 
 
 def test_every_table_has_a_decision() -> None:
-    assert set(RIGHTS) == {*Base.metadata.tables, "alembic_version"}
+    assert set(RIGHTS) == {*Base.metadata.tables, TRACEROUTE_RECEIPTS.name, "alembic_version"}
 
 
 def test_each_account_has_exactly_the_listed_rights(database: Database) -> None:
@@ -86,6 +87,16 @@ def test_each_account_has_exactly_the_listed_rights(database: Database) -> None:
                     assert updates == set(right.updates)
                 for operation in ("TRUNCATE", "REFERENCES", "TRIGGER"):
                     assert not table_right(connection, account, table, operation)
+
+
+def test_the_app_can_read_traceroute_receipt_ids_but_not_the_packet_payload(
+    database: Database, process_accounts: Accounts
+) -> None:
+    app = process_accounts.database(database.engine, Account.APP)
+    with app.engine.connect() as connection:
+        receipts = connection.exec_driver_sql("SELECT * FROM traceroute_receipt LIMIT 0")
+        assert set(receipts.keys()) == {"packet", "forward_receipt", "reverse_receipt"}
+    assert refused(app, "SELECT payload FROM logical_packet")
 
 
 def test_only_the_connectors_read_sealed_secrets_and_no_session(
