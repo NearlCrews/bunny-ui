@@ -2,7 +2,7 @@
 
 Implementation roadmap for BunnyUI, based on v0.1.3. Start with a fleet list that answers “Which radios do I have, how am I connected, and what can I change?” Open one radio to see what it reported, change one setting, and check the result. Opening the list or a radio uses information BunnyUI already has. It sends nothing.
 
-The [fleet view](../../user-guide/radio-management.md) and a fixture-qualified local Meshtastic name edit are implemented on main for a future release. The name read, change, and independent readback use the same collector connection. The default physical profile list is empty. Other settings and remote administration are planned. See the [implementation record](implementation.md#implementation-record) for the measured boundary.
+The [fleet view](../../user-guide/radio-management.md) and a fixture-qualified local Meshtastic name edit are included in v0.1.4. The name read, change, and independent readback use the same collector connection. The default physical profile list is empty. Other settings and remote administration are planned. See the [implementation record](implementation.md#implementation-record) for the measured boundary.
 
 ## What an owner could do
 
