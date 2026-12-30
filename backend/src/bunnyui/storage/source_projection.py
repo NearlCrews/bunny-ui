@@ -9,8 +9,11 @@ from bunnyui.domain.meshcore_sources import MeshCoreSettings
 from bunnyui.domain.observations import Protocol, utc_now
 from bunnyui.domain.sources import SourceHealth, mesh_node_id
 from bunnyui.domain.workspace import PositionRecord, ReplayBatch
+from bunnyui.storage.fleet_evidence import Identity, bound_identity
 from bunnyui.storage.ingest_tables import IngestionReceiptRow
+from bunnyui.storage.ingestion import ensure_meshtastic_node
 from bunnyui.storage.ingestion_maintenance import mark_changed_interval, record_drop_coverage
+from bunnyui.storage.meshcore_ingestion import ensure_meshcore_node
 from bunnyui.storage.models import CommittedWork, NodeProjection, RuntimeState, SourceProjection
 from bunnyui.storage.replay import ReplayPosition, encode_replay
 from bunnyui.storage.source_state import DELETED
@@ -20,6 +23,7 @@ from bunnyui.storage.source_tables import (
     SourceCheckRow,
     SourceConfigurationRow,
     SourceCoverageRow,
+    SourceGenerationRow,
     SourceHealthRow,
     SourceSettingsRow,
 )
@@ -182,6 +186,39 @@ def _settings(
     session.add(found)
 
 
+def _remember_verified_radio(
+    session: Session, source: SourceConfigurationRow, health: dict[str, Any], at: datetime
+) -> None:
+    """Keep the exact identity when this source later disconnects or is reassigned."""
+    if source.kind not in RADIO_KINDS or not health.get("radio_verified_at"):
+        return
+    field = "expected_node_id" if source.kind == "direct" else "expected_public_key"
+    target = bound_identity(
+        source.kind, source.network_id, source.settings.get(field), health.get("radio_node_id")
+    )
+    if target is None or target.native_id is None:
+        return
+    generation = session.get(SourceGenerationRow, (source.id, source.generation))
+    if (
+        generation is None
+        or generation.revision != source.revision
+        or generation.network_id != source.network_id
+        or not generation.started_at <= datetime.fromisoformat(health["radio_verified_at"]) <= at
+    ):
+        return
+    remember_radio_identity(session, target, source.id)
+
+
+def remember_radio_identity(session: Session, target: Identity, source_id: str) -> None:
+    """Project a verified source identity without inventing a reception or trust claim."""
+    if target.native_id is None:
+        return
+    if target.protocol == "meshtastic":
+        ensure_meshtastic_node(session, target.network_id, int(target.native_id[1:], 16), source_id)
+    else:
+        ensure_meshcore_node(session, target.network_id, target.native_id, source_id)
+
+
 def _health(session: Session, payload: dict[str, Any]) -> EventData:
     source_id, generation = payload["source_id"], payload["generation"]
     source = session.get(SourceConfigurationRow, source_id)
@@ -218,9 +255,19 @@ def _health(session: Session, payload: dict[str, Any]) -> EventData:
         if previous is not None and key in previous.payload:
             health[key] = previous.payload[key]
     if source.kind in RADIO_KINDS and previous is not None:
+        # Retired sessions can describe their old outage, but their firmware cannot
+        # supply the version of a new generation or of another radio.
+        if (
+            previous.generation == generation
+            and health.get("radio_firmware") is None
+            and health.get("radio_node_id") in {None, previous.payload.get("radio_node_id")}
+        ):
+            health["radio_firmware"] = previous.payload.get("radio_firmware")
+            health["radio_firmware_reported_at"] = previous.payload.get(
+                "radio_firmware_reported_at"
+            )
         for key in (
             "radio_node_id",
-            "radio_firmware",
             "radio_verified_at",
             "failure_detected_at",
             *_UTILIZATION,
@@ -236,6 +283,7 @@ def _health(session: Session, payload: dict[str, Any]) -> EventData:
         )
     )
     _source(session, source, health["state"])
+    _remember_verified_radio(session, source, payload["health"], at)
     active = health["state"] == "subscribed" or (
         source.kind != "mqtt" and health["state"] == "connected"
     )

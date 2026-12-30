@@ -14,6 +14,7 @@ from bunnyui.domain.auth import digest
 from bunnyui.security.passwords import Argon2Passwords
 from bunnyui.services.analytics import AnalyticsService
 from bunnyui.services.auth import AuthService
+from bunnyui.services.fleet import FleetService
 from bunnyui.services.history import HistoryService
 from bunnyui.services.observations import ObservationService
 from bunnyui.services.plugins import PluginLoader
@@ -22,6 +23,7 @@ from bunnyui.storage.analytics import PostgresAnalyticsRepository
 from bunnyui.storage.auth import PostgresAuthRepository
 from bunnyui.storage.auth_tables import AuditRow
 from bunnyui.storage.database import Database
+from bunnyui.storage.fleet import PostgresFleetRepository
 from bunnyui.storage.history import PostgresHistoryRepository
 from bunnyui.storage.models import NodeProjection, RuntimeState, SourceProjection
 from bunnyui.storage.observations import PostgresObservationRepository
@@ -76,6 +78,7 @@ def open_harness(database: Database, **services: Any) -> Generator[Harness]:
         PluginLoader({}),
         public_origin=ORIGIN,
         ready=database.schema_ready,
+        fleet_service=FleetService(PostgresFleetRepository(database)),
         history_service=HistoryService(PostgresHistoryRepository(database)),
         workspace_page_service=WorkspacePageService(PostgresWorkspacePageRepository(database)),
         analytics_service=AnalyticsService(PostgresAnalyticsRepository(database)),

@@ -48,6 +48,7 @@ from bunnyui.domain.commands import (
 )
 from bunnyui.domain.movements import REQUEST_KINDS
 from bunnyui.domain.observations import NodeNotFound, utc_now
+from bunnyui.domain.owner_management import OWNER_OPERATIONS
 from bunnyui.domain.pages import selection_fingerprint
 from bunnyui.domain.sources import SourceError
 from bunnyui.storage.auth_tables import AuditRow
@@ -90,6 +91,7 @@ from bunnyui.storage.command_transactions import lock_radio as _lock_radio
 from bunnyui.storage.database import Database
 from bunnyui.storage.message_sending import name_sent_packet, queued_channel
 from bunnyui.storage.models import RuntimeState
+from bunnyui.storage.owner_operations import owns_writer
 from bunnyui.storage.request_keys import lookup_request, remember_request
 from bunnyui.storage.rule_notices import announce
 from bunnyui.storage.source_tables import (
@@ -153,7 +155,9 @@ def _lock_targets(
 
 
 def _lock_command(session: Session, command_id: str) -> CommandRow:
-    rows = _lock_commands(session, CommandRow.id == command_id)
+    rows = _lock_commands(
+        session, CommandRow.id == command_id, CommandRow.operation.not_in(OWNER_OPERATIONS)
+    )
     if not rows:
         raise CommandError("command_not_found", 404)
     return rows[0]
@@ -362,7 +366,7 @@ class PostgresCommandRepository:
         require_identifier(command_id)
         with self._database.session() as session:
             row = session.get(CommandRow, command_id)
-            if row is None:
+            if row is None or row.operation in OWNER_OPERATIONS:
                 raise CommandError("command_not_found", 404)
             return decode_command(row)
 
@@ -371,7 +375,9 @@ class PostgresCommandRepository:
         with self._database.session() as session:
             rows = session.scalars(
                 select(CommandRow).where(
-                    CommandRow.id.in_(command_ids), CommandRow.packet_id.is_(None)
+                    CommandRow.id.in_(command_ids),
+                    CommandRow.packet_id.is_(None),
+                    CommandRow.operation.not_in(OWNER_OPERATIONS),
                 )
             )
             commands = [decode_command(row) for row in rows]
@@ -386,7 +392,12 @@ class PostgresCommandRepository:
     ) -> CommandPage:
         """List commands from newest to oldest, starting below the command named by `after`."""
         require_range(limit, 1, MAX_COMMAND_PAGE, "invalid_page_limit")
-        statement = select(CommandRow).order_by(CommandRow.sequence.desc()).limit(limit + 1)
+        statement = (
+            select(CommandRow)
+            .where(CommandRow.operation.not_in(OWNER_OPERATIONS))
+            .order_by(CommandRow.sequence.desc())
+            .limit(limit + 1)
+        )
         if source_id is not None:
             require_identifier(source_id)
             statement = statement.where(CommandRow.source_id == source_id)
@@ -477,6 +488,8 @@ class PostgresCommandRepository:
             pacing = _lock_radio(session, radio.physical_id)
             # Read the time after the locks, because another claim may have held them.
             now = self._clock()
+            if owns_writer(session, radio.physical_id, state, now):
+                return None
             rows = _lock_commands(
                 session, CommandRow.source_id == radio.source_id, _WAITING, limit=MAX_PENDING
             )

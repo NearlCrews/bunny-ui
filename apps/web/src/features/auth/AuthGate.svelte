@@ -22,8 +22,10 @@
   let pending = $state(false);
   let error = $state("");
   let errorSummary: HTMLParagraphElement;
+  let passwordField = $state<HTMLInputElement>();
   onMount(() => {
     username = initialUsername;
+    if (expired) passwordField?.focus();
   });
 
   async function submit(): Promise<void> {
@@ -90,6 +92,7 @@
     />
     <Field
       id="password"
+      bind:inputElement={passwordField}
       label="Password"
       bind:value={password}
       type="password"

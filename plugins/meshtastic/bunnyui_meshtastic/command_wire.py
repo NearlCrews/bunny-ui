@@ -29,6 +29,15 @@ _PORTS = {
 }
 
 
+def radio_generated(packet: mesh_pb2.MeshPacket) -> bool:
+    """Only local packets can speak for the connected radio about its own settings."""
+    return (
+        packet.transport_mechanism == mesh_pb2.MeshPacket.TRANSPORT_INTERNAL
+        and not packet.via_mqtt
+        and not packet.HasField("rx_rssi")
+    )
+
+
 def encode_command(command: Command) -> bytes:
     """Encode an already committed dispatch. The owning source writes these bytes once."""
     sent, request = command.dispatch, command.request

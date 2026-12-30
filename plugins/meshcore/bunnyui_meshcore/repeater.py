@@ -162,6 +162,7 @@ class RepeaterSession:
         self.ready = False
         self.public_key: str | None = None
         self.firmware: str | None = None
+        self.firmware_reported_at: datetime | None = None
         self.role: str | None = None
         self.repeat_enabled: bool | None = None
         self.last_reason: str | None = None
@@ -362,6 +363,7 @@ class RepeaterSession:
             if self.firmware not in {None, value}:
                 self._fail("radio_firmware_changed")
             self.firmware = value
+            self.firmware_reported_at = at
             if not self._queries:
                 # The serial greeting was answered, so the other reads can follow.
                 self._queries = list(QUERIES[1:])

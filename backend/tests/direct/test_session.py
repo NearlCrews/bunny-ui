@@ -54,6 +54,23 @@ def ready(firmware: str = "2.8.3.65961e2") -> RadioSession:
     return session
 
 
+def test_only_requested_metadata_can_qualify_a_board_for_owner_operations() -> None:
+    session = ready()
+    later = NOW + timedelta(seconds=20)
+    metadata = mesh_pb2.FromRadio(
+        metadata=mesh_pb2.DeviceMetadata(
+            firmware_version="2.8.3.65961e2", hw_model=mesh_pb2.PORTDUINO
+        )
+    )
+    consume(session, metadata, later)
+    assert session.board is None and session.firmware_reported_at == NOW
+    nonce = mesh_pb2.ToRadio.FromString(session.probe()).want_config_id
+    consume(session, mesh_pb2.FromRadio(my_info=mesh_pb2.MyNodeInfo(my_node_num=LOCAL)), later)
+    consume(session, metadata, later)
+    consume(session, mesh_pb2.FromRadio(config_complete_id=nonce), later)
+    assert session.board == mesh_pb2.PORTDUINO and session.firmware_reported_at == later
+
+
 def packet(*, packet_id: int = 99, rssi: int | None = -70) -> mesh_pb2.MeshPacket:
     result = mesh_pb2.MeshPacket(
         id=packet_id,

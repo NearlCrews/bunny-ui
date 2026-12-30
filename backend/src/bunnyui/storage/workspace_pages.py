@@ -28,13 +28,13 @@ from bunnyui.domain.workspace import (
 )
 from bunnyui.domain.workspace_rules import REPORTED_NEIGHBOR
 from bunnyui.storage.database import Database
-from bunnyui.storage.evidence_tables import EVIDENCE_VERSION, EvidenceState, PacketFact
+from bunnyui.storage.evidence_tables import PacketFact
 from bunnyui.storage.identity_links import identity_marker
-from bunnyui.storage.models import NodeProjection, RuntimeState, SourceProjection
+from bunnyui.storage.models import NodeProjection, SourceProjection
 from bunnyui.storage.retention_tables import MaintenanceStateRow
 from bunnyui.storage.source_state import LISTED
 from bunnyui.storage.source_tables import NetworkRow
-from bunnyui.storage.sql_workspace import code_point, storable, workspace_session
+from bunnyui.storage.sql_workspace import code_point, current_evidence, storable, workspace_session
 from bunnyui.storage.workspace_details import matching_ids, read_nodes, read_traffic, reception_view
 from bunnyui.storage.workspace_links import (
     NEIGHBOR_SAMPLE_LIMIT,
@@ -56,16 +56,6 @@ _UNKNOWN_REVISION = selection_fingerprint(["detail_revision", None])
 def _revision_marker(revision: int) -> str:
     """Name the detail that maintenance had left when a traversal began."""
     return selection_fingerprint(["detail_revision", revision])
-
-
-def _current(session: Session) -> tuple[RuntimeState, Cursor]:
-    state = session.get(RuntimeState, 1)
-    if state is None:
-        raise RuntimeError("runtime state is missing")
-    evidence = session.get(EvidenceState, 1)
-    if evidence is None or evidence.version != EVIDENCE_VERSION or not evidence.ready:
-        raise RuntimeError("workspace evidence is still being rebuilt")
-    return state, Cursor(state.epoch, state.sequence)
 
 
 def _next(
@@ -99,7 +89,7 @@ class PostgresWorkspacePageRepository:
             raise InvalidPageToken("page cursor belongs to another list")
         digest = query_fingerprint(query.filters, subject=subject)
         with workspace_session(self._database) as session:
-            state, cursor = _current(session)
+            state, cursor = current_evidence(session)
             if query.use_default_range:
                 now = utc_now()
                 period = (
@@ -243,7 +233,7 @@ class PostgresWorkspacePageRepository:
     def _catalog_context(
         session: Session, kind: PageKind, page: PageRequest
     ) -> tuple[Cursor, bool, PageToken | None]:
-        _, cursor = _current(session)
+        _, cursor = current_evidence(session)
         token = PageToken.decode(page.cursor) if page.cursor else None
         changed = (
             token.validate(

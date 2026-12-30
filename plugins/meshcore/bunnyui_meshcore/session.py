@@ -167,6 +167,7 @@ class CompanionSession:
         self.ready = False
         self.public_key: str | None = None
         self.firmware: str | None = None
+        self.firmware_reported_at: datetime | None = None
         self.last_reason: str | None = None
         self.liveness_sequence = 0
         self.last_liveness_at: datetime | None = None
@@ -344,6 +345,7 @@ class CompanionSession:
                 if self.firmware not in {None, device.firmware}:
                     self._fail("radio_firmware_changed")
                 self.firmware, self._device_info = device.firmware, device
+                self.firmware_reported_at = at
         except CodecError as error:
             # An unsupported release is a readable reply, not a damaged one.
             self.malformed_frames += error.code != "unsupported_firmware"

@@ -112,8 +112,8 @@ def timestamp(value: str) -> datetime:
         raise AuthError("invalid_time_range", 422) from error
 
 
-def page_request(request: Request) -> PageRequest:
-    limit = request.query_params.get("limit", str(DEFAULT_PAGE_SIZE))
+def page_request(request: Request, *, default: int = DEFAULT_PAGE_SIZE) -> PageRequest:
+    limit = request.query_params.get("limit", str(default))
     if (
         not (limit.isascii() and limit.isdecimal())
         or len(limit) > len(str(MAX_PAGE_SIZE))

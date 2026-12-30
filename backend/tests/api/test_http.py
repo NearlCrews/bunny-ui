@@ -398,7 +398,11 @@ def test_all_protected_routes_enforce_declared_scope(harness: Harness) -> None:
         for scope in sorted(ALL_PERMISSIONS)
     }
     valid_id = str(uuid4())
+    rename = {"source_id": "fixture-source", "revision": "f" * 64, "long_name": "Meadow Base"}
     bodies = {
+        ("POST", "/api/v1/nodes/{id}/management/reads"): {"source_id": "fixture-source"},
+        ("POST", "/api/v1/nodes/{id}/management/previews"): rename,
+        ("POST", "/api/v1/nodes/{id}/management/changes"): rename,
         ("PUT", "/api/v1/nodes/{node_id}/identity"): {
             "revision": 0,
             "public_key": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
@@ -578,6 +582,7 @@ def test_all_protected_routes_enforce_declared_scope(harness: Harness) -> None:
                 .replace("{site_id}", valid_id)
                 .replace("{thread_id}", valid_id)
                 .replace("{check_id}", valid_id)
+                .replace("{key}", valid_id)
                 .replace("{version}", "1")
                 .replace("{kind}", "nodes")
             )

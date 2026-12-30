@@ -1,4 +1,5 @@
 import type { MeshView } from "./features/mesh/query";
+import { FLEET_PATH } from "./shared/navigation";
 import type { RuleRoute } from "./shared/rule-route";
 
 export type Place = "map" | "messages" | "analysis" | "settings";
@@ -30,6 +31,7 @@ export type Route =
   | "password"
   | "browsers"
   | RuleRoute
+  | "fleet"
   | "storage"
   | "analysis-settings"
   | "new-place"
@@ -222,6 +224,12 @@ export const PAGES: Record<Route, Page> = {
     wide: true,
   },
   "rule-preview": { path: "", title: "Preview", parent: "rule", wide: true },
+  fleet: {
+    path: FLEET_PATH,
+    title: "Radio management",
+    parent: "settings",
+    wide: true,
+  },
   storage: {
     path: "/settings/storage",
     title: "Storage",
@@ -291,6 +299,18 @@ export function routeFor(path: string): Route {
   // Each step has its own address, so a reload and Back keep the place.
   if (/^\/sources\/add\/[^/]+$/.test(path)) return "connect";
   if (/^\/sources\/settings\/[^/]+$/.test(path)) return "source";
+  const fleet =
+    /^\/settings\/radios\/([^/]+)(?:\/settings\/name|\/activity\/(?:pending\/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/.exec(
+      path,
+    );
+  if (fleet?.[1]) {
+    try {
+      decodeURIComponent(fleet[1]);
+      return "fleet";
+    } catch {
+      return "not-found";
+    }
+  }
   const phone = /^\/settings\/phone\/[^/]+(.*)$/.exec(path)?.[1];
   if (phone !== undefined) return PHONE_PAGES[phone] ?? "not-found";
   const rule = /^\/rules\/([^/]+)(.*)$/.exec(path);

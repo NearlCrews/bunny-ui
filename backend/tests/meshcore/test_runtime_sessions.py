@@ -700,8 +700,14 @@ def test_coverage_keeps_metadata_limits_apart_from_an_outage(
     assert state == coverage and wording in note
 
 
-def test_health_saved_before_the_traffic_count_still_loads() -> None:
+@pytest.mark.parametrize("has_traffic_count", [False, True])
+def test_health_saved_before_management_still_loads(has_traffic_count: bool) -> None:
     saved = asdict(SourceHealth(state="connected", received=7))
-    assert list(saved)[-1] == "traffic_received"
-    del saved["traffic_received"]
-    assert SourceHealth(**saved) == SourceHealth(state="connected", received=7)
+    del saved["radio_board"], saved["radio_firmware_reported_at"]
+    if has_traffic_count:
+        saved["traffic_received"] = 5
+    else:
+        del saved["traffic_received"]
+    assert SourceHealth(**saved) == SourceHealth(
+        state="connected", received=7, traffic_received=5 if has_traffic_count else 0
+    )

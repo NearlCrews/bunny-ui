@@ -9,6 +9,8 @@ import {
   routeFor,
 } from "./routes";
 
+import { fleetHref } from "./shared/navigation";
+
 const routes = Object.keys(PAGES) as Route[];
 
 describe("routes", () => {
@@ -50,6 +52,20 @@ describe("routes", () => {
     expect(opensTall(path)).toBe(true);
   });
 
+  it("keeps the fleet and an opaque radio ID inside Settings", () => {
+    const target = fleetHref("fictional:ridge?7");
+    expect(target).toBe("/settings/radios/fictional%3Aridge%3F7");
+    expect(routeFor(target)).toBe("fleet");
+    expect(backFrom(target)).toBe("fleet");
+    expect(backFrom("/settings/radios")).toBe("settings");
+    expect(opensTall(target)).toBe(true);
+    expect(routeFor(`${target}/settings/name`)).toBe("fleet");
+    const receipt = "695e9d52-bfd4-4bfe-96c5-7da3a7634c01";
+    expect(routeFor(`${target}/activity/${receipt}`)).toBe("fleet");
+    expect(routeFor(`${target}/activity/pending/${receipt}`)).toBe("fleet");
+    expect(routeFor(`${target}/settings/raw`)).toBe("not-found");
+  });
+
   it("does not guess an unknown address", () => {
     for (const path of [
       "",
@@ -59,6 +75,10 @@ describe("routes", () => {
       "/rules/new/activity",
       "/rules/a/edit/json/more",
       "/sources/a",
+      "/settings/radios/",
+      "/settings/radios/one/settings",
+      "/settings/radios/%E2",
+      `/settings/radios/one/activity/${"-".repeat(36)}`,
       "/settings/phone/",
       "/settings/phone/one/",
       "/settings/phone/one/other",

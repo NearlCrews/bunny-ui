@@ -4,8 +4,11 @@ from collections.abc import Collection, Generator
 from contextlib import contextmanager
 from typing import Any
 
+from bunnyui.domain.observations import Cursor
 from bunnyui.domain.workspace import WorkspaceQueryTooLarge
 from bunnyui.storage.database import Database, sqlstate
+from bunnyui.storage.evidence_tables import EVIDENCE_VERSION, EvidenceState
+from bunnyui.storage.models import RuntimeState
 from sqlalchemy import (
     ARRAY,
     BinaryExpression,
@@ -24,6 +27,16 @@ QUERY_CANCELED = "57014"
 STREAM_PAGE = 2_000
 
 type SqlValue = ColumnElement[Any] | InstrumentedAttribute[Any]
+
+
+def current_evidence(session: Session) -> tuple[RuntimeState, Cursor]:
+    state = session.get(RuntimeState, 1)
+    if state is None:
+        raise RuntimeError("runtime state is missing")
+    evidence = session.get(EvidenceState, 1)
+    if evidence is None or evidence.version != EVIDENCE_VERSION or not evidence.ready:
+        raise RuntimeError("workspace evidence is still being rebuilt")
+    return state, Cursor(state.epoch, state.sequence)
 
 
 @contextmanager

@@ -120,7 +120,7 @@ def project_meshcore(
         observation.gateway_key,
         _subject_key(row),
     ):
-        _ensure_node(session, row, key)
+        ensure_meshcore_node(session, row.network_id, key, row.source_id)
     _promote_verified_sender(session, row)
     session.add(row)
     if counted:
@@ -465,19 +465,19 @@ def _ensure_source(session: Session, source_id: str) -> None:
     session.flush()
 
 
-def _ensure_node(session: Session, row: ObservationHistoryRow, key: str | None) -> None:
+def ensure_meshcore_node(session: Session, network: str, key: str | None, source: str) -> None:
     key = _established(key)
     if key is None:
         return
-    id = meshcore_node_id(row.network_id, key)
+    id = meshcore_node_id(network, key)
     if session.get(NodeProjection, id) is None:
         session.add(
             NodeProjection(
                 id=id,
                 name=meshcore_placeholder_name(key),
                 protocol=Protocol.MESHCORE.value,
-                network_id=row.network_id,
-                source_id=row.source_id,
+                network_id=network,
+                source_id=source,
                 watched=False,
             )
         )
@@ -485,7 +485,7 @@ def _ensure_node(session: Session, row: ObservationHistoryRow, key: str | None) 
         session.add(
             NodeIdentityRow(
                 id=id,
-                network_id=row.network_id,
+                network_id=network,
                 protocol=Protocol.MESHCORE.value,
                 native_id=None,
                 native_key=key,

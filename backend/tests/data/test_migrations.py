@@ -24,6 +24,7 @@ from bunnyui.storage.ingestion import ensure_ingestion_partitions
 from bunnyui.storage.meshcore_ingestion import meshcore_node_id
 from bunnyui.storage.migrations import migrate
 from bunnyui.storage.models import Base, NodeProjection, RuntimeState, SourceProjection
+from bunnyui.storage.owner_operations import GRANTS
 from bunnyui.storage.source_tables import NodeIdentityRow
 from bunnyui.storage.sources import PostgresSourceRepository
 from sqlalchemy import text
@@ -86,6 +87,7 @@ def test_two_simultaneous_migrators_complete_one_valid_schema(database: Database
             assert schema_tables(first, schema) == {
                 *Base.metadata.tables,
                 TRACEROUTE_RECEIPTS.name,
+                GRANTS.name,
                 "alembic_version",
             }
             with first.session() as session:
@@ -122,6 +124,7 @@ def test_later_revision_failure_rolls_back_prior_ddl_and_releases_migration_lock
         assert schema_tables(candidate, schema) == {
             *Base.metadata.tables,
             TRACEROUTE_RECEIPTS.name,
+            GRANTS.name,
             "alembic_version",
         }
 

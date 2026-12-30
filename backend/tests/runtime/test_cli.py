@@ -130,6 +130,8 @@ def server_options(monkeypatch: pytest.MonkeyPatch, config: Config) -> dict[str,
             analysis_settings=None,
             weather=None,
             workspace_pages=None,
+            fleet=None,
+            owner_management=None,
             movements=None,
             radio_setup=None,
         )

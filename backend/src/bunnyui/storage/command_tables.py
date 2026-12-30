@@ -64,6 +64,12 @@ class CommandRow(Base):
             "sequence",
             postgresql_where=text("dispatched_at IS NOT NULL"),
         ),
+        Index(
+            "ix_owner_operation_target",
+            "target_id",
+            text("sequence DESC"),
+            postgresql_where=text("operation IN ('owner_read','owner_rename')"),
+        ),
         Index("ix_radio_command_source", "source_id", "sequence"),
         Index("ix_radio_command_target", "network_id", "target_id", "sequence"),
         Index("ix_radio_command_source_active", "source_id", "sequence", postgresql_where=_ACTIVE),

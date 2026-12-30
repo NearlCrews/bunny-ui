@@ -13,6 +13,7 @@ from bunnyui.storage.command_transactions import lock_commands as _lock_commands
 from bunnyui.storage.command_transactions import lock_radio as _lock_radio
 from bunnyui.storage.database import Database
 from bunnyui.storage.models import RuntimeState
+from bunnyui.storage.owner_operations import settle_expired
 from bunnyui.storage.source_tables import (
     SourceConfigurationRow,
     SourceGenerationRow,
@@ -135,6 +136,7 @@ def sweep_commands(database: Database, clock: Callable[[], datetime], limit: int
                 if updated is not command:
                     write_progress(row, updated)
                     changed += 1
+        changed += settle_expired(session, state, now, limit)
         # History is metadata-only and follows the existing ninety-day detail policy.
         expired = list(
             session.scalars(

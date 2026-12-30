@@ -217,6 +217,47 @@ DETAILS = {
     ),
     "invalid_expiry": "Choose an expiration time in the future.",
     "invalid_idempotency_key": "Provide a UUID in the Idempotency-Key header.",
+    "owner_connection_unavailable": (
+        "This connection no longer identifies the radio. Check the connection before reading again."
+    ),
+    "owner_profile_unqualified": (
+        "BunnyUI has no qualified name editor for this radio and connection."
+    ),
+    "owner_source_ambiguous": (
+        "Several connections identify this radio. A name change needs one verified source."
+    ),
+    "owner_read_required": "Read the radio name again before editing it.",
+    "owner_revision_conflict": (
+        "The owner record changed. Read the current name and review your edit again."
+    ),
+    "owner_operation_pending": (
+        "This radio already has an operation. Open its activity to see the result."
+    ),
+    "owner_operation_started": "Only a queued radio operation can be canceled.",
+    "owner_operation_not_found": "This radio operation is unavailable for this account.",
+    "owner_operation_expired": "This operation reached its deadline. Check its receipt.",
+    "owner_outcome_unknown": (
+        "The radio may have changed. Read the current name before trying another change."
+    ),
+    "owner_readback_mismatch": (
+        "The radio returned a different owner record. Check the recorded result."
+    ),
+    "owner_name_read_only": (
+        "The radio would replace its stored owner ID during a name change. "
+        "Its current owner record is read-only."
+    ),
+    "owner_name_unchanged": "Enter a different radio name to preview a change.",
+    "invalid_owner_name": (
+        "Use a name with visible text and up to 24 UTF-8 bytes. Remove control characters."
+    ),
+    "owner_rate_limited": (
+        "This radio has handled several recent operations. Try again in one minute."
+    ),
+    "owner_connection_in_use": "A phone endpoint or MQTT integration is using this connection.",
+    "owner_service_unavailable": "Radio management is unavailable.",
+    "installation_restored": (
+        "This operation predates a restore. Check the receipt and read the radio again."
+    ),
     "idempotency_conflict": "This request key was already used for a different action.",
     "invalid_cursor": "Provide a valid event cursor from a snapshot.",
     "not_found": "The requested resource was not found.",

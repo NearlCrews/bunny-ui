@@ -19,11 +19,13 @@ from bunnyui.services.analytics import AnalyticsService
 from bunnyui.services.auth import AuthService
 from bunnyui.services.commands import CommandService
 from bunnyui.services.decoding import DecodingService
+from bunnyui.services.fleet import FleetService
 from bunnyui.services.history import HistoryService
 from bunnyui.services.identities import IdentityService
 from bunnyui.services.messages import MessageService
 from bunnyui.services.movements import MovementService
 from bunnyui.services.observations import ObservationService
+from bunnyui.services.owner_management import OwnerService
 from bunnyui.services.plugins import PluginLoader
 from bunnyui.services.publications import PublicationService
 from bunnyui.services.radio_setup import RadioSetupService
@@ -39,11 +41,13 @@ from bunnyui.storage.command_routes import PostgresCommandRoutes
 from bunnyui.storage.commands import PostgresCommandRepository
 from bunnyui.storage.database import Database
 from bunnyui.storage.decoding import PostgresDecodingRepository
+from bunnyui.storage.fleet import PostgresFleetRepository
 from bunnyui.storage.history import PostgresHistoryRepository
 from bunnyui.storage.identities import PostgresIdentityRepository
 from bunnyui.storage.messages import PostgresMessageRepository
 from bunnyui.storage.movements import PostgresMovementRepository
 from bunnyui.storage.observations import PostgresObservationRepository
+from bunnyui.storage.owner_management import PostgresOwnerManagement
 from bunnyui.storage.publications import PostgresPublicationRepository
 from bunnyui.storage.radio_setup import PostgresRadioSetup
 from bunnyui.storage.rules import PostgresRuleRepository
@@ -66,6 +70,8 @@ class Services:
     sources: SourceService
     config: Config
     history: HistoryService
+    owner_management: OwnerService
+    fleet: FleetService
     workspace_pages: WorkspacePageService
     identities: IdentityService
     commands: CommandService
@@ -124,6 +130,8 @@ def compose(config: Config, database: Database) -> Services:
         sources=sources,
         config=config,
         history=HistoryService(PostgresHistoryRepository(database)),
+        owner_management=OwnerService(PostgresOwnerManagement(database, config.owner_profiles)),
+        fleet=FleetService(PostgresFleetRepository(database)),
         workspace_pages=WorkspacePageService(PostgresWorkspacePageRepository(database)),
         identities=IdentityService(PostgresIdentityRepository(database)),
         commands=CommandService(commands, PostgresCommandRoutes(database)),

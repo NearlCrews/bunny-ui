@@ -74,6 +74,8 @@ class MeshCoreSession(Protocol):
     @property
     def firmware(self) -> str | None: ...
     @property
+    def firmware_reported_at(self) -> datetime | None: ...
+    @property
     def liveness_sequence(self) -> int: ...
 
     # Cumulative counts, which stay readable after consume raises.
@@ -417,6 +419,7 @@ class MeshCoreCollector(ObservationCollector):
                         if session.public_key
                         else None,
                         radio_firmware=session.firmware,
+                        radio_firmware_reported_at=session.firmware_reported_at,
                         radio_verified_at=verified_at,
                         code=code,
                         note=note,

@@ -54,6 +54,7 @@ class PacketFact(Base):
 
     __tablename__ = "packet_fact"
     __table_args__ = (
+        Index("ix_packet_fact_sender", "sender"),
         Index(
             "ix_packet_fact_report_span",
             text(REPORT_SPAN),

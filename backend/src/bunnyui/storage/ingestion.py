@@ -814,7 +814,9 @@ def _write_packet(session: Session, occurrence: _Occurrence) -> None:
         )
 
 
-def _ensure_node(session: Session, network: str, native: int | None, source: str) -> str | None:
+def ensure_meshtastic_node(
+    session: Session, network: str, native: int | None, source: str
+) -> str | None:
     if not _native(native):
         return None
     assert native is not None
@@ -871,7 +873,7 @@ def _project_nodes(
     if observation.traceroute:
         natives.update(observation.traceroute.forward + observation.traceroute.reverse)
     for native in sorted(value for value in natives if value is not None):
-        _ensure_node(session, row.network_id, native, row.source_id)
+        ensure_meshtastic_node(session, row.network_id, native, row.source_id)
     session.flush()
     claim = observation.node_claim
     claimed_id = (

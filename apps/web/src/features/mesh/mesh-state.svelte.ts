@@ -109,7 +109,8 @@ export function createMeshState(options: MeshOptions) {
   );
   let returnTool: {
     id: string;
-    tool: RadioTool;
+    tool: RadioTool | "fleet";
+    scroll?: number | undefined;
     opener: Element | null;
   } | null = null;
   let focusRadio: { id: string; opener: Element | null } | null = null;
@@ -1007,6 +1008,14 @@ export function createMeshState(options: MeshOptions) {
     selectionHref,
     openTool,
     takeToolFocus,
+    rememberFleetOpener(id: string, scroll?: number): void {
+      returnTool = {
+        id,
+        tool: "fleet",
+        opener: document.activeElement,
+        scroll,
+      };
+    },
     focusRadioHeading,
     put,
     back,

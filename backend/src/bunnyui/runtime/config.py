@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from bunnyui.domain.auth import digest
+from bunnyui.domain.owner_management import OwnerProfile
 from bunnyui.security.observation_fingerprints import HmacObservationFingerprinter
 from bunnyui.storage.accounts import Account
 from sqlalchemy.engine import URL
@@ -259,6 +260,8 @@ class Config:
     database_volume_path: Path | None = None
     virtual_node_lan_address: str | None = None
     virtual_node_tailnet_address: str | None = None
+    # A qualification applies to one complete source and device binding.
+    owner_profiles: tuple[OwnerProfile, ...] = field(default=(), repr=False)
 
     @classmethod
     def from_env(

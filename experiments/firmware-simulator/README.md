@@ -29,6 +29,18 @@ The output is a fresh private directory beneath `.cache/bunny-ui/firmware-simula
 
 Raw captures and logs stay out of version control. Even a simulated radio can produce private configuration material. The directory is mode `0700`, and files are mode `0600`. Sanitized fixtures belong with the [protocol spike](../protocol/), after its sanitizer and assertions pass.
 
+## Verify a local radio name change
+
+With the pinned container images present, run:
+
+```sh
+uv run --locked python experiments/firmware-simulator/run.py owner-name
+```
+
+This exercises BunnyUI's local Meshtastic name exchange against the actual upstream Linux firmware without transmitting RF. The client uses the locked protobuf runtime and the same encoder and response checks as the direct collector. It reads the owner, renames the simulated radio, reads the result, restores the original name, and compares the complete owner record with its baseline.
+
+A fresh simulator can retain an old ID in its owner record after adopting a new node number. In this case the test first verifies that the editor refuses the rename. The fixture then explicitly normalizes the disposable radio's stored ID to establish the second test case. The application performs no such normalization. The same container isolation and private log policy apply to both cases.
+
 ## Isolation and lifetime
 
 `run.py` starts exactly one disposable firmware container with `--sim`, an explicit [synthetic config](simulator.yaml), an authored hardware identifier, and fresh temporary state. The upstream `--sim` switch forces the simulated driver before hardware initialization. Explicit configuration avoids host configuration discovery, disables BLE and UDP, and contains no serial, GPS, or device paths.

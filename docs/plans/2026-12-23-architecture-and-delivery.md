@@ -220,7 +220,7 @@ A design or a contract describes each of these, and no milestone builds it. The 
 
 | Item | Described in | Reason |
 | --- | --- | --- |
-| Node management | [Radio commands](../architecture/radio-commands.md) | The owner added this to the roadmap on December 29, 2026. Start with a fleet view of connection status, firmware versions, and last-seen times. Configuration edits require a verified administration path. |
+| Node management | [Node management plan and protocol inventories](node-management/README.md), [radio commands](../architecture/radio-commands.md) | The owner added this to the roadmap on December 29, 2026. The development checkout includes the passive fleet and a local Meshtastic name workflow verified with fictional fixtures and the upstream firmware simulator. Hardware qualification is pending. Other settings and protocols follow the staged plan. |
 | Remote administration, time synchronization of other nodes, and key maintenance | [Radio commands](../architecture/radio-commands.md) | Owner decision of December 24, 2026: unsupported until an authorized administration path exists |
 | Rules that read or answer direct messages | [Rules guide](../../backend/RULES.md) | Left out of 4b. Messaging has existed since 5b |
 | The source coverage of each conversation in the list, and search in message text | [Messages](../design/features/messages.md) | Left out of 5b. The `Messages` panel beside the map was left out too, and has existed since 6a |

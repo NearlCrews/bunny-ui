@@ -12,11 +12,13 @@ from bunnyui.services.analytics import AnalyticsService
 from bunnyui.services.auth import AuthService, actor_id
 from bunnyui.services.commands import CommandService
 from bunnyui.services.decoding import DecodingService
+from bunnyui.services.fleet import FleetService
 from bunnyui.services.history import HistoryService
 from bunnyui.services.identities import IdentityService
 from bunnyui.services.messages import MessageService
 from bunnyui.services.movements import MovementService
 from bunnyui.services.observations import ObservationService
+from bunnyui.services.owner_management import OwnerService
 from bunnyui.services.plugins import PluginLoader
 from bunnyui.services.publications import PublicationService
 from bunnyui.services.radio_setup import RadioSetupService
@@ -57,6 +59,8 @@ class Context:
     weather: WeatherService | None = None
     movements: MovementService | None = None
     radio_setup: RadioSetupService | None = None
+    fleet: FleetService | None = None
+    owner_management: OwnerService | None = None
 
     def principal(
         self,

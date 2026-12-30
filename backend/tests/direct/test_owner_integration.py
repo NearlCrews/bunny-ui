@@ -1,0 +1,195 @@
+"""A fictional TCP radio exercises the complete management path over its collection link."""
+
+import asyncio
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from bunnyui.domain.owner_management import OwnerProfile
+from bunnyui.domain.sources import mesh_node_id
+from bunnyui.runtime.composition import compose
+from bunnyui.runtime.config import Config
+from bunnyui.runtime.direct_source import DirectCollector
+from bunnyui.runtime.source_providers import SourceCollectorContext
+from bunnyui.runtime.spool import ObservationSpool
+from bunnyui.security.observation_fingerprints import HmacObservationFingerprinter
+from bunnyui.security.secrets import HpkeSecretOpener, MappingPrivateKeys
+from bunnyui.storage.database import Database
+from bunnyui.storage.models import RuntimeState
+from bunnyui_meshtastic.generated.meshtastic import admin_pb2, mesh_pb2, portnums_pb2
+
+from backend.tests.direct.fake_gateway import LOCAL, FakeGateway
+from backend.tests.direct.test_runtime import (
+    OBSERVATION_KEY,
+    SOURCE,
+    eventually,
+    project,
+    running,
+    seed,
+)
+from backend.tests.history_api.support import ORIGIN, Harness, open_harness
+
+
+class OwnerRadio(FakeGateway):
+    def __init__(self, disconnect_after_write: bool) -> None:
+        super().__init__()
+        self.disconnect_after_write = disconnect_after_write
+        self.owner = mesh_pb2.User(
+            id=f"!{LOCAL:08x}", long_name="Meadow", short_name="MDW", public_key=bytes(range(32))
+        )
+        self.requests: list[str] = []
+
+    def _handshake(self, nonce: int) -> list[mesh_pb2.FromRadio]:
+        frames = super()._handshake(nonce)
+        for value in frames:
+            if value.HasField("metadata"):
+                value.metadata.hw_model = mesh_pb2.PORTDUINO
+            elif value.HasField("node_info") and value.node_info.num == LOCAL:
+                value.node_info.user.CopyFrom(self.owner)
+                value.node_info.user.id = f"!{LOCAL:08x}"
+        return frames
+
+    async def on_command(self, writer: asyncio.StreamWriter, packet: mesh_pb2.MeshPacket) -> None:
+        assert packet.to == LOCAL and packet.decoded.portnum == portnums_pb2.ADMIN_APP
+        admin = admin_pb2.AdminMessage.FromString(packet.decoded.payload)
+        variant = admin.WhichOneof("payload_variant")
+        assert variant in {"get_owner_request", "set_owner"}
+        self.requests.append(variant)
+        frame = mesh_pb2.FromRadio()
+        frame.packet.to = LOCAL
+        setattr(frame.packet, "from", LOCAL)
+        response = frame.packet.decoded
+        response.request_id = packet.id
+        if variant == "get_owner_request":
+            response.portnum = portnums_pb2.ADMIN_APP
+            response.payload = admin_pb2.AdminMessage(
+                get_owner_response=self.owner
+            ).SerializeToString()
+        else:
+            self.owner.CopyFrom(admin.set_owner)
+            if self.disconnect_after_write:
+                writer.close()
+                return
+            response.portnum = portnums_pb2.ROUTING_APP
+            response.payload = mesh_pb2.Routing(
+                error_reason=mesh_pb2.Routing.NONE
+            ).SerializeToString()
+        await self.reply(writer, [frame])
+
+
+def post(harness: Harness, path: str, value: dict[str, str], status: int) -> dict[str, Any]:
+    reply = harness.client.post(
+        "/api/v1" + path,
+        headers={"Origin": ORIGIN, "Idempotency-Key": str(uuid4())},
+        json=value,
+    )
+    assert reply.status_code == status, reply.text
+    return reply.json()
+
+
+async def receipt(harness: Harness, job: dict[str, Any]) -> dict[str, Any]:
+    path = "/management/operations/" + job["id"]
+    await eventually(lambda: harness.read(path)["state"] in {"verified", "rejected", "unknown"})
+    return harness.read(path)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("disconnect_after_write", [False, True], ids=["readback", "lost-reply"])
+def test_name_read_preview_apply_and_device_readback(
+    database: Database, tmp_path: Path, disconnect_after_write: bool
+) -> None:
+    async def check() -> None:
+        async with OwnerRadio(disconnect_after_write) as radio:
+            repository = seed(database, radio.port)
+            source = repository.start_generation(SOURCE, 2)
+            with database.session() as session:
+                session.get_one(RuntimeState, 1).transmissions_paused = False
+            network = source.settings.network_id
+            profile = OwnerProfile(
+                SOURCE,
+                network,
+                f"!{LOCAL:08x}",
+                "tcp",
+                "127.0.0.1",
+                radio.port,
+                mesh_pb2.PORTDUINO,
+                "2.8.3.65961e2",
+            )
+            config = Config(
+                database.engine.url, "fixture", fixture_mode=False, owner_profiles=(profile,)
+            )
+            services = compose(config, database)
+            target = mesh_node_id(network, LOCAL)
+            base = f"/nodes/{target}/management"
+            context = SourceCollectorContext(
+                config,
+                database,
+                source,
+                HpkeSecretOpener(MappingPrivateKeys({})),
+                ObservationSpool(tmp_path, epoch=source.epoch),
+                lambda: True,
+                HmacObservationFingerprinter(OBSERVATION_KEY, "fixture"),
+            )
+            collector = services.source_providers.create_collector(context)
+            assert isinstance(collector, DirectCollector)
+            with open_harness(
+                database, owner_management_service=services.owner_management
+            ) as harness:
+                async with running(collector) as first:
+
+                    def ready() -> bool:
+                        project(database)
+                        response = harness.get(base)
+                        return response.status_code == 200 and response.json()["available"]
+
+                    await eventually(ready)
+                    assert radio.requests == []
+                    job = post(harness, base + "/reads", {"source_id": SOURCE}, 202)
+                    initial = await receipt(harness, job)
+                    assert initial["state"] == "verified", initial
+                    snapshot = initial["snapshot"]
+                    assert snapshot["long_name"] == "Meadow"
+                    edit = {
+                        "source_id": SOURCE,
+                        "revision": snapshot["revision"],
+                        "long_name": "Meadow Base",
+                    }
+                    preview = post(harness, base + "/previews", edit, 200)
+                    assert (preview["before"], preview["after"]) == ("Meadow", "Meadow Base")
+                    assert radio.requests == ["get_owner_request"]
+                    saved = await receipt(harness, post(harness, base + "/changes", edit, 202))
+                    if disconnect_after_write:
+                        assert saved["state"] == "unknown" and saved["snapshot"] is None, saved
+                        await asyncio.wait_for(asyncio.shield(first), 8)
+                        reconnect = services.source_providers.create_collector(
+                            replace(context, source=repository.start_generation(SOURCE, 2))
+                        )
+                        assert isinstance(reconnect, DirectCollector)
+                        async with running(reconnect):
+                            await eventually(ready)
+                            reread = await receipt(
+                                harness, post(harness, base + "/reads", {"source_id": SOURCE}, 202)
+                            )
+                            assert reread["snapshot"]["long_name"] == "Meadow Base"
+                        assert radio.requests == [
+                            "get_owner_request",
+                            "get_owner_request",
+                            "set_owner",
+                            "get_owner_request",
+                        ]
+                        assert radio.owner.long_name == "Meadow Base"
+                        return
+                    assert saved["state"] == "verified", saved
+                    assert saved["snapshot"]["long_name"] == radio.owner.long_name == "Meadow Base"
+                    assert radio.owner.short_name == "MDW"
+                    assert radio.requests == [
+                        "get_owner_request",
+                        "get_owner_request",
+                        "set_owner",
+                        "get_owner_request",
+                    ]
+                    assert radio.connections == 1
+
+    asyncio.run(check())

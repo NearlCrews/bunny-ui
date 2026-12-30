@@ -10,7 +10,7 @@ from sqlalchemy.engine import URL, Engine
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-SCHEMA_REVISION = "20261230_28"
+SCHEMA_REVISION = "20261230_30"
 # Lock timeout, deadlock, serialization failure, and statement timeout. A later try can work.
 RETRYABLE_STATES = frozenset({"55P03", "40P01", "40001", "57014"})
 

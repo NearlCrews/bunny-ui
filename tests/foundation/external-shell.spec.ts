@@ -749,6 +749,7 @@ test("reopens required expired-session dialog on Escape or close and completes r
 
   const dialog = page.locator("dialog.session-dialog");
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Password", { exact: true })).toBeFocused();
   await expect(page.getByTestId("foundation-workspace")).toHaveAttribute(
     "inert",
     "",

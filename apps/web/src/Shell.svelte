@@ -30,10 +30,14 @@
   import { type AnalysisSession, newSession } from "./shared/analysis-session";
   import { createAttention } from "./shared/attention.svelte";
   import { BASEMAP_STORAGE_KEY, readBasemap } from "./shared/basemap";
-  import { pageHeading, restoreFocusToHeading } from "./shared/focus";
   import { sentenceCase } from "./shared/format";
+  import { pageHeading, restoreFocusToHeading } from "./shared/focus";
   import type { Place } from "./rendering/contracts";
-  import { isPlainClick } from "./shared/navigation";
+  import {
+    fleetViewHref,
+    historicalFleetView,
+    isPlainClick,
+  } from "./shared/navigation";
   import type { Identity, Snapshot } from "./shared/types";
   import { onWritten } from "./shared/api";
   import { createUnsaved } from "./shared/unsaved";
@@ -65,6 +69,7 @@
         throw error;
       },
     );
+  const loadFleet = () => import("./features/fleet/Fleet.svelte");
   const loadAppearance = () => import("./features/settings/Appearance.svelte");
   const loadAccount = () => import("./features/settings/Account.svelte");
 
@@ -107,9 +112,11 @@
     : { context: emptyWorkspaceContext(), sanitized: false };
 
   let path = $state(location.pathname);
+  let historicalFleet = $state(historicalFleetView(location.search));
   let context = $state.raw<WorkspaceContext>(initial.context);
   let tall = $state(startsTall(location.pathname));
   let minimized = $state(false);
+  let fleetOrigin = $state<{ target: string; back: PanelLink } | null>(null);
   let advancedOpen = $state(false);
   let ruleName = $state("");
   let ruleDrafts = $state<RuleDrafts>({});
@@ -122,6 +129,7 @@
 
   const route = $derived(routeFor(path));
   const page = $derived(PAGES[route]);
+  const ownerPage = $derived(route === "fleet" && path.split("/").length > 4);
   const inPhone = $derived(
     route !== "not-found" && path.startsWith(PAGES.phone.path),
   );
@@ -187,6 +195,21 @@
         label: page.title,
         href: workspaceHref(route, { ...context, selection: null }),
       };
+    if (ownerPage) {
+      const details = path.split("/").slice(0, 4).join("/");
+      if (!canObserve)
+        return path.startsWith(details + "/activity/")
+          ? {
+              label: "Radio name",
+              href: fleetViewHref(details + "/settings/name", historicalFleet),
+            }
+          : { label: "Settings", href: PAGES.settings.path };
+      return {
+        label: "Radio details",
+        href: fleetViewHref(details, historicalFleet),
+      };
+    }
+    if (canObserve && path === fleetOrigin?.target) return fleetOrigin.back;
     const target = backFrom(path);
     if (!target) return null;
     // An open item leads to its list, not to itself.
@@ -238,6 +261,9 @@
     row("account", owner.username),
   ]);
   const advancedRows = $derived([
+    ...(canObserve
+      ? [row("fleet", "Connections, firmware, and last heard")]
+      : []),
     row("traffic", "Every packet that BunnyUI received"),
     row("links", "Who heard whom"),
     row("topology", "The mesh as a graph"),
@@ -323,6 +349,23 @@
   function showPage(target: string, moveFocus: boolean): void {
     const [pathname = "/map", search] = target.split("?", 2);
     const next = routeFor(pathname);
+    if (pathname === PAGES.fleet.path) fleetOrigin = null;
+    if (
+      next === "fleet" &&
+      route !== "fleet" &&
+      pathname !== PAGES.fleet.path
+    ) {
+      fleetOrigin =
+        isWorkspaceView(route) && context.selection?.kind === "node"
+          ? {
+              target: pathname,
+              back: {
+                label: mesh.node?.name ?? "Radio",
+                href: workspaceHref(route, context),
+              },
+            }
+          : null;
+    }
     if (next === "catalog") {
       location.assign(target);
       return;
@@ -332,6 +375,7 @@
     const url = isWorkspaceView(next) ? hrefOf(next) : target;
     if (url !== currentUrl()) history.pushState(null, "", url);
     path = pathname;
+    historicalFleet = historicalFleetView(search);
     minimized = false;
     tall = startsTall(pathname);
     void showTop(moveFocus);
@@ -347,7 +391,7 @@
     if (!isPlainClick(event) || !back) return;
     event.preventDefault();
     if (selectionOpen) mesh.back();
-    else visit(back.href.split("?")[0] || "/map");
+    else visit(back.href);
   }
 
   /** A link that no page handled itself. Without this, it loads the application again. */
@@ -498,6 +542,7 @@
       // The sheet keeps its height while a radio or a conversation closes.
       const moved = next !== route;
       path = location.pathname;
+      historicalFleet = historicalFleetView(location.search);
       minimized = false;
       if (isWorkspaceView(next)) {
         const parsed = parseWorkspaceUrl(location.search);
@@ -603,7 +648,7 @@
           {onexpired}
         />
       </FeatureBoundary>
-    {:else if route === "packets" && !canObserve}
+    {:else if (route === "packets" && !canObserve) || (route === "fleet" && (!active || (!canObserve && !(ownerPage && isAdmin))))}
       {@render needsMap()}
     {:else if route === "packets"}
       <LazyFeature
@@ -619,6 +664,19 @@
             {frozen}
             onnavigate={navigate}
             onrefresh={refreshAll}
+          />{/snippet}
+      </LazyFeature>
+    {:else if route === "fleet"}
+      <LazyFeature load={loadFleet} title={page.title} heading>
+        {#snippet children({ default: Fleet })}<Fleet
+            subpath={childId(path, "fleet")}
+            canAdd={isAdmin}
+            {canObserve}
+            canCommand={permissions.includes("radio:command")}
+            held={historicalFleet}
+            {permissionRevision}
+            onvisit={visit}
+            onnavigate={navigate}
           />{/snippet}
       </LazyFeature>
     {:else if route === "settings"}

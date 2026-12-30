@@ -21,6 +21,7 @@ from google.protobuf.message import DecodeError
 
 from bunnyui_meshtastic.cached_packets import cached_packet_kind
 from bunnyui_meshtastic.codec import decode_packet
+from bunnyui_meshtastic.command_wire import radio_generated
 from bunnyui_meshtastic.generated.meshtastic import (
     config_pb2,
     mesh_pb2,
@@ -141,6 +142,9 @@ class RadioSession:
         self.radio_time_untrusted = False
         self.ready = False
         self.firmware: str | None = None
+        self.firmware_reported_at: datetime | None = None
+        self.board: int | None = None
+        self.local_public_key: bytes | None = None
         self.node_id: int | None = None
         self.command_hop_limit: int | None = None
         self.command_tx_enabled: bool | None = None
@@ -177,6 +181,7 @@ class RadioSession:
         """
         if self._heard is not None:
             self._heard.clear()
+        self.local_public_key = None
         self._channels.clear()
         self._default_channel = None
         self.command_hop_limit = None
@@ -336,15 +341,6 @@ class RadioSession:
                 return True
         return False
 
-    @staticmethod
-    def _came_from_radio(packet: mesh_pb2.MeshPacket) -> bool:
-        """Accept only what the radio made itself, because anyone can send in its name."""
-        return (
-            packet.transport_mechanism == mesh_pb2.MeshPacket.TRANSPORT_INTERNAL
-            and not packet.via_mqtt
-            and not packet.HasField("rx_rssi")
-        )
-
     def _packet(
         self, packet: mesh_pb2.MeshPacket, at: datetime, *, cache_reason: str | None = None
     ) -> tuple[MeshObservation, ...]:
@@ -381,7 +377,7 @@ class RadioSession:
             cache_reason is None
             and reason in _OWN_REPORT_REASONS
             and getattr(packet, "from") == self.node_id
-            and self._came_from_radio(packet)
+            and radio_generated(packet)
         ):
             for metric in value.telemetry:
                 if metric.name == "channel_utilization":
@@ -431,6 +427,14 @@ class RadioSession:
         if self.node_id is None or node.num in {0, 0xFFFFFFFF}:
             self.last_reason = "node_before_identity"
             return ()
+        if (
+            self.pending_probe
+            and self._seen_identity
+            and node.num == self.node_id
+            and node.HasField("user")
+        ):
+            key = node.user.public_key
+            self.local_public_key = key if len(key) == 32 and any(key) else None
         self._remember_heard(node, at)
         result: list[MeshObservation] = []
         for field, port in (
@@ -563,6 +567,9 @@ class RadioSession:
             if self.firmware is not None and self.firmware != version:
                 self.ready = False
                 raise SessionError("radio_firmware_changed")
+            if self.pending_probe:
+                self.board = frame.metadata.hw_model or None
+                self.firmware_reported_at = received_at
             self.firmware = version
             self._seen_metadata = True
         elif variant == "config_complete_id":

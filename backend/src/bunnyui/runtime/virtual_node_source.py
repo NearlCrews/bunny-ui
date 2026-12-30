@@ -103,10 +103,12 @@ class VirtualNodeSource:
         owned: Callable[[], bool],
         *,
         clock: Callable[[], datetime] = utc_now,
+        settings_lock: asyncio.Lock | None = None,
     ) -> None:
         self._path, self._source, self._session = path, source, session
         self._queue, self._runtime, self._clock = queue, runtime, clock
         self._owned = owned
+        self._settings_lock = settings_lock or asyncio.Lock()
         self._capture, self._stored = SnapshotCapture(), StoredSettings()
         self._snapshot: ClientSnapshot | None = None
         self._channels: dict[int, str] = {}
@@ -211,7 +213,10 @@ class VirtualNodeSource:
             if isinstance(parsed, Transmission):
                 await self._submit(link, request, parsed)
             elif isinstance(parsed, Administration):
-                await self._administer(link, request, parsed)
+                if self._settings_lock.locked():
+                    raise CommandError("radio_busy", 409)
+                async with self._settings_lock:
+                    await self._administer(link, request, parsed)
             else:
                 raise CommandError("invalid_request")
         except (CommandError, VirtualNodeError, SourceError) as error:

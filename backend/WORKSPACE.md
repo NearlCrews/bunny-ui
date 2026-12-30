@@ -304,3 +304,31 @@ Context7 on December 23, 2026; it served current documentation because the pinne
 Explicit query-key rejection and domain catalog
 validation also protect direct service callers. Reference:
 [FastAPI query parameter models](https://fastapi.tiangolo.com/tutorial/query-param-models/).
+
+## Radio fleet
+
+`GET /api/v1/fleet` requires `observe:read`. It includes observed and enrolled node
+identities and verified local source identities before their first traffic. Use
+`GET /api/v1/fleet/{id}` with the exact BunnyUI ID for an individual radio.
+Both reads use stored evidence. They open no connection and enqueue no operation.
+
+The default page contains up to 25 records. Supply `limit` (1 to 500) and
+`page_cursor` for stable traversal ordered by ID. The response includes the
+full matching total, next cursor, and a projection-change indicator. Search
+matches literal text across the full inventory by radio name, native identity,
+or BunnyUI ID. Optional selectors are `protocol`, `network`, and
+`attachment=bound|other`. Bound means a configured direct session has verified
+the identity in its current source generation. A disconnected source can still
+have a bound identity. A source rename or reassignment cannot redirect a target.
+
+A connection path reports its source, transport, effective connection state, and
+last verified identity time. An observation path reports the source, transport,
+MQTT relay flag, and latest retained sender-attributable reception through it.
+The last-heard time excludes retained messages, cached contacts, and reports
+about neighbors. Missing evidence leaves fields empty. For each source, the
+fleet uses the timestamp of the firmware report to resolve an older claim.
+The last connection heartbeat does not refresh that timestamp. Conflicting
+versions with indeterminate ordering remain visible. Older session records can
+have a null report time. The fleet omits session firmware from TCP endpoints
+that could represent virtual radios. Administration uses the separate
+[local radio name API](COMMANDS.md#local-radio-name).

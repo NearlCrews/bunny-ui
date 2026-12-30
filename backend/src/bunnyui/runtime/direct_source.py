@@ -12,9 +12,11 @@ from typing import Any
 from bunnyui.domain.direct_sources import DirectSettings
 from bunnyui.domain.ingestion import DecodeResult, IngestionDelivery, MeshObservation
 from bunnyui.domain.observations import utc_now
+from bunnyui.domain.owner_management import OwnerProfile
 from bunnyui.domain.runtime_sources import RuntimeSource
 from bunnyui.domain.sources import RadioHealth, SourceError
 from bunnyui.runtime.command_dispatch import CommandDispatcher, uninterrupted
+from bunnyui.runtime.local_owner import LocalOwnerDriver
 from bunnyui.runtime.observation_collector import QUEUE_CAPACITY, ObservationCollector
 from bunnyui.runtime.radio_mqtt_proxy import RadioMqttProxy
 from bunnyui.runtime.spool import ObservationSpool
@@ -24,6 +26,7 @@ from bunnyui.security.observation_fingerprints import HmacObservationFingerprint
 from bunnyui.storage.commands import PostgresCommandRepository
 from bunnyui.storage.database import Database
 from bunnyui.storage.ingestion import PostgresIngestionRepository
+from bunnyui.storage.owner_management import PostgresOwnerManagement
 from bunnyui.storage.source_runtime import SourceRuntimeRepository
 from bunnyui.storage.virtual_nodes import PostgresVirtualNodeRepository
 from bunnyui_meshtastic.session import RadioSession, SessionError
@@ -49,6 +52,7 @@ class DirectCollector(ObservationCollector):
         fingerprinter: HmacObservationFingerprinter,
         bluetooth_reserved: bool = False,
         runtime_dir: Path | None = None,
+        owner_profiles: tuple[OwnerProfile, ...] = (),
     ) -> None:
         if not isinstance(source.settings, DirectSettings):
             raise SourceError("source_kind_mismatch")
@@ -70,6 +74,23 @@ class DirectCollector(ObservationCollector):
             self.settings.expected_node_id,
             retain_mqtt=self.settings.mqtt_command_radio or self.settings.mqtt_proxy_enabled,
         )
+        self._owner_stop: asyncio.Event | None = None
+        settings_lock = asyncio.Lock()
+        self._profiles = tuple(
+            profile for profile in owner_profiles if profile.source_id == source.id
+        )
+        self._owner = (
+            LocalOwnerDriver(
+                PostgresOwnerManagement(database, self._profiles),
+                source.generation,
+                source.epoch,
+                settings_lock,
+                self._owner_binding,
+                lambda: self._session.local_public_key,
+            )
+            if self._profiles and source.epoch
+            else None
+        )
         commands = PostgresCommandRepository(database)
         self._apps = VirtualNodeSource(
             socket_path(runtime_dir) if runtime_dir is not None else None,
@@ -78,6 +99,7 @@ class DirectCollector(ObservationCollector):
             commands,
             PostgresVirtualNodeRepository(database),
             self._owned,
+            settings_lock=settings_lock if self._owner else None,
         )
         self._commands = CommandDispatcher(
             commands,
@@ -86,6 +108,7 @@ class DirectCollector(ObservationCollector):
             self._owned,
             mqtt_connected=lambda: self._mqtt_proxy.connected,
             apps=self._apps,
+            settings_lock=settings_lock if self._owner else None,
         )
         self._mqtt_proxy = RadioMqttProxy(
             self.settings, self._session, self._owned, self._commands.broker_ack
@@ -94,6 +117,38 @@ class DirectCollector(ObservationCollector):
             self.health,
             transport=self.settings.transport,
             note="Waiting for a verified radio session.",
+        )
+
+    def _owner_binding(self) -> OwnerProfile | None:
+        session = self._session
+        if (
+            not self._owned()
+            or self._owner_stop is None
+            or self._owner_stop.is_set()
+            or self._apps.serving
+            or not session.ready
+            or session.pending_probe
+            or session.node_id is None
+            or session.board is None
+            or session.firmware is None
+            or self.settings.mqtt_proxy_enabled
+            or self.settings.mqtt_command_radio
+        ):
+            return None
+        return next(
+            (
+                profile
+                for profile in self._profiles
+                if profile.network_id == self.settings.network_id
+                and profile.native_id == f"!{session.node_id:08x}"
+                and profile.native_id == self.settings.expected_node_id
+                and profile.endpoint == self.settings.endpoint
+                and profile.port == self.settings.port
+                and profile.transport == self.settings.transport
+                and profile.board == session.board
+                and profile.firmware == session.firmware
+            ),
+            None,
         )
 
     @property
@@ -148,6 +203,7 @@ class DirectCollector(ObservationCollector):
 
     async def receive(self, stop: asyncio.Event) -> None:
         session = self._session
+        self._owner_stop = stop
         reader: asyncio.Task[bytes] | None = None
         commands: asyncio.Task[None] | None = None
         proxy: asyncio.Task[None] | None = None
@@ -168,6 +224,8 @@ class DirectCollector(ObservationCollector):
                 if not self.admission_allowed():
                     raise SourceError("supervisor_ownership_lost", 409)
                 self.transport_state = "handshake"
+                if self._owner is not None:
+                    self._owner.new_connection()
                 initial_request = session.start()
                 startup_retries = 2 if self.settings.transport == "serial" else 0
                 await link.write(initial_request)
@@ -191,10 +249,13 @@ class DirectCollector(ObservationCollector):
                         raise SourceError("radio_probe_timeout")
                     # After an app changed a setting, an earlier probe could still read the old
                     # value. The probe then waits until the radio had time to store the change.
+                    if self._owner is not None:
+                        await self._owner.poll(link)
                     reread_at = self._apps.reread_at
                     if (
                         session.ready
                         and not session.pending_probe
+                        and not (self._owner and self._owner.active)
                         and now >= (next_probe if reread_at is None else reread_at)
                         and self._owned()
                     ):
@@ -250,6 +311,8 @@ class DirectCollector(ObservationCollector):
                         continue
                     finally:
                         reader = None
+                    if self._owner is not None and await self._owner.receive(link, raw):
+                        continue
                     received_at = utc_now()
                     await self._limit_slow_probe(probe_started)
                     demotions_before = session.probe_demotions
@@ -324,6 +387,8 @@ class DirectCollector(ObservationCollector):
                         self.health,
                         radio_node_id=f"!{session.node_id:08x}" if session.node_id else None,
                         radio_firmware=session.firmware,
+                        radio_firmware_reported_at=session.firmware_reported_at,
+                        radio_board=session.board,
                         radio_hop_limit=session.command_hop_limit,
                         radio_tx_enabled=session.command_tx_enabled,
                         radio_modem_preset=session.modem_preset,
@@ -375,6 +440,8 @@ class DirectCollector(ObservationCollector):
         except (RadioTransportError, SessionError, SourceError) as error:
             failure = (error.code, utc_now())
         finally:
+            if self._owner is not None:
+                await uninterrupted(self._owner.close())
             tasks = [task for task in (proxy, commands, apps, reader, stopping) if task is not None]
             await uninterrupted(self._end_receive(tasks, failure, stop, initial))
 

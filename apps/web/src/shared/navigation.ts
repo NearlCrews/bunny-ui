@@ -5,3 +5,14 @@ export const isPlainClick = (event: MouseEvent): boolean =>
   !event.ctrlKey &&
   !event.shiftKey &&
   !event.altKey;
+
+export const FLEET_PATH = "/settings/radios";
+export const fleetHref = (id: string): string =>
+  `${FLEET_PATH}/${encodeURIComponent(id)}`;
+
+export function fleetViewHref(href: string, held: boolean): string {
+  return held ? `${href}?view=history` : href;
+}
+
+export const historicalFleetView = (query?: string): boolean =>
+  new URLSearchParams(query).get("view") === "history";

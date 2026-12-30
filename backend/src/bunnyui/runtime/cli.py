@@ -106,6 +106,8 @@ def run_role(role: str, config: Config, *, password_file: str | None = None) -> 
                 movement_service=services.movements,
                 radio_setup_service=services.radio_setup,
                 workspace_page_service=services.workspace_pages,
+                fleet_service=services.fleet,
+                owner_management_service=services.owner_management,
             )
             # The runs continue beside the API, so no request of a person waits for a model.
             analysis, ended = AnalysisWorker(services.questions), Event()

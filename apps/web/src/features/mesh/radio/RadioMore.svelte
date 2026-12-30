@@ -1,6 +1,10 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { isPlainClick } from "../../../shared/navigation";
+  import {
+    fleetHref,
+    fleetViewHref,
+    isPlainClick,
+  } from "../../../shared/navigation";
   import Advanced from "../../../ui/Advanced.svelte";
   import Button from "../../../ui/Button.svelte";
   import LinkRow from "../../../ui/LinkRow.svelte";
@@ -52,16 +56,26 @@
   onMount(() => {
     const pending = mesh.takeToolFocus(node.id);
     if (!pending) return;
-    const active = document.activeElement;
-    if (active !== document.body && active !== pending.opener) return;
+    const mayRestore = () => {
+      const active = document.activeElement;
+      return (
+        active === document.body ||
+        active === pending.opener ||
+        (pending.tool === "fleet" &&
+          active?.matches(
+            "#main, .app-panel-back, #page-heading, #mesh-inspector-heading",
+          ))
+      );
+    };
+    if (!mayRestore() && pending.tool !== "fleet") return;
     open = true;
     void tick().then(() => {
-      if (
-        document.activeElement !== active &&
-        document.activeElement !== document.body
-      )
-        return;
+      if (!mayRestore()) return;
       document.getElementById(`radio-tool-${pending.tool}`)?.focus();
+      if (pending.scroll !== undefined)
+        document
+          .querySelector(".app-panel-content")
+          ?.scrollTo(0, pending.scroll);
     });
   });
 </script>
@@ -71,6 +85,24 @@
       <Button onclick={onexplain}>Ask AI about this</Button>
     </div>{/if}
   <ul class="link-rows">
+    <LinkRow
+      id="radio-tool-fleet"
+      title="Manage radio"
+      detail="Connection and reported firmware"
+      href={fleetViewHref(
+        fleetHref(node.id),
+        mesh.paused || mesh.explicitRange || mesh.outside,
+      )}
+      onnavigate={(event, href) => {
+        if (!isPlainClick(event)) return;
+        event.preventDefault();
+        mesh.rememberFleetOpener(
+          node.id,
+          document.querySelector(".app-panel-content")?.scrollTop,
+        );
+        onvisit(href);
+      }}
+    />
     {#each rows as [tool, detail] (tool)}
       <LinkRow
         id={`radio-tool-${tool}`}

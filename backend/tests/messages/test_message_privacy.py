@@ -158,6 +158,8 @@ def complete(bench: RuleBench) -> Iterator[Complete]:
         source_service=found.sources,
         history_service=found.history,
         workspace_page_service=found.workspace_pages,
+        fleet_service=found.fleet,
+        owner_management_service=found.owner_management,
         identity_service=found.identities,
         command_service=found.commands,
         rule_service=found.rules,
@@ -185,7 +187,7 @@ CHECK = {"transport": "tcp", "endpoint": "radio.example.invalid"}
 
 
 def readable(
-    api: Api, command: str, rule: str, runs: list[dict[str, Any]]
+    api: Api, command: str, message_key: str, rule: str, runs: list[dict[str, Any]]
 ) -> Iterator[tuple[str, str]]:
     """Name every readable route of the contract, and a path that finds something."""
     now = api.bench.clock.now
@@ -193,6 +195,7 @@ def readable(
     values = {
         "{conversation_id}": [CHANNEL_ID, DIRECT_ID],
         "{command_id}": [command],
+        "{key}": [message_key],
         "{rule_id}": [rule],
         "{version}": ["1"],
         "{node_id}": [SENDER_ID],
@@ -220,7 +223,12 @@ def readable(
             name = "{" + parameter["name"] + "}"
             choices: list[str] | None = values.get(name) or parameter["schema"].get("enum")
             if name == "{id}":
-                choices = [SENDER_ID if "/nodes/" in route else NETWORK]
+                if "/nodes/" in route or "/fleet/" in route:
+                    choices = [SENDER_ID]
+                elif "/management/operations/" in route:
+                    choices = [command]
+                else:
+                    choices = [NETWORK]
             if parameter["in"] == "path":
                 assert choices, f"Add a value for {name} of {route}"
                 paths = [path.replace(name, value) for path in paths for value in choices]
@@ -242,10 +250,12 @@ def test_no_route_table_or_log_shows_text_without_its_permission(
     bench.settle()
     assert len(bench.runs(rule)) == 1
     hear(bench, direct_to=RADIO_NODES[RADIO_A], packet_id=9002, verified=True)
+    message_key = str(uuid4())
     sent = api.call(
         "POST",
         f"/conversations/{CHANNEL_ID}/messages",
         {"source_id": RADIO_A, "text": f"{SENTINEL} of a person", "epoch": bench.epoch},
+        key=message_key,
     )
     assert sent.status_code == 202, sent.text
     assert len(texts(bench)) == 3 and texts(bench, direct_key()) == [SENTINEL]
@@ -262,7 +272,7 @@ def test_no_route_table_or_log_shows_text_without_its_permission(
     command = bench.queued()[-1].id
     shown = 0
     found: set[str] = set()
-    for route, path in readable(api, command, rule.summary.id, runs):
+    for route, path in readable(api, command, message_key, rule.summary.id, runs):
         response = api.call("GET", path, headers=others)
         assert SENTINEL not in response.text, path
         if response.status_code == 200:
@@ -285,6 +295,7 @@ def test_no_route_table_or_log_shows_text_without_its_permission(
         assert refused.status_code == 403 and SENTINEL not in refused.text, path
     # The search has something to find, and most routes had something to say.
     assert shown == 3 and len(found) >= 30
+    assert {"/api/v1/fleet", "/api/v1/fleet/{id}", "/api/v1/nodes/{id}/management"} <= found
     assert {route for route in found if "/analysis/" in route} == {
         f"/api/v1/analysis/{name}"
         for name in (

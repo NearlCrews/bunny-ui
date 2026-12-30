@@ -10,6 +10,7 @@ from bunnyui.storage.evidence_tables import TRACEROUTE_RECEIPTS
 from bunnyui.storage.ingestion import ensure_ingestion_partitions
 from bunnyui.storage.migrations import migrate
 from bunnyui.storage.models import Base
+from bunnyui.storage.owner_operations import GRANTS
 from process_accounts import PASSWORDS, Accounts
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
@@ -60,7 +61,12 @@ def refused(database: Database, statement: str) -> bool:
 
 
 def test_every_table_has_a_decision() -> None:
-    assert set(RIGHTS) == {*Base.metadata.tables, TRACEROUTE_RECEIPTS.name, "alembic_version"}
+    assert set(RIGHTS) == {
+        *Base.metadata.tables,
+        TRACEROUTE_RECEIPTS.name,
+        GRANTS.name,
+        "alembic_version",
+    }
 
 
 def test_each_account_has_exactly_the_listed_rights(database: Database) -> None:

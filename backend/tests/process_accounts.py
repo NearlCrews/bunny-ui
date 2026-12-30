@@ -41,6 +41,7 @@ from bunnyui.storage.command_routes import PostgresCommandRoutes
 from bunnyui.storage.commands import PostgresCommandRepository
 from bunnyui.storage.database import Database
 from bunnyui.storage.decoding import PostgresDecodingRepository
+from bunnyui.storage.fleet import PostgresFleetRepository
 from bunnyui.storage.history import PostgresHistoryRepository
 from bunnyui.storage.identities import PostgresIdentityRepository
 from bunnyui.storage.ingestion import PostgresIngestionRepository, ensure_ingestion_partitions
@@ -48,6 +49,7 @@ from bunnyui.storage.messages import PostgresMessageRepository
 from bunnyui.storage.model_requests import PostgresModelRequests
 from bunnyui.storage.movements import PostgresMovementRepository
 from bunnyui.storage.observations import PostgresObservationRepository
+from bunnyui.storage.owner_management import PostgresOwnerManagement
 from bunnyui.storage.projector import Projector
 from bunnyui.storage.publications import PostgresPublicationRepository
 from bunnyui.storage.radio_setup import PostgresRadioChecks, PostgresRadioSetup
@@ -78,10 +80,12 @@ COMPONENTS: dict[Account, tuple[type, ...]] = {
         PostgresCommandRoutes,
         PostgresDecodingRepository,
         PostgresHistoryRepository,
+        PostgresFleetRepository,
         PostgresIdentityRepository,
         PostgresMessageRepository,
         PostgresMovementRepository,
         PostgresObservationRepository,
+        PostgresOwnerManagement,
         PostgresPublicationRepository,
         PostgresRadioSetup,
         PostgresRuleRepository,
@@ -108,6 +112,11 @@ COMPONENTS: dict[Account, tuple[type, ...]] = {
     ),
 }
 METHODS: dict[type, dict[str, Account]] = {
+    PostgresOwnerManagement: {
+        "claim": Account.CONNECTORS,
+        "advance": Account.CONNECTORS,
+        "finish": Account.CONNECTORS,
+    },
     PostgresCommandRepository: {
         "sweep": Account.WORKER,
         "claim_next": Account.CONNECTORS,

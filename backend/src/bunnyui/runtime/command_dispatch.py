@@ -65,10 +65,12 @@ class CommandDispatcher:
         *,
         poll_seconds: float = 2,
         clock: Callable[[], datetime] = utc_now,
+        settings_lock: asyncio.Lock | None = None,
         mqtt_connected: Callable[[], bool] = lambda: False,
         apps: AppMessages | None = None,
     ) -> None:
         self._repository, self._source, self._session = repository, source, session
+        self._settings_lock = settings_lock or asyncio.Lock()
         self._owned, self._poll_seconds, self._clock = owned, poll_seconds, clock
         self._mqtt_connected, self._apps = mqtt_connected, apps
         # The radio of the latest claim or settlement. Its dispatches still need an end when
@@ -332,7 +334,9 @@ class CommandDispatcher:
                     # Collection continues; no bytes are written after an uncertain DB result.
                     with contextlib.suppress(SQLAlchemyError, CommandError):
                         await self._settle(self._held, epoch)
-                        await self._send_next(writer, stop, epoch)
+                        if not self._settings_lock.locked():
+                            async with self._settings_lock:
+                                await self._send_next(writer, stop, epoch)
                 await self._pause(stop)
         except RadioTransportError:
             # The transport closes both directions on a failed write; the reader detects it.

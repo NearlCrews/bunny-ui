@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { Identity } from "../../shared/types";
-  import AuthGate from "./AuthGate.svelte";
+  import LazyFeature from "../../ui/LazyFeature.svelte";
+  const loadAuth = () => import("./AuthGate.svelte");
 
   let {
     username,
@@ -34,17 +35,19 @@
 <dialog
   class="session-dialog"
   bind:this={dialog}
-  aria-labelledby="auth-heading"
+  aria-label="Sign in to continue"
   oncancel={(event) => {
     event.preventDefault();
     queueMicrotask(reopenIfRequired);
   }}
   onclose={reopenIfRequired}
 >
-  <AuthGate
-    mode="signin"
-    expired
-    initialUsername={username}
-    onauthenticated={handleAuthenticated}
-  />
+  <LazyFeature load={loadAuth} title="Sign in to continue">
+    {#snippet children({ default: AuthGate })}<AuthGate
+        mode="signin"
+        expired
+        initialUsername={username}
+        onauthenticated={handleAuthenticated}
+      />{/snippet}
+  </LazyFeature>
 </dialog>

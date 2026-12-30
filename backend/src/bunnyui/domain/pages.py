@@ -12,11 +12,23 @@ from bunnyui.domain.identity_views import LinkedIdentityScope
 from bunnyui.domain.observations import Cursor, InvalidCursor, require_utc
 from bunnyui.domain.workspace import TimeRange, WorkspaceFilters, WorkspaceQuery
 
-PageKind = Literal["nodes", "links", "traffic", "receptions", "sources", "networks", "rollups"]
+PageKind = Literal[
+    "nodes", "links", "traffic", "receptions", "sources", "networks", "rollups", "fleet"
+]
 MAX_PAGE_SIZE = 500
 MAX_PAGE_TOKEN = 4096
-_KINDS = frozenset({"nodes", "links", "traffic", "receptions", "sources", "networks", "rollups"})
-_KEY_LENGTHS = {"nodes": 1, "links": 5, "traffic": 2, "receptions": 3, "sources": 1, "networks": 1}
+_KINDS = frozenset(
+    {"nodes", "links", "traffic", "receptions", "sources", "networks", "rollups", "fleet"}
+)
+_KEY_LENGTHS = {
+    "nodes": 1,
+    "links": 5,
+    "traffic": 2,
+    "receptions": 3,
+    "sources": 1,
+    "networks": 1,
+    "fleet": 1,
+}
 
 
 class InvalidPageToken(ValueError):

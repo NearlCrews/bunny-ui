@@ -111,6 +111,7 @@ class ScriptedSession:
         self.ready = False
         self.public_key: str | None = None
         self.firmware: str | None = None
+        self.firmware_reported_at: datetime | None = None
         self.last_reason: str | None = None
         self.liveness_sequence = 0
         self.invalid_records = self.startup_dropped = self.packet_log_records_seen = 0
@@ -140,6 +141,7 @@ class ScriptedSession:
     async def consume(self, payload: bytes, at: datetime) -> tuple[MeshObservation, ...]:
         if payload == b"verify":
             self.public_key, self.firmware, self.ready = KEY, "1.19.0", True
+            self.firmware_reported_at = at
             self.liveness_sequence += 1
             released, self.buffered = tuple(self.buffered), []
             return released

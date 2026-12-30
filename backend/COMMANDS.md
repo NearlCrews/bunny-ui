@@ -55,3 +55,46 @@ Run the focused command suites with owned PostgreSQL and broker fixtures, then t
 Routine local configuration probes suspend new dispatch and proxy forwarding while keeping an unchanged-policy broker session connected. Bounded queues retain in-flight broker traffic; changed policies discard old queued work. Only already-dispatched requests can use the narrow probe-overlap reply path, with request, source, generation, target, reception, and response-window checks. General ingestion keeps its conservative cache classification.
 
 The owning dispatcher drains received evidence before ending a response period or publishing inactive health. Global maintenance settles lost, superseded, or silent owners as unknown rather than racing a live owner's timely evidence. Source command/proxy authority is checked against the locked saved settings after exact idempotent recovery. Appended schema revision 15 retains full public identifiers in audit; downgrading to an 80-character audit schema refuses retained longer targets instead of truncating them.
+
+## Local radio name
+
+Find a target in the [read-only radio fleet](WORKSPACE.md#radio-fleet). Use its exact BunnyUI ID for management requests. The [OpenAPI contract](../contracts/foundation-openapi.json) lists the request and response fields.
+
+`GET /api/v1/nodes/{id}/management` requires `admin`. It returns stored
+availability, the selected source, the latest safe name and revision where
+available, and the caller's latest operation ID. Production currently has no
+qualified owner-name profile. The accepted test path uses an explicitly injected
+fictional source, network, native identity, endpoint, transport, board, and build. The [firmware simulator](../experiments/firmware-simulator/README.md#verify-a-local-radio-name-change) independently verifies the owner exchange.
+
+A deliberate `POST /api/v1/nodes/{id}/management/reads` takes `source_id`.
+`POST .../previews` takes `source_id`, `revision`, and `long_name` and returns
+the before and after names without contacting the radio. A preview requires
+`admin`. Submit the reviewed fields to `POST .../changes` to queue the edit.
+Reads and changes require both `admin` and `radio:command` and a UUID
+`Idempotency-Key` header. A name can contain up to 24 UTF-8 bytes. The service
+rejects blank names, control characters, and unchanged names. A revision is
+usable for five minutes in the same installation, generation, and source profile.
+
+Inspect `GET /api/v1/management/operations/{id}` or recover the original receipt
+with `GET /api/v1/nodes/{id}/management/operations/by-key/{uuid}`. Only the
+original actor with `admin` can read the receipt. The same actor with both
+permissions can cancel a queued operation by posting to its `cancel` subresource
+with an idempotency key. Readiness and receipt queries transmit nothing.
+The service permits one active operation per target and six recent operations
+per source per minute. Operations have a deadline of at most 60 seconds. A
+queued edit also expires with its reviewed reading. Canceling an edit before
+dispatch preserves the last verified reading. Receipts follow the shared
+command queue's 90-day history retention. Schema revision 30 refuses a
+downgrade while management receipts remain, because older versions cannot
+decode them. Restore a compatible pre-upgrade backup if rollback is necessary.
+
+The source owner checks the pause, identity, generation, profile, and caller's
+current permissions before each frame. It rereads the complete owner record
+before the write, changes only the long name, and verifies the returned owner
+record independently. An ambiguous write has an unknown outcome. A deliberate
+read can recover the current state. Settings receipts are excluded from legacy
+diagnostic lists, details, and cancellation, including message-only access.
+
+A verified read can return `rename_blocked_reason=owner_name_read_only` when a
+radio retains an older owner ID. Such a radio would replace that ID while saving
+a name. The server blocks preview and apply and keeps the read available.

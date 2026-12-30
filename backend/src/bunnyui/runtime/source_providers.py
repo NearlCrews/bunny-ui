@@ -225,6 +225,7 @@ def create_direct_collector(context: SourceCollectorContext) -> ConfiguredSource
         fingerprinter=context.fingerprinter,
         bluetooth_reserved=reserved,
         runtime_dir=context.config.runtime_dir,
+        owner_profiles=context.config.owner_profiles,
     )
 
 

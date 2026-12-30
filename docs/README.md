@@ -6,6 +6,7 @@ Start with the [user guide](user-guide/README.md) or the [quick start for your o
 
 - [Deployment and recovery](../deploy/README.md)
 - [Meshtastic MQTT](../backend/MQTT.md), [direct radios](../backend/DIRECT.md), and [MeshCore sources](../backend/MESHCORE.md)
+- [Radio management user guide](user-guide/radio-management.md) and [feature design](design/features/radio-management.md)
 - [Radio commands](../backend/COMMANDS.md), [rules](../backend/RULES.md), and [messages](../backend/MESSAGES.md)
 - [Meshtastic virtual nodes](../backend/VIRTUAL_NODES.md) and [Tailscale publication](../backend/PUBLICATIONS.md)
 - [Mesh analysis and weather](../backend/ANALYSIS.md) and [history and retention](../backend/HISTORY.md)
@@ -22,6 +23,7 @@ Start with the [user guide](user-guide/README.md) or the [quick start for your o
 ## Planning and release
 
 - [Delivery plan and milestone criteria](plans/2026-12-23-architecture-and-delivery.md)
+- [Node management plan and protocol inventories](plans/node-management/README.md)
 - [Project plan and decision register](plans/2026-12-22-project-plan.md)
 - [Container release workflow](../deploy/RELEASING.md)
 - [Stack verification](research/2026-12-23-stack-verification.md) and [initial technology options](research/2026-12-22-technology-options.md)

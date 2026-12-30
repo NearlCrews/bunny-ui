@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import uuid
+from importlib.util import find_spec
 from pathlib import Path
 
 RECIPE = Path(__file__).resolve().parent
@@ -21,7 +22,33 @@ def docker(*arguments: str, timeout: int = 120) -> subprocess.CompletedProcess[s
     )
 
 
-def capture() -> None:
+def owner_test_mounts() -> list[str]:
+    # Only the locked protobuf runtime and public application modules enter the capture namespace.
+    spec = find_spec("google.protobuf")
+    if spec is None or spec.origin is None:
+        raise ValueError("The name test requires the project's locked Python dependencies.")
+    protobuf = Path(spec.origin).resolve().parent
+    paths = [
+        (protobuf, "/binding/google/protobuf"),
+        (PROJECT / "backend/src/bunnyui", "/binding/bunnyui"),
+        (PROJECT / "plugins/meshtastic/bunnyui_meshtastic", "/binding/bunnyui_meshtastic"),
+        (
+            PROJECT / "plugins/meshtastic_direct/bunnyui_meshtastic_direct",
+            "/binding/bunnyui_meshtastic_direct",
+        ),
+    ]
+    mounts = [
+        "--env",
+        "PYTHONPATH=/binding",
+        "--env",
+        "PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION=python",
+    ]
+    for source, target in paths:
+        mounts.extend(["--mount", f"type=bind,src={source},dst={target},readonly"])
+    return mounts
+
+
+def capture(*, owner_test: bool = False) -> None:
     os.umask(0o077)
     root = PROJECT / ".cache/bunny-ui/firmware-simulator/captures"
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -55,6 +82,7 @@ def capture() -> None:
         "--label",
         "org.bunnyui.experiment=firmware-simulator",
     ]
+    owner_mounts = owner_test_mounts() if owner_test else []
     started = False
     try:
         docker(
@@ -108,8 +136,9 @@ def capture() -> None:
             f"type=bind,src={output},dst=/captures",
             "--entrypoint",
             "python",
+            *owner_mounts,
             PINS["capture_runtime"]["image"],
-            "/recipe/capture.py",
+            "/recipe/owner_name.py" if owner_test else "/recipe/capture.py",
             timeout=105,
         )
         print(result.stdout.strip())
@@ -136,7 +165,7 @@ def capture() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["pull", "capture"])
+    parser.add_argument("action", choices=["pull", "capture", "owner-name"])
     arguments = parser.parse_args()
     try:
         if arguments.action == "pull":
@@ -147,7 +176,7 @@ def main() -> None:
                     ).stdout
                 )
         else:
-            capture()
+            capture(owner_test=arguments.action == "owner-name")
     except subprocess.CalledProcessError as error:
         print(error.stderr, file=sys.stderr)
         raise SystemExit(error.returncode) from error

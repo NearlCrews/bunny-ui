@@ -13,11 +13,13 @@ from bunnyui.api import (
     commands,
     decoding,
     exports,
+    fleet,
     history,
     identities,
     messages,
     movements,
     observations,
+    owner_management,
     publications,
     radio_setup,
     rules,
@@ -37,11 +39,13 @@ from bunnyui.services.analytics import AnalyticsService
 from bunnyui.services.auth import AuthService
 from bunnyui.services.commands import CommandService
 from bunnyui.services.decoding import DecodingService
+from bunnyui.services.fleet import FleetService
 from bunnyui.services.history import HistoryService
 from bunnyui.services.identities import IdentityService
 from bunnyui.services.messages import MessageService
 from bunnyui.services.movements import MovementService
 from bunnyui.services.observations import ObservationService
+from bunnyui.services.owner_management import OwnerService
 from bunnyui.services.plugins import PluginLoader
 from bunnyui.services.publications import PublicationService
 from bunnyui.services.radio_setup import RadioSetupService
@@ -64,6 +68,8 @@ def create_app(
     allow_insecure_http: bool = False,
     ready: Callable[[], bool] = lambda: True,
     static_dir: Path | None = None,
+    fleet_service: FleetService | None = None,
+    owner_management_service: OwnerService | None = None,
     source_service: SourceService | None = None,
     history_service: HistoryService | None = None,
     workspace_page_service: WorkspacePageService | None = None,
@@ -98,6 +104,8 @@ def create_app(
         ready=ready,
         secure_cookie=origin.scheme == "https",
         sources=source_service,
+        fleet=fleet_service,
+        owner_management=owner_management_service,
         history=history_service,
         workspace_pages=workspace_page_service,
         identities=identity_service,
@@ -134,6 +142,8 @@ def create_app(
     # Before the detail lists, whose path also matches any other name.
     app.include_router(movements.router(context))
     app.include_router(workspace_pages.router(context))
+    app.include_router(fleet.router(context))
+    app.include_router(owner_management.router(context))
     app.include_router(exports.router(context))
     app.include_router(identities.router(context))
     app.include_router(commands.router(context))

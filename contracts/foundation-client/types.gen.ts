@@ -2126,6 +2126,100 @@ export type FindingView = {
 };
 
 /**
+ * FleetFirmware
+ */
+export type FleetFirmware = {
+    /**
+     * Reported At
+     */
+    reported_at: string | null;
+    /**
+     * Source Id
+     */
+    source_id: string;
+    /**
+     * Version
+     */
+    version: string;
+};
+
+/**
+ * FleetRadio
+ */
+export type FleetRadio = {
+    /**
+     * Firmware Reports
+     */
+    firmware_reports: Array<FleetFirmware>;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Last Heard At
+     */
+    last_heard_at: string | null;
+    /**
+     * Management
+     */
+    management?: 'observation_only';
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Native Id
+     */
+    native_id: string | null;
+    /**
+     * Network Id
+     */
+    network_id: string;
+    /**
+     * Protocol
+     */
+    protocol: 'meshtastic' | 'meshcore';
+    /**
+     * Sources
+     */
+    sources: Array<FleetSource>;
+};
+
+/**
+ * FleetSource
+ */
+export type FleetSource = {
+    /**
+     * Kind
+     */
+    kind: 'connection' | 'observation';
+    /**
+     * Reported At
+     */
+    reported_at: string | null;
+    /**
+     * Source Id
+     */
+    source_id: string;
+    /**
+     * Source Name
+     */
+    source_name: string;
+    /**
+     * State
+     */
+    state: string | null;
+    /**
+     * Transport
+     */
+    transport: string;
+    /**
+     * Via Mqtt
+     */
+    via_mqtt?: boolean;
+};
+
+/**
  * FoundRadio
  *
  * What a radio says about itself before BunnyUI opens it. All of it is unproven.
@@ -3772,6 +3866,152 @@ export type OpenConversationInput = {
 export type Operation = 'traceroute' | 'request_node_info' | 'request_position' | 'request_telemetry' | 'request_neighbor_info' | 'channel_tapback' | 'channel_reply' | 'channel_text' | 'direct_text';
 
 /**
+ * OwnerEditInput
+ */
+export type OwnerEditInput = {
+    /**
+     * Long Name
+     */
+    long_name: string;
+    /**
+     * Revision
+     */
+    revision: string;
+    /**
+     * Source Id
+     */
+    source_id: string;
+};
+
+/**
+ * OwnerManagement
+ */
+export type OwnerManagement = {
+    /**
+     * Available
+     */
+    available: boolean;
+    /**
+     * Last Operation Id
+     */
+    last_operation_id: string | null;
+    /**
+     * Reason
+     */
+    reason: string | null;
+    snapshot: OwnerSnapshot | null;
+    /**
+     * Source Id
+     */
+    source_id: string | null;
+    /**
+     * Source Name
+     */
+    source_name: string | null;
+    /**
+     * Target Id
+     */
+    target_id: string;
+};
+
+/**
+ * OwnerOperation
+ */
+export type OwnerOperation = {
+    /**
+     * Action
+     */
+    action: 'read' | 'rename';
+    /**
+     * Code
+     */
+    code: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Expires At
+     */
+    expires_at: string;
+    /**
+     * Id
+     */
+    id: string;
+    snapshot: OwnerSnapshot | null;
+    /**
+     * Source Id
+     */
+    source_id: string;
+    /**
+     * State
+     */
+    state: 'queued' | 'reading' | 'writing' | 'checking' | 'verified' | 'rejected' | 'unknown' | 'canceled';
+    /**
+     * Target Id
+     */
+    target_id: string;
+};
+
+/**
+ * OwnerPreview
+ */
+export type OwnerPreview = {
+    /**
+     * After
+     */
+    after: string;
+    /**
+     * Before
+     */
+    before: string;
+    /**
+     * Revision
+     */
+    revision: string;
+    /**
+     * Source Id
+     */
+    source_id: string;
+    /**
+     * Target Id
+     */
+    target_id: string;
+};
+
+/**
+ * OwnerReadInput
+ */
+export type OwnerReadInput = {
+    /**
+     * Source Id
+     */
+    source_id: string;
+};
+
+/**
+ * OwnerSnapshot
+ */
+export type OwnerSnapshot = {
+    /**
+     * Long Name
+     */
+    long_name: string;
+    /**
+     * Read At
+     */
+    read_at: string;
+    /**
+     * Rename Blocked Reason
+     */
+    rename_blocked_reason?: string | null;
+    /**
+     * Revision
+     */
+    revision: string;
+};
+
+/**
  * Page
  */
 export type PageDetailRow = {
@@ -3787,6 +4027,34 @@ export type PageDetailRow = {
      * Items
      */
     items: Array<DetailRow>;
+    linked_identity?: LinkedIdentityScope | null;
+    /**
+     * Next Cursor
+     */
+    next_cursor: string | null;
+    range?: TimeRange | null;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * Page
+ */
+export type PageFleetRadio = {
+    /**
+     * Changed Since Start
+     */
+    changed_since_start: boolean;
+    /**
+     * Cursor
+     */
+    cursor: string;
+    /**
+     * Items
+     */
+    items: Array<FleetRadio>;
     linked_identity?: LinkedIdentityScope | null;
     /**
      * Next Cursor
@@ -6319,6 +6587,10 @@ export type SourceHealth = {
      */
     probe_started_at?: string | null;
     /**
+     * Radio Board
+     */
+    radio_board?: number | null;
+    /**
      * Radio Channel Indices
      */
     radio_channel_indices?: Array<number>;
@@ -6340,6 +6612,10 @@ export type SourceHealth = {
      * Radio Firmware
      */
     radio_firmware?: string | null;
+    /**
+     * Radio Firmware Reported At
+     */
+    radio_firmware_reported_at?: string | null;
     /**
      * Radio Hop Limit
      */
@@ -11888,6 +12164,144 @@ export type ExportApiV1ExportsKindGetResponses = {
 
 export type ExportApiV1ExportsKindGetResponse = ExportApiV1ExportsKindGetResponses[keyof ExportApiV1ExportsKindGetResponses];
 
+export type FleetApiV1FleetGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Search
+         */
+        search?: string;
+        /**
+         * Protocol
+         */
+        protocol?: 'meshtastic' | 'meshcore' | null;
+        /**
+         * Network
+         */
+        network?: string | null;
+        /**
+         * Attachment
+         */
+        attachment?: 'bound' | 'other' | null;
+        limit?: number;
+        page_cursor?: string;
+    };
+    url: '/api/v1/fleet';
+};
+
+export type FleetApiV1FleetGetErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type FleetApiV1FleetGetError = FleetApiV1FleetGetErrors[keyof FleetApiV1FleetGetErrors];
+
+export type FleetApiV1FleetGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: PageFleetRadio;
+};
+
+export type FleetApiV1FleetGetResponse = FleetApiV1FleetGetResponses[keyof FleetApiV1FleetGetResponses];
+
+export type RadioApiV1FleetIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/fleet/{id}';
+};
+
+export type RadioApiV1FleetIdGetErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type RadioApiV1FleetIdGetError = RadioApiV1FleetIdGetErrors[keyof RadioApiV1FleetIdGetErrors];
+
+export type RadioApiV1FleetIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: FleetRadio;
+};
+
+export type RadioApiV1FleetIdGetResponse = RadioApiV1FleetIdGetResponses[keyof RadioApiV1FleetIdGetResponses];
+
 export type LinkApiV1IdentityLinksPostData = {
     body: IdentityLinkInput;
     headers: {
@@ -12206,6 +12620,136 @@ export type StoreAccessKeyApiV1IntegrationsTailscalePutResponses = {
 };
 
 export type StoreAccessKeyApiV1IntegrationsTailscalePutResponse = StoreAccessKeyApiV1IntegrationsTailscalePutResponses[keyof StoreAccessKeyApiV1IntegrationsTailscalePutResponses];
+
+export type OwnerOperationApiV1ManagementOperationsIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/management/operations/{id}';
+};
+
+export type OwnerOperationApiV1ManagementOperationsIdGetErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type OwnerOperationApiV1ManagementOperationsIdGetError = OwnerOperationApiV1ManagementOperationsIdGetErrors[keyof OwnerOperationApiV1ManagementOperationsIdGetErrors];
+
+export type OwnerOperationApiV1ManagementOperationsIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnerOperation;
+};
+
+export type OwnerOperationApiV1ManagementOperationsIdGetResponse = OwnerOperationApiV1ManagementOperationsIdGetResponses[keyof OwnerOperationApiV1ManagementOperationsIdGetResponses];
+
+export type CancelOwnerApiV1ManagementOperationsIdCancelPostData = {
+    body?: never;
+    headers: {
+        /**
+         * UUID retained for this credential and operation for 24 hours.
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/management/operations/{id}/cancel';
+};
+
+export type CancelOwnerApiV1ManagementOperationsIdCancelPostErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type CancelOwnerApiV1ManagementOperationsIdCancelPostError = CancelOwnerApiV1ManagementOperationsIdCancelPostErrors[keyof CancelOwnerApiV1ManagementOperationsIdCancelPostErrors];
+
+export type CancelOwnerApiV1ManagementOperationsIdCancelPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnerOperation;
+};
+
+export type CancelOwnerApiV1ManagementOperationsIdCancelPostResponse = CancelOwnerApiV1ManagementOperationsIdCancelPostResponses[keyof CancelOwnerApiV1ManagementOperationsIdCancelPostResponses];
 
 export type MeshcoreSourcesApiV1MeshcoreSourcesGetData = {
     body?: never;
@@ -13299,6 +13843,332 @@ export type NodeDataApiV1NodesIdDataGetResponses = {
 };
 
 export type NodeDataApiV1NodesIdDataGetResponse = NodeDataApiV1NodesIdDataGetResponses[keyof NodeDataApiV1NodesIdDataGetResponses];
+
+export type OwnerManagementApiV1NodesIdManagementGetData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/nodes/{id}/management';
+};
+
+export type OwnerManagementApiV1NodesIdManagementGetErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type OwnerManagementApiV1NodesIdManagementGetError = OwnerManagementApiV1NodesIdManagementGetErrors[keyof OwnerManagementApiV1NodesIdManagementGetErrors];
+
+export type OwnerManagementApiV1NodesIdManagementGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnerManagement;
+};
+
+export type OwnerManagementApiV1NodesIdManagementGetResponse = OwnerManagementApiV1NodesIdManagementGetResponses[keyof OwnerManagementApiV1NodesIdManagementGetResponses];
+
+export type ChangeOwnerApiV1NodesIdManagementChangesPostData = {
+    body: OwnerEditInput;
+    headers: {
+        /**
+         * UUID retained for this credential and operation for 24 hours.
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/nodes/{id}/management/changes';
+};
+
+export type ChangeOwnerApiV1NodesIdManagementChangesPostErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type ChangeOwnerApiV1NodesIdManagementChangesPostError = ChangeOwnerApiV1NodesIdManagementChangesPostErrors[keyof ChangeOwnerApiV1NodesIdManagementChangesPostErrors];
+
+export type ChangeOwnerApiV1NodesIdManagementChangesPostResponses = {
+    /**
+     * Successful Response
+     */
+    202: OwnerOperation;
+};
+
+export type ChangeOwnerApiV1NodesIdManagementChangesPostResponse = ChangeOwnerApiV1NodesIdManagementChangesPostResponses[keyof ChangeOwnerApiV1NodesIdManagementChangesPostResponses];
+
+export type OwnerByKeyApiV1NodesIdManagementOperationsByKeyKeyGetData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+        /**
+         * Key
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/api/v1/nodes/{id}/management/operations/by-key/{key}';
+};
+
+export type OwnerByKeyApiV1NodesIdManagementOperationsByKeyKeyGetErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type OwnerByKeyApiV1NodesIdManagementOperationsByKeyKeyGetError = OwnerByKeyApiV1NodesIdManagementOperationsByKeyKeyGetErrors[keyof OwnerByKeyApiV1NodesIdManagementOperationsByKeyKeyGetErrors];
+
+export type OwnerByKeyApiV1NodesIdManagementOperationsByKeyKeyGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnerOperation;
+};
+
+export type OwnerByKeyApiV1NodesIdManagementOperationsByKeyKeyGetResponse = OwnerByKeyApiV1NodesIdManagementOperationsByKeyKeyGetResponses[keyof OwnerByKeyApiV1NodesIdManagementOperationsByKeyKeyGetResponses];
+
+export type PreviewOwnerApiV1NodesIdManagementPreviewsPostData = {
+    body: OwnerEditInput;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/nodes/{id}/management/previews';
+};
+
+export type PreviewOwnerApiV1NodesIdManagementPreviewsPostErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type PreviewOwnerApiV1NodesIdManagementPreviewsPostError = PreviewOwnerApiV1NodesIdManagementPreviewsPostErrors[keyof PreviewOwnerApiV1NodesIdManagementPreviewsPostErrors];
+
+export type PreviewOwnerApiV1NodesIdManagementPreviewsPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnerPreview;
+};
+
+export type PreviewOwnerApiV1NodesIdManagementPreviewsPostResponse = PreviewOwnerApiV1NodesIdManagementPreviewsPostResponses[keyof PreviewOwnerApiV1NodesIdManagementPreviewsPostResponses];
+
+export type ReadOwnerApiV1NodesIdManagementReadsPostData = {
+    body: OwnerReadInput;
+    headers: {
+        /**
+         * UUID retained for this credential and operation for 24 hours.
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/nodes/{id}/management/reads';
+};
+
+export type ReadOwnerApiV1NodesIdManagementReadsPostErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type ReadOwnerApiV1NodesIdManagementReadsPostError = ReadOwnerApiV1NodesIdManagementReadsPostErrors[keyof ReadOwnerApiV1NodesIdManagementReadsPostErrors];
+
+export type ReadOwnerApiV1NodesIdManagementReadsPostResponses = {
+    /**
+     * Successful Response
+     */
+    202: OwnerOperation;
+};
+
+export type ReadOwnerApiV1NodesIdManagementReadsPostResponse = ReadOwnerApiV1NodesIdManagementReadsPostResponses[keyof ReadOwnerApiV1NodesIdManagementReadsPostResponses];
 
 export type ClearPositionApiV1NodesIdPositionOverrideDeleteData = {
     body?: never;

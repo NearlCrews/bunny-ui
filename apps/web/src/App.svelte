@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import AuthGate from "./features/auth/AuthGate.svelte";
+  const loadAuth = () => import("./features/auth/AuthGate.svelte");
   import ExpiredSession from "./features/auth/ExpiredSession.svelte";
   import { connectMeshStream, type MeshStream } from "./live/client";
   import { sessionNotices } from "./live/session-notices";
@@ -289,10 +289,15 @@
       This connection is not encrypted. Use an HTTPS address if you have one.
     </div>{/if}
   <main id="main" class="auth-main" tabindex="-1">
-    {#if phase === "setup" || phase === "signin"}<AuthGate
-        mode={phase}
-        onauthenticated={authenticated}
-      />{:else if phase === "failed"}<section class="auth-panel">
+    {#if phase === "setup" || phase === "signin"}<LazyFeature
+        load={loadAuth}
+        {title}
+      >
+        {#snippet children({ default: AuthGate })}<AuthGate
+            mode={phase === "setup" ? "setup" : "signin"}
+            onauthenticated={authenticated}
+          />{/snippet}
+      </LazyFeature>{:else if phase === "failed"}<section class="auth-panel">
         <h1>BunnyUI could not connect</h1>
         <p class="field-error" role="status">{shellError}</p>
         <Button
