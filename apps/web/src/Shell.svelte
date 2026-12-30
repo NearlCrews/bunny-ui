@@ -115,6 +115,7 @@
   let historicalFleet = $state(historicalFleetView(location.search));
   let context = $state.raw<WorkspaceContext>(initial.context);
   let tall = $state(startsTall(location.pathname));
+  let listTall = opensTall(location.pathname);
   let minimized = $state(false);
   let fleetOrigin = $state<{ target: string; back: PanelLink } | null>(null);
   let advancedOpen = $state(false);
@@ -310,12 +311,24 @@
 
   const currentUrl = (): string => `${location.pathname}${location.search}`;
 
+  function setWorkspaceContext(next: WorkspaceContext): void {
+    const selection = next.selection;
+    if (selection && !context.selection) listTall = tall;
+    if (!selection && context.selection) tall = listTall;
+    else if (
+      selection?.tool ||
+      (selection?.kind === "node" &&
+        (selection.id !== context.selection?.id || context.selection?.tool))
+    )
+      tall = needsHeight(next);
+    context = next;
+  }
+
   function updateContext(
     next: WorkspaceContext,
     mode: "push" | "replace" = "push",
   ): void {
-    context = next;
-    if (next.selection?.tool) tall = needsHeight(next);
+    setWorkspaceContext(next);
     if (!isWorkspaceView(route)) return;
     const target = workspaceHref(route, next);
     if (target === currentUrl()) return;
@@ -438,10 +451,16 @@
     minimized = false;
     if (isWorkspaceView(route)) mesh.select(kind, id);
     else selectOnMap(kind, id);
+    tall = false;
   }
 
   function clearSelection(): void {
-    if (!minimized && selectionOpen && mesh.selection?.kind !== "packet")
+    if (minimized) return;
+    if (matchMedia("(max-width: 47.999rem)").matches) {
+      minimized = true;
+      return;
+    }
+    if (selectionOpen && mesh.selection?.kind !== "packet")
       ask(mesh.closeSelection, "Close selection");
   }
 
@@ -546,11 +565,11 @@
       minimized = false;
       if (isWorkspaceView(next)) {
         const parsed = parseWorkspaceUrl(location.search);
-        context = parsed.context;
+        setWorkspaceContext(parsed.context);
         if (parsed.sanitized)
           history.replaceState(null, "", workspaceHref(next, context));
       }
-      if (moved || context.selection?.tool) tall = startsTall(path);
+      if (moved) tall = startsTall(path);
       void showTop(true);
     };
     const storage = (event: StorageEvent): void => {
@@ -919,6 +938,8 @@
       drawing={route === "topology" ? "topology" : "map"}
       still={route === "connect"}
       {basemap}
+      compactTools={!minimized &&
+        (tall || (selectionOpen && mesh.selection?.kind !== "packet"))}
       choosing={isWorkspaceView(route)}
       onselect={pick}
       onempty={clearSelection}

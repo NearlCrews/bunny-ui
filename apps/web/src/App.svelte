@@ -17,6 +17,7 @@
   import type { Identity, Snapshot, StreamMessage } from "./shared/types";
   import Button from "./ui/Button.svelte";
   import LazyFeature from "./ui/LazyFeature.svelte";
+  import { fitKeyboardViewport } from "./ui/keyboard-viewport";
   import { manageFloatingLayers } from "./ui/floating-layers";
 
   const loadCatalog = () => import("./CatalogPage.svelte");
@@ -209,6 +210,7 @@
   }
 
   onMount(manageFloatingLayers);
+  onMount(fitKeyboardViewport);
   onMount(() => {
     const sessionChannel = sessionNotices((reason) => {
       if (reason === "logout") clearSession();

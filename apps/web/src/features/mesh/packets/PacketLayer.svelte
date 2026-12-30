@@ -10,6 +10,7 @@
     DEFAULT_TRAFFIC_VISIBILITY,
     type TrafficVisibility,
   } from "../../../rendering/traffic-visibility";
+  import Icon from "../../../ui/Icon.svelte";
   import { isPlainClick } from "../../../shared/navigation";
   import type { MeshState } from "../mesh-state.svelte";
   import { ruleArrivals } from "./feed";
@@ -162,6 +163,7 @@
 {#if view.on || ruleCurrent}
   <a
     class="packet-note"
+    title="Latest packets"
     href="/packets"
     onclick={(event) => {
       if (!isPlainClick(event)) return;
@@ -169,6 +171,7 @@
       onopen();
     }}
   >
+    <Icon name="packets" />
     <span class="sr-only">Latest packets:</span>
     <strong>
       {mesh.paused

@@ -10,6 +10,7 @@
     match = "",
     error = "",
     autocomplete,
+    inputmode,
     required = false,
     disabled = false,
     minlength,
@@ -26,6 +27,7 @@
     match?: string;
     error?: string;
     autocomplete?: HTMLInputAttributes["autocomplete"];
+    inputmode?: HTMLInputAttributes["inputmode"];
     required?: boolean;
     disabled?: boolean;
     minlength?: number;
@@ -37,6 +39,7 @@
   const attributes = $derived({
     id,
     name: id,
+    inputmode,
     required,
     disabled,
     minlength,

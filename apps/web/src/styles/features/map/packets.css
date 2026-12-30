@@ -26,6 +26,9 @@
   text-decoration: none;
   overflow-wrap: anywhere;
 }
+.packet-note > .icon {
+  display: none;
+}
 a.packet-note:hover {
   background: var(--color-background-raised);
 }
@@ -33,7 +36,7 @@ a.packet-note:hover {
   font-weight: 600;
 }
 /* Both stand at the top of the map, so the other message makes room. */
-.renderer-stage:has(> .packet-note) > .renderer-notice {
+.renderer-notifications:has(> .packet-note) > .renderer-notice {
   inset-block-start: calc(var(--panel-inset) + 6rem);
 }
 .packet-row {
@@ -79,10 +82,61 @@ a.packet-note:hover {
   stroke-width: 4.5;
 }
 @media (max-width: 47.999rem) {
+  .renderer-notifications {
+    position: absolute;
+    z-index: var(--layer-overlay);
+    inset-block-start: var(--space-3);
+    inset-inline: var(--space-3);
+    display: grid;
+    gap: var(--space-2);
+    pointer-events: none;
+  }
+
+  .app-shell:has(.app-panel-minimized) .renderer-notifications,
+  .renderer-stage:has(.renderer-tools-menu) .renderer-notifications {
+    inset-inline-start: calc(
+      var(--panel-inset) +
+      var(--size-controlTouch) +
+      var(--space-3)
+    );
+  }
+
+  .renderer-notifications > :is(.packet-note, .renderer-notice) {
+    position: static;
+    justify-self: start;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    padding-inline: var(--space-4);
+    pointer-events: auto;
+  }
+
   .packet-note {
-    inset: var(--space-3) var(--space-3) auto;
-    max-inline-size: none;
     box-shadow: none;
+  }
+
+  .app-shell:has(.app-panel-tall:not(.app-panel-minimized))
+    .renderer-notifications {
+    inset-block-start: var(--space-1);
+  }
+
+  .app-shell:has(.app-panel-tall:not(.app-panel-minimized)) a.packet-note {
+    justify-self: end;
+    place-items: center;
+    inline-size: var(--size-controlTouch);
+    padding: 0;
+
+    > .icon {
+      display: block;
+    }
+
+    > :is(strong, .metadata) {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
 }
 @media (forced-colors: active) {

@@ -185,13 +185,15 @@
 .app-panel-back:hover {
   background: var(--color-background-hover);
 }
-/* The page gives way first. In a tiny window the notice scrolls, so that the
-   handle and the places stay in reach. */
+/* The notice scrolls when large text or the keyboard leaves little room.
+   Both its recovery action and the form below it remain reachable. */
 .connection-notice {
   grid-row: 2;
   grid-column: 1 / -1;
   min-block-size: 0;
+  max-block-size: calc(var(--keyboard-height, 100dvh) / 6);
   overflow-y: auto;
+  overflow-wrap: anywhere;
   font-size: var(--typography-role-bodySmall-size);
 }
 .connection-notice:has(p) {

@@ -1,4 +1,5 @@
 import { createExpression } from "@maplibre/maplibre-gl-style-spec";
+import type { FeatureCollection } from "geojson";
 import type {
   LayerSpecification,
   StyleSpecification,
@@ -75,6 +76,9 @@ const mocks = vi.hoisted(() => {
           typeof vi.fn<(options: unknown) => Promise<void>>
         >;
         getClusterLeaves: (id: number) => Promise<MockFeature[]>;
+        getClusterExpansionZoom: ReturnType<
+          typeof vi.fn<() => Promise<number>>
+        >;
       }
     >();
     sourceOptions = new globalThis.Map<string, Record<string, unknown>>();
@@ -123,6 +127,7 @@ const mocks = vi.hoisted(() => {
         ),
         setClusterOptions: vi.fn(() => Promise.resolve()),
         getClusterLeaves: async (cluster) => this.leaves[cluster] ?? [],
+        getClusterExpansionZoom: vi.fn(async () => 12),
       });
     }
     getSource(id: string) {
@@ -178,11 +183,18 @@ const mocks = vi.hoisted(() => {
     getZoom() {
       return 8;
     }
+    scale = 1;
     project(at: [number, number] | { lng: number; lat: number }) {
       const [longitude, latitude] = Array.isArray(at) ? at : [at.lng, at.lat];
       return {
-        x: 500 + (longitude - this.center.lng) * 100,
-        y: 300 - (latitude - this.center.lat) * 50,
+        x:
+          500 +
+          (this.padding.left - this.padding.right) / 2 +
+          (longitude - this.center.lng) * 100 * this.scale,
+        y:
+          300 +
+          (this.padding.top - this.padding.bottom) / 2 -
+          (latitude - this.center.lat) * 50 * this.scale,
       };
     }
     queryRenderedFeatures(geometry?: unknown, options?: { layers?: string[] }) {
@@ -223,8 +235,14 @@ const mocks = vi.hoisted(() => {
     }
     unproject([x, y]: [number, number]) {
       return {
-        lng: this.center.lng + (x - 500) / 100,
-        lat: this.center.lat - (y - 300) / 50,
+        lng:
+          this.center.lng +
+          (x - 500 - (this.padding.left - this.padding.right) / 2) /
+            (100 * this.scale),
+        lat:
+          this.center.lat -
+          (y - 300 - (this.padding.top - this.padding.bottom) / 2) /
+            (50 * this.scale),
       };
     }
     fitBounds(
@@ -237,7 +255,19 @@ const mocks = vi.hoisted(() => {
         lat: (bounds[0][1] + bounds[1][1]) / 2,
       };
     }
-    jumpTo = vi.fn();
+    jumpTo = vi.fn(
+      (options: {
+        center?: [number, number] | { lng: number; lat: number };
+        padding?: MockMap["padding"];
+        zoom?: number;
+      }) => {
+        if (options.center)
+          this.center = Array.isArray(options.center)
+            ? { lng: options.center[0], lat: options.center[1] }
+            : options.center;
+        if (options.padding) this.padding = options.padding;
+      },
+    );
     panBy = vi.fn();
     triggerRepaint() {}
     remove = vi.fn();
@@ -816,7 +846,13 @@ describe("map interaction, framing, clusters, and labels", () => {
 
   it("keeps the picture still while a panel covers a part, and frames the nodes in the rest", async () => {
     const actions = { report() {}, select() {}, choose() {} };
-    const renderer = createMap(container, scene, actions, "", 96);
+    const renderer = createMap(
+      container,
+      { ...scene, selected: null },
+      actions,
+      "",
+      96,
+    );
     const map = mocks.MockMap.instances[0];
     if (!map) throw new Error("Expected owned map instance");
     map.context = new Context();
@@ -828,12 +864,10 @@ describe("map interaction, framing, clusters, and labels", () => {
       map.emit("style.load");
       await settle();
 
-      renderer.cover?.(beside);
-      const center = {
-        lng: map.center.lng + 2,
-        lat: map.center.lat,
-      };
-      expect(map.jumpTo.mock.lastCall).toEqual([{ center, padding: beside }]);
+      const changed = { ...beside, left: 300 };
+      const center = map.unproject([650, 300]);
+      renderer.cover?.(changed);
+      expect(map.jumpTo.mock.lastCall).toEqual([{ center, padding: changed }]);
 
       renderer.reset();
       expect(map.fitBoundsCalls.at(-1)?.options.padding).toBe(70);
@@ -1129,26 +1163,231 @@ describe("groups on the map", () => {
     }
   });
 
+  it("centers a selected marker in the revealed sheet area until the person pans", async () => {
+    const initial = { ...scene, selected: null };
+    const { renderer, map } = await open(initial, {
+      select: (id) => renderer.update({ ...initial, selected: id }),
+    });
+    const sheet = (bottom: number) =>
+      renderer.cover?.({ top: 0, right: 0, bottom, left: 0 });
+    const place: [number, number] = [11, 45];
+    try {
+      map.queryHandler = (_geometry, options) =>
+        options?.layers?.includes("ht-fixed-markers")
+          ? [point({ id: "synthetic-a" }, 11)]
+          : [];
+      // Start with the menu minimized. Either order of scene and sheet updates works.
+      map.emit("click", { point: { x: 410, y: 320 } });
+      await settle();
+      sheet(330);
+      expect(map.project(place)).toEqual({ x: 500, y: 135 });
+      sheet(520);
+      expect(map.project(place)).toEqual({ x: 500, y: 40 });
+      map.emit("movestart", { originalEvent: {} });
+      map.center = { lng: 10.5, lat: 44.8 };
+      const afterPan = map.project(place);
+      sheet(250);
+      expect(map.project(place).x).toBeCloseTo(afterPan.x);
+      expect(map.project(place).y).toBeCloseTo(afterPan.y);
+      map.jumpTo.mockClear();
+      renderer.update({ ...scene, showAllLinks: true });
+      await settle();
+      expect(map.jumpTo).not.toHaveBeenCalled();
+      map.emit("click", { point: afterPan });
+      expect(map.project(place)).toEqual({ x: 500, y: 175 });
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it("uses the new node-list position and leaves a newer pan alone during a pending scene", async () => {
+    const { renderer, map } = await open({ ...scene, selected: null });
+    const next = {
+      ...scene,
+      nodes: scene.nodes.map((node) =>
+        node.id === "synthetic-a"
+          ? { ...node, position: { longitude: 13, latitude: 42 } }
+          : node,
+      ),
+    };
+    const held = deferred();
+    try {
+      renderer.cover?.({ top: 0, right: 0, bottom: 320, left: 0 });
+      renderer.update(next);
+      await settle();
+      expect(map.project([13, 42])).toEqual({ x: 500, y: 140 });
+      map.getSource("ht-nodes")?.setData.mockReturnValueOnce(held.promise);
+      renderer.update({ ...next, selected: "synthetic-b" });
+      renderer.pan(1, 0);
+      map.jumpTo.mockClear();
+      held.resolve();
+      await settle();
+      expect(map.jumpTo).not.toHaveBeenCalled();
+    } finally {
+      held.resolve();
+      renderer.dispose();
+    }
+  });
+
+  it.each(["pan", "regroup"])(
+    "abandons pending group zooms after a %s",
+    async (action) => {
+      const { renderer, map } = await open(scene);
+      const pending = deferred();
+      const nodes = map.getSource("ht-nodes");
+      if (!nodes) throw new Error("Missing clustered source");
+      const leaves = vi.spyOn(nodes, "getClusterLeaves");
+      nodes.getClusterExpansionZoom.mockReturnValueOnce(
+        pending.promise.then(() => 12),
+      );
+      try {
+        map.queryHandler = () => [
+          point({ cluster_id: 7, point_count: 5 }, 11.2),
+        ];
+        map.emit("click", { point: { x: 450, y: 350 } });
+        expect(nodes.getClusterExpansionZoom).toHaveBeenCalledOnce();
+        expect(leaves).not.toHaveBeenCalled();
+        if (action === "pan") map.emit("movestart", { originalEvent: {} });
+        else renderer.group?.(50);
+        map.jumpTo.mockClear();
+        pending.resolve();
+        await settle();
+        expect(map.jumpTo).not.toHaveBeenCalled();
+      } finally {
+        pending.resolve();
+        renderer.dispose();
+      }
+    },
+  );
+
+  it("keeps the map interactive when a tapped group left the worker index", async () => {
+    const select = vi.fn();
+    const { renderer, map } = await open(scene, { select });
+    try {
+      const nodes = map.getSource("ht-nodes");
+      if (!nodes) throw new Error("Missing clustered source");
+      nodes.getClusterExpansionZoom.mockRejectedValueOnce(
+        new Error("Unknown cluster"),
+      );
+      map.queryHandler = () => [point({ cluster_id: 7, point_count: 2 }, 11.2)];
+      map.emit("click", { point: { x: 450, y: 350 } });
+      await settle();
+      map.queryHandler = () => [point({ id: "synthetic-a" }, 11)];
+      map.emit("click", { point: { x: 500, y: 300 } });
+      expect(select).toHaveBeenCalledWith("synthetic-a");
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it("shares the visible group anchor with its lines during fractional zoom, regrouping, and pan", async () => {
+    const { renderer, map } = await open(scene);
+    const links = map.getSource("ht-links");
+    if (!links) throw new Error("Missing line source");
+    const lastData = () =>
+      (links.setData.mock.lastCall as unknown as [FeatureCollection])[0];
+    const anchor = (id: number) => {
+      const features = lastData().features;
+      const marker = features.find(
+        (f) => f.properties?.cluster_id === id,
+      )?.geometry;
+      const line = features.find(
+        (f) => f.properties?.id === "synthetic-link",
+      )?.geometry;
+      if (marker?.type !== "Point" || line?.type !== "LineString")
+        throw new Error("Expected a drawn group and its joined line");
+      const coords = marker.coordinates as [number, number];
+      expect(map.project(line.coordinates.at(-1) as [number, number])).toEqual(
+        map.project(coords),
+      );
+      return coords;
+    };
+    let group = point({ cluster_id: 7, point_count: 2 }, 11.1);
+    map.queryHandler = (_geometry, options) =>
+      options?.layers?.includes("ht-cluster-centers") ? [group] : [];
+    map.leaves = {
+      7: [point({ id: "synthetic-b" }, 11.1)],
+      8: [point({ id: "synthetic-b" }, 12)],
+    };
+    const refresh = vi.fn();
+    const stop = renderer.overlay?.follow(refresh);
+    try {
+      map.emit("render");
+      map.emit("idle");
+      await settle();
+      const start = anchor(7);
+      expect(start[0]).toBeGreaterThan(11.1);
+      const query = map.queryHandler;
+      map.queryHandler = (geometry, options) =>
+        options?.layers?.includes("ht-clusters")
+          ? [point({ cluster_id: 7, point_count: 2 }, start[0])]
+          : query(geometry, options);
+      map.emit("click", { point: map.project(start) });
+      await settle();
+      expect(map.jumpTo).toHaveBeenLastCalledWith({
+        center: [11.1, 45],
+        zoom: 12,
+      });
+      map.queryHandler = query;
+      expect(map.layers.get("ht-clusters")).toMatchObject({
+        source: "ht-links",
+      });
+      const writes = links.setData.mock.calls.length;
+      map.emit("movestart", { originalEvent: {} });
+      map.scale = Math.SQRT2;
+      map.emit("move");
+      map.emit("render");
+      await settle();
+      expect(anchor(7)).toEqual(start);
+      expect(links.setData).toHaveBeenCalledTimes(writes);
+      // The packet canvas keeps the displayed anchor while the new tiles are pending.
+      const tileUpdate = deferred();
+      links.setData.mockReturnValueOnce(tileUpdate.promise);
+      // Worker tiles now show a different group before this gesture comes to rest.
+      group = point({ cluster_id: 8, point_count: 3 }, 12);
+      map.emit("render");
+      await settle();
+      const ids = new Set(["synthetic-b"]);
+      expect((await renderer.overlay?.places(ids))?.get("synthetic-b")).toEqual(
+        {
+          longitude: start[0],
+          latitude: start[1],
+        },
+      );
+      tileUpdate.resolve();
+      await settle();
+      expect(anchor(8)).not.toEqual(start);
+      expect((await renderer.overlay?.places(ids))?.get("synthetic-b")).toEqual(
+        {
+          longitude: 12,
+          latitude: 45,
+        },
+      );
+      expect(refresh.mock.lastCall).toEqual([true]);
+      const changed = links.setData.mock.calls.length;
+      map.center = { lng: 12.5, lat: 45 };
+      map.emit("move");
+      map.emit("render");
+      await settle();
+      expect(anchor(8)).toEqual([12, 45]);
+      expect(links.setData).toHaveBeenCalledTimes(changed);
+    } finally {
+      stop?.();
+      renderer.dispose();
+    }
+  });
+
   it("moves a group away from the selected radio and ends its lines at the group", async () => {
     const { renderer, map } = await open(scene);
     try {
       map.leaves = { 7: [point({ id: "synthetic-b" }, 11.1)] };
       map.queryHandler = (_geometry, options) =>
-        options?.layers?.includes("ht-clusters")
+        options?.layers?.includes("ht-cluster-centers")
           ? [point({ cluster_id: 7, point_count: 4 }, 11.1)]
           : [];
       map.emit("render");
       map.emit("idle");
       await settle();
-      const offset = map.setLayoutProperty.mock.lastCall;
-      expect(offset?.slice(0, 2)).toEqual(["ht-clusters", "icon-offset"]);
-      expect(offset?.[2]).toEqual([
-        "match",
-        ["get", "cluster_id"],
-        7,
-        ["literal", [23, 0]],
-        ["literal", [0, 0]],
-      ]);
       const [data] = (map.getSource("ht-links")?.setData.mock.lastCall ??
         []) as unknown as [
         { features: { geometry: { coordinates: number[][] } }[] },
@@ -1167,7 +1406,7 @@ describe("groups on the map", () => {
       let group = point({ cluster_id: 7, point_count: 2 }, 12);
       map.leaves = { 7: [point({ id: "synthetic-b" }, 12)] };
       map.queryHandler = (_geometry, options) =>
-        options?.layers?.includes("ht-clusters") ? [group] : [];
+        options?.layers?.includes("ht-cluster-centers") ? [group] : [];
       const end = async () => {
         map.emit("render");
         map.emit("idle");
@@ -1202,7 +1441,7 @@ describe("groups on the map", () => {
         );
       try {
         map.queryHandler = (_geometry, options) =>
-          options?.layers?.includes("ht-clusters")
+          options?.layers?.includes("ht-cluster-centers")
             ? [point({ cluster_id: 7, point_count: 2 }, 12)]
             : [];
         map.emit("render");
@@ -1240,7 +1479,7 @@ describe("groups on the map", () => {
         7: [point({ id: "synthetic-a" }, 12), point({ id: "synthetic-b" }, 12)],
       };
       map.queryHandler = (_geometry, options) =>
-        options?.layers?.includes("ht-clusters")
+        options?.layers?.includes("ht-cluster-centers")
           ? [point({ cluster_id: 7, point_count: 2 }, 12)]
           : [];
       const follower = vi.fn();
@@ -1248,13 +1487,13 @@ describe("groups on the map", () => {
       map.emit("render");
       map.emit("idle");
       await settle();
-      expect(follower.mock.calls).toEqual([[true]]);
+      expect(follower.mock.calls).toEqual([[true], [true]]);
       const grouped = await overlay.places(ids);
       expect(grouped.get("synthetic-a")).toEqual(grouped.get("synthetic-b"));
       expect(grouped.get("synthetic-a")).not.toEqual(own.get("synthetic-a"));
       stop();
       map.emit("move");
-      expect(follower).toHaveBeenCalledOnce();
+      expect(follower).toHaveBeenCalledTimes(2);
     } finally {
       renderer.dispose();
     }

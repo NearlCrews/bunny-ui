@@ -43,7 +43,6 @@ import {
 import { FrameProgress } from "./progress";
 import { ROUTE_WIDTH_STOPS } from "./route-width";
 import {
-  hasPosition,
   isPinned,
   MAX_LATITUDE,
   type MarkerState,
@@ -79,6 +78,9 @@ interface LabelMarkerEntry {
 
 /** A group in the picture, where it is drawn. */
 interface Group extends ProjectedPoint {
+  total: number;
+  longitude: number;
+  latitude: number;
   half: number;
   place: Place;
 }
@@ -179,16 +181,23 @@ export function createMap(
   let framedReporter: string | undefined;
   /** The person moved the map, so no frame moves it again. */
   let moved = false;
+  let selectionCamera: "pending" | "centered" | "free" = initial.selected
+    ? "pending"
+    : "free";
   let interaction = 0;
+  let cameraMoving = false;
   let gridRequest = 0;
   let gridPending = false;
   let gridDescription = "";
   let clusterRadius = groupPixels;
   let regrouping = false;
   let groups: ReadonlyMap<number, Group> = new Map();
-  let groupShifts = "";
+  let groupLayout = "";
+  let drawnLayout: string | null = "";
+  let drawnGroups = groups;
   let groupKey = "";
   let groupPlaces: ReadonlyMap<string, Place> = new Map();
+  let displayed = { places: groupPlaces, groups: drawnGroups };
   let joinedGroups: { key: string } | null = null;
   let membership: {
     key: string;
@@ -206,7 +215,7 @@ export function createMap(
     pitchWithRotate: false,
     dragRotate: false,
     fadeDuration: 0,
-    attributionControl: { compact: false },
+    attributionControl: {},
   });
   const scaleUnit = () => (readUnits().miles ? "imperial" : "metric");
   const scale = new ScaleControl({ unit: scaleUnit() });
@@ -348,16 +357,24 @@ export function createMap(
     }
   }
 
+  function takeCamera(): void {
+    moved = true;
+    selectionCamera = "free";
+    interaction++;
+  }
+
   function centerSelected(): void {
-    const isSelected = ({ id }: { id: string }) => id === scene.selected;
-    // A radio that just arrived is not prepared yet.
-    const selected =
-      prepared.nodes.find(isSelected) ?? scene.nodes.find(isSelected);
-    if (selected?.position && hasPosition(selected))
-      map.jumpTo({
-        center: [selected.position.longitude, selected.position.latitude],
-        zoom: Math.max(SELECT_MIN_ZOOM, map.getZoom()),
-      });
+    if (selectionCamera !== "pending") return;
+    const place = prepared.nodes.find(
+      ({ id }) => id === scene.selected,
+    )?.position;
+    if (!place) return;
+    selectionCamera = "centered";
+    moved = true;
+    map.jumpTo({
+      center: [place.longitude, place.latitude],
+      zoom: Math.max(SELECT_MIN_ZOOM, map.getZoom()),
+    });
   }
 
   /** The open connection, or the own radios and those that they hear directly. */
@@ -412,7 +429,10 @@ export function createMap(
         y > container.clientHeight - (bottom ?? 0)
       );
     });
-    if (hidden) frameNodes(targets);
+    if (hidden) {
+      takeCamera();
+      frameNodes(targets);
+    }
   }
 
   function fallbackBasemap(): void {
@@ -492,56 +512,83 @@ export function createMap(
    * Find the groups in the picture. Their place is only the middle of the radios
    * inside, so a group moves aside for a radio that must stay visible.
    */
-  function findGroups(): void {
-    const pinned = prepared.nodes.flatMap((node) =>
-      node.position && isPinned(scene, node)
-        ? [projectNearest(node.position.longitude, node.position.latitude)]
-        : [],
-    );
+  function findGroups(inMotion = false): void {
+    let pinned: ProjectedPoint[] | undefined;
     const found = new Map<number, Group>();
     const seen: string[] = [];
-    const shifts = new Map<number, [number, number]>();
+    const positions: string[] = [];
     for (const { properties, geometry } of map.queryRenderedFeatures(
       undefined,
-      { layers: ["ht-clusters"] },
+      { layers: ["ht-cluster-centers"] },
     )) {
       const id = Number(properties.cluster_id);
       if (geometry.type !== "Point" || found.has(id)) continue;
       const [longitude = 0, latitude = 0] = geometry.coordinates;
-      const { x, y } = projectNearest(longitude, latitude);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-      const half = clusterSize(properties.point_count) / 2 + 2;
-      const [right, down] = stepAside({ x, y }, half + PINNED_HALF, pinned);
-      if (right || down) shifts.set(id, [right, down]);
-      const { lng, lat } = map.unproject([x + right, y + down]);
+      const projected = projectNearest(longitude, latitude);
+      if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y))
+        continue;
+      const total = Number(properties.point_count);
+      const half = clusterSize(total) / 2 + 2;
+      const before = groups.get(id);
+      let place: Place = { longitude, latitude };
+      if (
+        inMotion &&
+        before?.longitude === longitude &&
+        before.latitude === latitude &&
+        before.total === total
+      ) {
+        // The icon and its lines travel together until the gesture ends.
+        place = before.place;
+      } else {
+        pinned ??= prepared.nodes.flatMap((node) =>
+          node.position && isPinned(scene, node)
+            ? [projectNearest(node.position.longitude, node.position.latitude)]
+            : [],
+        );
+        const [dx, dy] = stepAside(projected, half + PINNED_HALF, pinned);
+        if (dx || dy) {
+          const { lng, lat } = map.unproject([
+            projected.x + dx,
+            projected.y + dy,
+          ]);
+          place = { longitude: lng, latitude: lat };
+        }
+      }
       found.set(id, {
-        x: x + right,
-        y: y + down,
+        ...projectNearest(place.longitude, place.latitude),
+        longitude,
+        latitude,
         half,
-        place: { longitude: lng, latitude: lat },
+        total,
+        place,
       });
-      seen.push(
-        `${id} ${properties.point_count} ${longitude.toFixed(5)} ${latitude.toFixed(5)}`,
+      seen.push(`${id} ${total} ${longitude} ${latitude}`);
+      positions.push(
+        `${id} ${total} ${place.longitude.toFixed(7)} ${place.latitude.toFixed(7)}`,
       );
     }
     groups = found;
-    // An ID alone can stand for other radios after the distance changed.
     groupKey = seen.sort().join();
-    const next = JSON.stringify([...shifts].sort(([a], [b]) => a - b));
-    if (next === groupShifts) return;
-    groupShifts = next;
-    map.setLayoutProperty(
-      "ht-clusters",
-      "icon-offset",
-      shifts.size
-        ? ([
-            "match",
-            ["get", "cluster_id"],
-            ...[...shifts].flatMap(([id, shift]) => [id, ["literal", shift]]),
-            ["literal", [0, 0]],
-          ] as unknown as ExpressionSpecification)
-        : [0, 0],
-    );
+    groupLayout = positions.sort().join();
+  }
+
+  /** Lines and their group symbols change together when the same source tiles are drawn. */
+  function connections(
+    current: Scene,
+    next: typeof prepared,
+  ): FeatureCollection {
+    const data: FeatureCollection = linkData(current, next, groupPlaces);
+    for (const [id, { place, total }] of drawnGroups) {
+      data.features.push({
+        type: "Feature",
+        properties: { id, cluster_id: id, point_count: total },
+        geometry: {
+          type: "Point",
+          coordinates: [place.longitude, place.latitude],
+        },
+      });
+    }
+    return data;
   }
 
   /** Which group in the picture holds each radio. */
@@ -571,37 +618,48 @@ export function createMap(
     const generation = styleGeneration;
     const revision = appliedRevision;
     if (revision !== progress.revision) return;
-    const ends = new Set(
-      prepared.links.flatMap((link) => [link.transmitter, link.receiver]),
-    );
-    const grouped = ends.size > 0 && groups.size > 0;
-    const key = `${generation} ${revision} ${clusterRadius} ${grouped && groupKey} ${groupShifts}`;
+    const key = `${generation} ${revision} ${clusterRadius} ${groupKey} ${groupLayout}`;
     if (key === joinedGroups?.key) return;
     const join = { key };
     joinedGroups = join;
     try {
       const holders = groups;
       const places = new Map<string, Place>();
-      if (grouped)
+      if (holders.size)
         for (const [id, group] of await members()) {
           const place = holders.get(group)?.place;
-          if (place && ends.has(id)) places.set(id, place);
+          if (place) places.set(id, place);
         }
       if (
         progress.disposed ||
         generation !== styleGeneration ||
         revision !== progress.revision ||
         join !== joinedGroups ||
-        samePlaces(places)
+        (drawnLayout === groupLayout &&
+          displayed.places === groupPlaces &&
+          samePlaces(places))
       )
         return;
       groupPlaces = places;
+      drawnGroups = holders;
+      drawnLayout = groupLayout;
       await (map.getSource("ht-links") as GeoJSONSource).setData(
-        linkData(scene, prepared, places),
+        connections(scene, prepared),
       );
+      if (
+        join === joinedGroups &&
+        revision === progress.revision &&
+        !progress.disposed
+      ) {
+        displayed = { places, groups: holders };
+        tellFollowers(true);
+      }
     } catch {
       // The groups changed in the meantime. The next picture asks again.
-      if (join === joinedGroups) joinedGroups = null;
+      if (join === joinedGroups) {
+        joinedGroups = null;
+        drawnLayout = null;
+      }
     }
   }
 
@@ -744,7 +802,7 @@ export function createMap(
         const data: [string, FeatureCollection][] = [
           ["ht-nodes", pointData(current, next, false)],
           ["ht-fixed", pointData(current, next, true)],
-          ["ht-links", linkData(current, next, groupPlaces)],
+          ["ht-links", connections(current, next)],
           ["ht-precision", precisionData(current)],
         ];
         await Promise.all(
@@ -769,14 +827,14 @@ export function createMap(
           next.message,
         ].join(" ");
         if (
-          framed === null ||
-          (next.nodes.length > framed &&
-            (!framed || (!moved && framed < FRAME_AGAIN_BELOW)))
+          !moved &&
+          (framed === null ||
+            (next.nodes.length > framed && framed < FRAME_AGAIN_BELOW))
         ) {
           frameNodes(nearby());
-          centerSelected();
           framed = next.nodes.length;
         }
+        centerSelected();
         if (current.focusedReporter !== framedReporter) {
           framedReporter = current.focusedReporter;
           if (framedReporter && next.links.length)
@@ -804,7 +862,7 @@ export function createMap(
     try {
       recolorBasemap();
       clusterImages.clear();
-      groupShifts = "";
+      joinedGroups = null;
       drawImages((id, image) => map.addImage(id, image, { pixelRatio: 2 }));
       map.setMissingStyleImageResolver((id) => {
         // Requests held by a replaced style can arrive before the next one is set up.
@@ -853,6 +911,7 @@ export function createMap(
         id: "ht-line-edge",
         type: "line",
         source: "ht-links",
+        filter: ["has", "strength"],
         layout: { "line-cap": "round" },
         paint: {
           "line-color": colors.backplate,
@@ -884,10 +943,18 @@ export function createMap(
           "icon-ignore-placement": true,
         },
       });
+      // Query the clustering worker's visible groups without drawing a second marker.
+      map.addLayer({
+        id: "ht-cluster-centers",
+        type: "circle",
+        source: "ht-nodes",
+        filter: ["has", "point_count"],
+        paint: { "circle-opacity": 0 },
+      });
       map.addLayer({
         id: "ht-clusters",
         type: "symbol",
-        source: "ht-nodes",
+        source: "ht-links",
         filter: ["has", "point_count"],
         layout: {
           "icon-image": [
@@ -926,8 +993,13 @@ export function createMap(
       !progress.disposed &&
       !progress.failed &&
       appliedRevision === progress.revision
-    )
+    ) {
       renderedRevision = appliedRevision;
+      if (loaded && cameraMoving) {
+        findGroups(true);
+        void joinLines();
+      }
+    }
   });
   const idle = map.on("idle", () => {
     if (progress.disposed || progress.failed) return;
@@ -966,6 +1038,14 @@ export function createMap(
     }
   });
 
+  function pickNode(id: string): void {
+    if (id === scene.selected) {
+      selectionCamera = "pending";
+      centerSelected();
+    }
+    callbacks.select(id);
+  }
+
   async function pick(point: { x: number; y: number }): Promise<void> {
     if (!loaded || progress.failed || progress.disposed) return;
     const revision = progress.revision;
@@ -993,7 +1073,7 @@ export function createMap(
         layers: ["ht-fixed-markers"],
       })[0]?.properties.id;
       if (typeof fixed === "string" && ids.has(fixed)) {
-        callbacks.select(fixed);
+        pickNode(fixed);
         return;
       }
     }
@@ -1021,35 +1101,31 @@ export function createMap(
     try {
       if (cluster && cluster.geometry.type === "Point") {
         const source = map.getSource("ht-nodes") as GeoJSONSource;
+        if (!ids.size) {
+          const id = Number(cluster.properties.cluster_id);
+          const group = displayed.groups.get(id);
+          const zoom = await source.getClusterExpansionZoom(id);
+          if (
+            !progress.disposed &&
+            revision === progress.revision &&
+            request === interaction
+          ) {
+            takeCamera();
+            map.jumpTo({
+              center: [
+                group?.longitude ?? cluster.geometry.coordinates[0] ?? 0,
+                group?.latitude ?? cluster.geometry.coordinates[1] ?? 0,
+              ],
+              zoom,
+            });
+          }
+          return;
+        }
         const leaves = await source.getClusterLeaves(
           cluster.properties.cluster_id as number,
           nodeLimit,
           0,
         );
-        if (
-          progress.disposed ||
-          revision !== progress.revision ||
-          request !== interaction
-        )
-          return;
-        if (!ids.size) {
-          const zoom = await source.getClusterExpansionZoom(
-            cluster.properties.cluster_id as number,
-          );
-          if (
-            !progress.disposed &&
-            revision === progress.revision &&
-            request === interaction
-          )
-            map.jumpTo({
-              center: [
-                cluster.geometry.coordinates[0] ?? 0,
-                cluster.geometry.coordinates[1] ?? 0,
-              ],
-              zoom,
-            });
-          return;
-        }
         for (const leaf of leaves)
           if (typeof leaf.properties?.id === "string")
             ids.add(leaf.properties.id);
@@ -1061,12 +1137,10 @@ export function createMap(
       )
         return;
       const candidates = prepared.nodes.filter((node) => ids.has(node.id));
-      if (candidates.length === 1 && candidates[0])
-        callbacks.select(candidates[0].id);
+      if (candidates.length === 1 && candidates[0]) pickNode(candidates[0].id);
       else if (candidates.length > 1) callbacks.choose(candidates);
     } catch {
-      if (!progress.disposed && revision === progress.revision)
-        progress.fail(stopped("map"));
+      // A rendered group can disappear before the worker handles the tap.
     }
   }
   const click = map.on("click", (event) => {
@@ -1098,19 +1172,22 @@ export function createMap(
     ready: () => loaded && !progress.failed && !progress.disposed,
     radio: (id) => prepared.nodes.find((node) => node.id === id),
     labelled: (id) => labelMarkers.has(id),
-    group: (id) => groups.get(id),
+    group: (id) => displayed.groups.get(id),
     layers: markerLayers,
   });
   const moving = map.on("move", () => tellFollowers(false));
   const started = map.on("movestart", (event) => {
-    if ((event as { originalEvent?: Event }).originalEvent) moved = true;
+    cameraMoving = true;
+    if ((event as { originalEvent?: Event }).originalEvent) takeCamera();
   });
   const rested = map.on("moveend", () => {
+    cameraMoving = false;
     updateGrid();
     if (!loaded || progress.disposed || progress.failed) return;
     findGroups();
     syncLabels();
     reportGroups();
+    void joinLines();
   });
   const error = map.on("error", () => {
     if (external) fallbackBasemap();
@@ -1138,17 +1215,13 @@ export function createMap(
     overlay: {
       mount: (canvas) => map.getCanvas().after(canvas),
       async places(ids) {
-        const holders = groups;
-        const held = holders.size
-          ? await members().catch(() => new Map<string, number>())
-          : new Map<string, number>();
         const places = new Map<string, Place>();
         for (const node of prepared.nodes) {
           if (!ids.has(node.id) || !node.position) continue;
           const { longitude, latitude } = node.position;
           places.set(
             node.id,
-            holders.get(held.get(node.id) ?? Number.NaN)?.place ?? {
+            displayed.places.get(node.id) ?? {
               longitude,
               latitude,
             },
@@ -1185,15 +1258,13 @@ export function createMap(
       if (clockChanged) tickLinkClock();
       progress.request();
       interaction += 1;
-      if (previous !== next.selected) {
-        moved ||= next.selected !== null;
-        centerSelected();
-      }
+      if (previous !== next.selected)
+        selectionCamera = next.selected ? "pending" : "free";
       const line =
         previousLink !== next.selectedLink &&
         next.links.find((link) => link.id === next.selectedLink);
       if (line) {
-        moved = true;
+        takeCamera();
         reveal(new Set([line.transmitter, line.receiver]));
       }
       void apply();
@@ -1220,20 +1291,20 @@ export function createMap(
       drawImages((id, image) => map.updateImage(id, image));
     },
     zoom(direction) {
-      moved = true;
+      takeCamera();
       if (!progress.failed) map.jumpTo({ zoom: map.getZoom() + direction });
     },
     pan(horizontal, vertical) {
-      moved = true;
+      takeCamera();
       if (!progress.failed)
         map.panBy([horizontal * 100, vertical * 100], { duration: 0 });
     },
     reset() {
-      moved = true;
+      takeCamera();
       if (!progress.failed) frameNodes(prepared.nodes);
     },
     center(point) {
-      moved = true;
+      takeCamera();
       if (!progress.failed)
         map.jumpTo({ center: map.unproject([point.x, point.y]) });
     },
@@ -1252,6 +1323,7 @@ export function createMap(
       if (progress.disposed || progress.failed || pixels === clusterRadius)
         return;
       clusterRadius = pixels;
+      interaction++;
       joinedGroups = null;
       membership = null;
       void regroup();
@@ -1259,13 +1331,21 @@ export function createMap(
     },
     cover(edges) {
       if (progress.disposed || progress.failed) return;
+      const previous = map.getPadding();
+      if (
+        edges.left === previous.left &&
+        edges.top === previous.top &&
+        edges.bottom === previous.bottom &&
+        edges.right === previous.right
+      )
+        return;
       const clear: [number, number] = [
         (edges.left + container.clientWidth - edges.right) / 2,
         (edges.top + container.clientHeight - edges.bottom) / 2,
       ];
-      // The picture stays still while the panel over it changes.
+      // Preserve a person's pan. A selected radio stays centered as the sheet changes.
       map.jumpTo(
-        framed !== null
+        selectionCamera === "free" && (framed !== null || moved)
           ? { center: map.unproject(clear), padding: edges }
           : { padding: edges },
       );

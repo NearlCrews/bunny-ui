@@ -1182,6 +1182,47 @@ test("asks before a press on the map discards a key that is shown once", async (
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
+  test("an empty map tap collapses the sheet and preserves the radio or search", async ({
+    page,
+  }) => {
+    await serveOne(page);
+    await openMap(page);
+    const canvas = page.locator(".renderer-canvas");
+    const reopen = page.getByRole("button", { name: "Show menu" });
+    const tapEmpty = async () => {
+      const clear = await page.locator(".renderer-clear").boundingBox();
+      if (!clear) throw new Error("The map must have an exposed area");
+      await page.touchscreen.tap(
+        clear.x + clear.width / 4,
+        clear.y + clear.height / 2,
+      );
+    };
+    await canvas.tap({ position: await clearCenter(page) });
+    await expect(selectionHeading(page)).toHaveText("Barn");
+    const selected = page.url();
+    await tapEmpty();
+    await expect(reopen).toBeVisible();
+    await expect(page).toHaveURL(selected);
+    await reopen.tap();
+    await expect(selectionHeading(page)).toHaveText("Barn");
+    await openDetails(selectionPanel(page).locator("details.advanced"));
+    await page.locator("#radio-tool-details").tap();
+    await expect(page.locator("#main")).toHaveClass(/app-panel-tall/);
+    await page.goBack();
+    await expect(selectionHeading(page)).toHaveText("Barn");
+    await expect(page.locator("#main")).not.toHaveClass(/app-panel-tall/);
+    await page.goForward();
+    await expect(page.locator("#main")).toHaveClass(/app-panel-tall/);
+
+    await page.goto("/nodes");
+    const search = page.getByRole("searchbox", { name: "Find a radio" });
+    await search.fill("Bar");
+    await tapEmpty();
+    await expect(reopen).toBeVisible();
+    await reopen.tap();
+    await expect(search).toHaveValue("Bar");
+  });
+
   test("opens map choices with a touch and hold", async ({ page }) => {
     await serveOne(page);
     await openMap(page);

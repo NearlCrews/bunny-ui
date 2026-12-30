@@ -332,6 +332,7 @@ test("pairs over Bluetooth with the code that the radio shows", async ({
   server.check = radioCheck("code_needed", { address: bluetoothAddress });
   await expect(heading(page)).toHaveText("Enter the Bluetooth pairing code");
   const code = page.getByLabel("Bluetooth pairing code", { exact: true });
+  await expect(code).toHaveAttribute("inputmode", "numeric");
   await expect(code).toBeFocused();
   await expect(code).toHaveAccessibleDescription(/6-digit code on its screen/);
   await code.fill("12");

@@ -109,8 +109,16 @@
       opener = document.activeElement;
       shown = true;
       dialog.showModal();
-      // The answer that changes nothing has the focus, so that Enter does no harm.
-      dialog.querySelector<HTMLElement>(".actions > :last-child")?.focus();
+      // Start with the question when the consequences and the actions cannot
+      // fit together. Enter on the heading or on Cancel makes no change.
+      if (dialog.scrollHeight > dialog.clientHeight) {
+        dialog.scrollTop = 0;
+        dialog.querySelector("h2")?.focus({ preventScroll: true });
+      } else {
+        dialog
+          .querySelector<HTMLElement>(":scope > .actions > :last-child")
+          ?.focus();
+      }
       return;
     }
     if (dialog.open) dialog.close();
@@ -131,7 +139,7 @@
     if (!pending) oncancel();
   }}
 >
-  <h2 id={`${id}-title`}>{text.title}</h2>
+  <h2 id={`${id}-title`} tabindex="-1">{text.title}</h2>
   <p id={`${id}-description`}>{text.description}</p>
   {@render children?.()}
   <p class="field-error" role="status">{error}</p>

@@ -24,7 +24,7 @@
   z-index: var(--layer-popover);
   inset-block-start: calc(100% + var(--space-2));
   inset-inline: 0;
-  max-block-size: min(16rem, 40dvh);
+  max-block-size: min(16rem, 40dvh, var(--suggest-room, 100dvh));
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--color-border-control);

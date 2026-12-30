@@ -45,6 +45,7 @@
   const DRAG_PX = 24;
   let drag: { pointer: number; from: number } | null = null;
   let dragged = false;
+  let editing = $state(false);
   let menuButton: HTMLButtonElement;
   const menuLabel = $derived(minimized ? "Show menu" : "Hide menu");
 
@@ -137,6 +138,22 @@
       Alerts, {alert}
     </a>
   {/if}
-  <div class="app-panel-content">{@render children()}</div>
+  <div
+    class="app-panel-content"
+    data-editing={editing || undefined}
+    onfocusin={(event) => {
+      if (
+        event.target instanceof Element &&
+        event.target.matches("input, textarea, select, [contenteditable]")
+      )
+        editing = true;
+    }}
+    onfocusout={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+        editing = false;
+    }}
+  >
+    {@render children()}
+  </div>
 </main>
 {#if minimized}{@render menuButtonFor(false)}{/if}

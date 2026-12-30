@@ -3,10 +3,11 @@
   import type { Place, Scene } from "../../rendering/contracts";
   import RendererSurface from "../../rendering/RendererSurface.svelte";
   import FeatureBoundary from "../../ui/FeatureBoundary.svelte";
-  import GraphEmpty from "./GraphEmpty.svelte";
+  import LazyFeature from "../../ui/LazyFeature.svelte";
   import type { PacketView } from "./packets/packet-view.svelte";
   import type { MeshState } from "./mesh-state.svelte";
 
+  const loadGraphEmpty = () => import("./GraphEmpty.svelte");
   const loadLayer = () => import("./packets/PacketLayer.svelte");
 
   let {
@@ -17,6 +18,7 @@
     still,
     basemap,
     choosing,
+    compactTools,
     onplace,
     onselect,
     onempty,
@@ -31,6 +33,7 @@
     basemap: string;
     /** A page of the mesh is open, so its radio shows its route, and a press can put it somewhere. */
     choosing: boolean;
+    compactTools: boolean;
     onselect: (kind: "node" | "link", id: string) => void;
     onplace: (id: string, place: Place) => void;
     onempty?: () => void;
@@ -61,6 +64,7 @@
     {#if mesh.data}
       <RendererSurface
         {scene}
+        {compactTools}
         mode={drawing}
         basemap={basemap || null}
         contextKey={mesh.query}
@@ -94,7 +98,13 @@
             {/await}
           {/if}
         {/snippet}
-        {#snippet empty()}<GraphEmpty {mesh} />{/snippet}
+        {#snippet empty()}
+          <LazyFeature load={loadGraphEmpty} title="Topology">
+            {#snippet children({ default: GraphEmpty })}<GraphEmpty
+                {mesh}
+              />{/snippet}
+          </LazyFeature>
+        {/snippet}
       </RendererSurface>
     {/if}
   </FeatureBoundary>

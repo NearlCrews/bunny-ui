@@ -75,15 +75,48 @@
     }
   }
 
-  // The panel scrolls, so the list and the marked option can be out of sight.
+  // The field and its choices share the visible part of the sheet, including
+  // when larger text or the keyboard leaves only part of a row in reach.
   $effect(() => {
-    if (open) list?.scrollIntoView({ block: "nearest" });
+    const popup = list;
+    const field = inputElement;
+    if (!open || !popup || !field) return;
+    const panel = field.closest<HTMLElement>(
+      "dialog[open], .app-panel-content",
+    );
+    if (!panel) return;
+    const fit = (): void => {
+      const frame = panel.getBoundingClientRect();
+      const gap = popup.offsetTop - field.offsetHeight;
+      const room = Math.max(
+        (frame.height - gap) / 2,
+        frame.height - field.offsetHeight - gap,
+      );
+      popup.style.setProperty("--suggest-room", `${room}px`);
+      const below = popup.getBoundingClientRect().bottom - frame.bottom;
+      if (below > 0) panel.scrollTop += below;
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(panel);
+    observer.observe(field);
+    fit();
+    return () => observer.disconnect();
   });
+
+  // Only the list scrolls as a keyboard user moves between its options.
   $effect(() => {
-    if (active >= 0)
-      document
-        .getElementById(`${id}-option-${active}`)
-        ?.scrollIntoView({ block: "nearest" });
+    const option =
+      open && active >= 0
+        ? document.getElementById(`${id}-option-${active}`)
+        : null;
+    if (!option || !list) return;
+    const item = option.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    const top = bounds.top + list.clientTop;
+    const bottom = top + list.clientHeight;
+    if (item.top < top || item.height >= list.clientHeight)
+      list.scrollTop += item.top - top;
+    else if (item.bottom > bottom) list.scrollTop += item.bottom - bottom;
   });
 </script>
 

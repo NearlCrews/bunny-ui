@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet, tick, untrack } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { onThemeChange } from "../shared/theme";
   import Button from "../ui/Button.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -42,6 +43,7 @@
     onempty,
     basemap = null,
     contextKey = "",
+    compactTools = false,
     paused = false,
     onpause,
     packets = false,
@@ -59,6 +61,7 @@
     onempty?: () => void;
     basemap?: string | null;
     contextKey?: string;
+    compactTools?: boolean;
     /** The picture does not follow new observations. */
     paused?: boolean;
     onpause?: () => void;
@@ -102,6 +105,7 @@
   let lastSelected: string | null | undefined = undefined;
   let lastContextKey: string | undefined = undefined;
   let pendingAction: "" | "retry-visualization" | "retry-basemap" = "";
+  const phone = new MediaQuery("(max-width: 47.999rem)");
   const what = $derived(mode === "map" ? "map" : "graph");
   const effectiveScene = $derived(
     mode === "map" ? { ...scene, trafficVisibility: traffic } : scene,
@@ -310,7 +314,7 @@
       if (document.activeElement === document.body)
         stage
           ?.querySelector<HTMLElement>(
-            ".renderer-controls > button:not(:disabled)",
+            ".renderer-tools-menu:not([open]) > summary, .renderer-controls > button:not(:disabled)",
           )
           ?.focus();
     });
@@ -323,8 +327,30 @@
   // The panel covers a part of the map. The styles know which part stays clear.
   $effect(() => {
     const target = renderer;
-    if (!target) return;
+    if (!stage || !clear || !container) return;
+    const panel = stage
+      .closest(".app-shell")
+      ?.querySelector<HTMLElement>(".app-panel");
+    const surface = stage.parentElement;
     const measure = (): void => {
+      if (panel && surface) {
+        if (phone.current) {
+          const sheet = panel.getBoundingClientRect();
+          const viewport = stage.getBoundingClientRect();
+          const covered = sheet.height
+            ? Math.min(
+                viewport.height,
+                Math.max(0, viewport.bottom - sheet.top),
+              )
+            : 0;
+          surface.style.setProperty("--sheet-cover", `${covered}px`);
+          surface.inert = covered > 0 && viewport.height - covered < 44;
+        } else {
+          surface.style.removeProperty("--sheet-cover");
+          surface.inert = false;
+        }
+      }
+      if (!target?.cover) return;
       const all = container.getBoundingClientRect();
       const part = clear.getBoundingClientRect();
       if (!part.width || !part.height) return;
@@ -338,8 +364,15 @@
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(clear);
-    observer.observe(container);
-    return () => observer.disconnect();
+    observer.observe(stage);
+    if (panel) observer.observe(panel);
+    return () => {
+      observer.disconnect();
+      if (surface) {
+        surface.style.removeProperty("--sheet-cover");
+        surface.inert = false;
+      }
+    };
   });
   function setGrouping(pixels: number): void {
     chosenPixels = pixels;
@@ -395,6 +428,80 @@
   });
 </script>
 
+{#snippet controls()}
+  <div
+    class="renderer-controls"
+    role="group"
+    aria-label={`Controls of the ${what}`}
+    data-floating-boundary
+  >
+    {#if mode === "map"}
+      {#if !small}<GroupControl
+          bind:open={isGroupOpen, setGroupOpen}
+          pixels={chosenPixels}
+          {grouping}
+          onchange={setGrouping}
+        />{/if}
+    {:else if !blank}
+      <details data-floating-layer>
+        <summary aria-label={`Move the ${what}`} data-tip="Move">
+          <Icon name="move" />
+        </summary>
+        <div class="renderer-pan">
+          {#each PANS as [name, horizontal, vertical] (name)}<Button
+              onclick={() => renderer?.pan(horizontal, vertical)}
+              disabled={!controlsEnabled}
+              aria-label={`Pan ${what} ${name}`}
+            >
+              <Icon {name} />
+            </Button>{/each}
+          <Button onclick={showAll} disabled={!controlsEnabled}>
+            Show all
+          </Button>
+        </div>
+      </details>
+    {/if}
+    {#if !blank}<Button
+        onclick={() => renderer?.zoom(1)}
+        disabled={!controlsEnabled}
+        aria-label={`Zoom in ${what}`}
+        data-tip="Zoom in"
+      >
+        <Icon name="plus" />
+      </Button>
+      <Button
+        onclick={() => renderer?.zoom(-1)}
+        disabled={!controlsEnabled}
+        aria-label={`Zoom out ${what}`}
+        data-tip="Zoom out"
+      >
+        <Icon name="minus" />
+      </Button>{/if}
+    {#if mode === "map"}<TrafficControl
+        bind:open={isTrafficOpen, setTrafficOpen}
+        value={traffic}
+        onchange={setTraffic}
+      />{/if}
+    {#if onpackets && mode === "map"}<Button
+        onclick={onpackets}
+        aria-label="Show packets"
+        aria-pressed={packets}
+        data-tip={packets ? "Hide moving packets" : "Show moving packets"}
+      >
+        <Icon name="packets" />
+      </Button>{/if}
+    {#if onpause}<Button
+        onclick={onpause}
+        aria-label={paused ? "Resume live updates" : "Pause live updates"}
+        data-tip={paused
+          ? `Resume live ${what} updates`
+          : `Pause live ${what} updates`}
+      >
+        <Icon name={paused ? "play" : "pause"} />
+      </Button>{/if}
+  </div>
+{/snippet}
+
 <section
   class="renderer-surface"
   aria-label={mode === "map" ? "Map" : "Graph"}
@@ -425,9 +532,25 @@
           style:inline-size={`${2 * grouping.pixels}px`}
         ></div>{/if}
     </div>
-    {#if overlay && renderer?.overlay && renderState.phase !== "failed"}
-      {@render overlay(renderer.overlay, traffic)}
-    {/if}
+    <div class="renderer-notifications">
+      {#if overlay && renderer?.overlay && renderState.phase !== "failed"}
+        {@render overlay(renderer.overlay, traffic)}
+      {/if}
+      {#if basemapFailed}
+        <div class="renderer-notice" data-testid="basemap-notice">
+          <span>{BACKGROUND_FAILED}</span>
+          <Button
+            onclick={() => {
+              pendingAction = "retry-basemap";
+              announcement = "Loading the map background again.";
+              attempt += 1;
+            }}
+          >
+            Load it again
+          </Button>
+        </div>
+      {/if}
+    </div>
     {#if blank && empty}<div class="renderer-empty">{@render empty()}</div>{/if}
     {#if choices && MapChoices}
       <MapChoices
@@ -445,90 +568,19 @@
         onclose={() => (choices = null)}
       />
     {/if}
-    <div
-      class="renderer-controls"
-      role="group"
-      aria-label={`Controls of the ${what}`}
-      data-floating-boundary
-    >
-      {#if mode === "map"}
-        {#if !small}<GroupControl
-            bind:open={isGroupOpen, setGroupOpen}
-            pixels={chosenPixels}
-            {grouping}
-            onchange={setGrouping}
-          />{/if}
-      {:else if !blank}
-        <details data-floating-layer>
-          <summary aria-label={`Move the ${what}`} data-tip="Move">
-            <Icon name="move" />
-          </summary>
-          <div class="renderer-pan">
-            {#each PANS as [name, horizontal, vertical] (name)}<Button
-                onclick={() => renderer?.pan(horizontal, vertical)}
-                disabled={!controlsEnabled}
-                aria-label={`Pan ${what} ${name}`}
-              >
-                <Icon {name} />
-              </Button>{/each}
-            <Button onclick={showAll} disabled={!controlsEnabled}>
-              Show all
-            </Button>
-          </div>
-        </details>
-      {/if}
-      {#if !blank}<Button
-          onclick={() => renderer?.zoom(1)}
-          disabled={!controlsEnabled}
-          aria-label={`Zoom in ${what}`}
-          data-tip="Zoom in"
-        >
-          <Icon name="plus" />
-        </Button>
-        <Button
-          onclick={() => renderer?.zoom(-1)}
-          disabled={!controlsEnabled}
-          aria-label={`Zoom out ${what}`}
-          data-tip="Zoom out"
-        >
-          <Icon name="minus" />
-        </Button>{/if}
-      {#if mode === "map"}<TrafficControl
-          bind:open={isTrafficOpen, setTrafficOpen}
-          value={traffic}
-          onchange={setTraffic}
-        />{/if}
-      {#if onpackets && mode === "map"}<Button
-          onclick={onpackets}
-          aria-label="Show packets"
-          aria-pressed={packets}
-          data-tip={packets ? "Hide moving packets" : "Show moving packets"}
-        >
-          <Icon name="packets" />
-        </Button>{/if}
-      {#if onpause}<Button
-          onclick={onpause}
-          aria-label={paused ? "Resume live updates" : "Pause live updates"}
-          data-tip={paused
-            ? `Resume live ${what} updates`
-            : `Pause live ${what} updates`}
-        >
-          <Icon name={paused ? "play" : "pause"} />
-        </Button>{/if}
-    </div>
-    {#if basemapFailed}
-      <div class="renderer-notice" data-testid="basemap-notice">
-        <span>{BACKGROUND_FAILED}</span>
-        <Button
-          onclick={() => {
-            pendingAction = "retry-basemap";
-            announcement = "Loading the map background again.";
-            attempt += 1;
-          }}
-        >
-          Load it again
-        </Button>
-      </div>
+    {#if compactTools && phone.current}
+      <details
+        class="renderer-tools-menu"
+        data-floating-layer
+        data-floating-boundary
+      >
+        <summary aria-label={`${mode === "map" ? "Map" : "Graph"} tools`}>
+          Tools
+        </summary>
+        {@render controls()}
+      </details>
+    {:else}
+      {@render controls()}
     {/if}
     {#if renderState.phase === "failed"}<div class="renderer-failure">
         <h2>The {what} is not shown</h2>

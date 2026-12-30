@@ -2,9 +2,9 @@
 
 Open **Map** to see radios with reported positions. Select a marker for the last time BunnyUI heard it, its battery when reported, and how it was heard. Use **Watch** if you want that radio included in the default watch alerts. Use **Show all** under **Radios** to search the full **All radios** list, including radios without a reported position.
 
-Click or tap open map space to clear a selected radio or link. Right-click the map, touch and hold it, or focus it and press Enter, for **Center here** and **Show all radios**. To place a radio, open its **Place on the map** page, then click or tap where it belongs.
+On a phone, tapping a radio opens its details and centers it in the visible map above the sheet. Tap open map space to collapse the sheet. The menu button brings back the same page, including any edits. On a wider screen, clicking open map space clears a selected radio or link. Right-click the map, touch and hold it, or focus it and press Enter, for **Center here** and **Show all radios**. To place a radio, open its **Place on the map** page, then click or tap where it belongs.
 
-Use **Hide menu** at the top of the panel to see more of the map. Use the menu icon in the upper corner to restore the page you were on. Selecting a radio or link opens the panel again. When alerts need a look, the **Alerts** shortcut shows how many and opens the list directly.
+Use **Hide menu** at the top of the panel to see more of the map. Use the menu icon in the upper corner to restore the page you were on. Selecting a radio or link opens the panel again. When you inspect a radio or link, or expand the sheet, open **Tools** for zoom, traffic lines, and playback. Tap the map credit button to read the map sources. When alerts need a look, the **Alerts** shortcut shows how many and opens the list directly.
 
 A **Public key needs review** alert names the radio. **Open radio** takes you to its **Public key** page. Compare the keys with the one the radio's owner sees in their app before choosing which to trust.
 

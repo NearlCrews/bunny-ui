@@ -2,7 +2,7 @@
 @media (max-width: 47.999rem) {
   .app-shell {
     --sheet-cover: var(--layout-sheetHalf);
-    --credit-end: var(--sheet-cover);
+    --footer-height: var(--size-controlCompact);
   }
   .app-shell,
   .app-shell:has(.app-panel-wide) {
@@ -10,10 +10,9 @@
   }
   .app-shell:has(.app-panel-minimized) {
     --sheet-cover: 0px;
-    --credit-end: 0px;
   }
   .app-shell:has(.app-panel-tall:not(.app-panel-minimized)) {
-    --credit-end: calc(100% - var(--layout-sheetTop));
+    --sheet-cover: calc(100% - var(--sheet-top));
   }
   .renderer-clear,
   .app-map
@@ -34,34 +33,98 @@
     inset-inline-end: var(--controls-cover);
   }
   .renderer-canvas .maplibregl-ctrl-bottom-right {
-    inset-block-end: var(--credit-end);
+    inset-block-end: var(--sheet-cover);
+    inset-inline: var(--space-3);
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-block-end: var(--space-2);
+  }
+  .renderer-canvas .maplibregl-ctrl-bottom-right > .maplibregl-ctrl {
+    margin: 0;
+  }
+  .renderer-canvas .maplibregl-ctrl-scale {
+    flex: none;
+    margin-inline-end: auto;
+    line-height: 1;
+    pointer-events: none;
+  }
+  .renderer-canvas .maplibregl-ctrl-attrib {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .renderer-canvas .maplibregl-ctrl-attrib-inner {
+    font-size: var(--typography-role-caption-size);
+    line-height: 1.15;
+  }
+  .renderer-canvas .maplibregl-ctrl-attrib-button:focus-visible {
+    outline: var(--stroke-focus) solid var(--color-focus-ring);
+    outline-offset: var(--stroke-focusOffset);
   }
   .renderer-controls {
-    inset-block-end: calc(var(--sheet-cover) + 4.5rem);
+    inset-block-end: calc(
+      var(--sheet-cover) +
+      var(--footer-height) +
+      var(--space-2)
+    );
     inset-inline-end: var(--space-3);
+    grid-auto-flow: column;
+  }
+  .renderer-choices {
+    inset-block-start: clamp(
+      var(--space-3),
+      var(--y, 0px),
+      100% -
+      var(--sheet-cover) -
+      var(--footer-height) -
+      var(--size-controlTouch) -
+      10rem
+    );
+  }
+  .renderer-tools-menu {
+    position: absolute;
+    z-index: var(--layer-overlay);
+    inset-block-start: var(--space-3);
+    inset-inline-start: var(--panel-inset);
+  }
+  .renderer-tools-menu > summary {
+    display: grid;
+    place-items: center;
+    inline-size: var(--size-controlTouch);
+    min-block-size: var(--size-controlTouch);
+    border: var(--stroke-hairline) solid var(--color-border-control);
+    border-radius: var(--radius-control);
+    background: var(--color-background-surface);
+    color: var(--color-text-primary);
+    font-size: var(--typography-role-bodySmall-size);
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+  }
+  .renderer-tools-menu > summary::-webkit-details-marker {
+    display: none;
+  }
+  .renderer-tools-menu .renderer-controls {
+    inset: calc(100% + var(--space-2)) auto auto 0;
+  }
+  .renderer-tools-menu[open],
+  .renderer-controls:has(details[open]) {
+    z-index: calc(var(--layer-chrome) + 1);
+  }
+  .app-shell:has(.app-panel-tall) .renderer-tools-menu {
+    inset-block-start: var(--space-1);
   }
   .app-shell:has(.app-panel-tall:not(.app-panel-minimized))
-    :is(.renderer-controls, .maplibregl-ctrl-scale) {
-    visibility: hidden;
-  }
-  /* The circle needs the clear part, so the control lies over the sheet. */
-  .renderer-controls:has(details[open] .renderer-popover) {
-    z-index: calc(var(--layer-chrome) + 1);
+    .maplibregl-ctrl-bottom-right {
+    padding-block-end: 0;
   }
   .renderer-popover {
     position: fixed;
     inset: auto var(--space-3) var(--space-3);
     inline-size: auto;
-  }
-  .renderer-notice {
-    inset-inline: var(--space-3) auto;
-    max-inline-size: calc(100% - 5rem);
-  }
-}
-/* The half-height sheet leaves too little room for six stacked controls. */
-@media (max-width: 47.999rem) and (max-height: 51.999rem) {
-  .renderer-controls {
-    grid-auto-flow: column;
+    max-block-size: calc(100% - var(--size-controlTouch) - 3 * var(--space-3));
+    overflow-y: auto;
   }
   .renderer-controls > :not(:first-child) {
     border-block-start: 0;
@@ -91,7 +154,7 @@
     max-block-size: calc(
       100dvh -
       var(--sheet-cover) -
-      4.5rem -
+      var(--footer-height) -
       var(--size-controlTouch) -
       2 *
       var(--space-3)

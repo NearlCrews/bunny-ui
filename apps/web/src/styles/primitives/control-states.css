@@ -1,4 +1,8 @@
 @media (pointer: coarse) {
+  /* Checkbox labels and compact action rows use the default control size. */
+  :root {
+    --size-controlDefault: var(--size-controlTouch);
+  }
   .ui-button,
   input,
   select,

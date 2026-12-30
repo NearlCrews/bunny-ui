@@ -11,7 +11,8 @@ export function compactMapWorker(): Plugin {
       async handler(code, chunk) {
         if (chunk.name !== "maplibre-gl-worker") return;
         const result = await minify(code, {
-          compress: { passes: 2 },
+          ecma: 2022,
+          compress: { passes: 3 },
           format: { comments: "some" },
         });
         return { code: result.code ?? code, map: null };

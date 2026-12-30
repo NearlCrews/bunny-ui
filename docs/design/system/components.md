@@ -128,7 +128,7 @@ MapLibre derives cluster IDs from the data and zoom level, so state set on a clu
 
 ### Pointer, focus, and forced colors
 
-- The map moves with the arrow keys and with `Center here`, in addition to dragging. Right-click, touch and hold, or focus the map and press `Enter` for `Center here` and `Show all radios`. A primary press on open map space clears the current radio or link selection. An open `Place on the map` page also lets the person choose a position with a primary press. Topology has buttons for the four directions.
+- The map moves with the arrow keys and with `Center here`, in addition to dragging. Right-click, touch and hold, or focus the map and press `Enter` for `Center here` and `Show all radios`. In the wide layout a primary press on open map space clears the current radio or link selection. In the narrow layout it collapses the sheet, preserving the page. The tall sheet and the radio and link views put map controls under **Tools** to leave room around the selection. An open `Place on the map` page also lets the person choose a position with a primary press. Topology has buttons for the four directions.
 - Skip links are `Skip to content` and `Skip to the radios`. The list of radios can be reached at every width. Selecting a row centers the map. A map that opens with a selected node also centers on that node.
 - Scroll containers set scroll padding equal to anything that stays in place above or below them, so a focused item is never hidden.
 - In forced-colors mode, controls, scales, and chart alternatives use system colors and keep their borders. Canvas layers redraw with `CanvasText`, `Canvas`, and `Highlight`, and keep their shapes and line patterns. A line over MQTT then has the color of the text, and stays a row of round dots.

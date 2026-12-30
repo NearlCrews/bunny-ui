@@ -50,6 +50,7 @@
     bind:inputElement={input}
     {error}
     autocomplete="one-time-code"
+    inputmode="numeric"
     maxlength={16}
     required
   />

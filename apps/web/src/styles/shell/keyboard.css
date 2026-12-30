@@ -1,0 +1,14 @@
+/* Browsers with a visual-only keyboard keep the layout viewport behind it. */
+html[data-keyboard-viewport] .app-shell {
+  inset-block-start: var(--keyboard-top, 0px);
+  block-size: var(--keyboard-height, 100dvh);
+}
+html[data-keyboard-viewport] dialog[open] {
+  inset-block: var(--keyboard-top, 0px) var(--keyboard-bottom, 0px);
+  max-block-size: calc(var(--keyboard-height, 100dvh) - 2rem);
+}
+@media (max-width: 47.999rem) {
+  html[data-keyboard-viewport] .app-panel {
+    block-size: calc(100% - 2 * var(--panel-inset));
+  }
+}

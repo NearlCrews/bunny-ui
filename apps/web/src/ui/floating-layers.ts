@@ -9,7 +9,9 @@ function openPopovers(): HTMLDetailsElement[] {
 /** The popover that contains focus owns Escape, then any open one. */
 function escapeOwner(): HTMLDetailsElement | undefined {
   const open = openPopovers();
-  return open.find((item) => item.contains(document.activeElement)) ?? open[0];
+  return (
+    open.findLast((item) => item.contains(document.activeElement)) ?? open[0]
+  );
 }
 
 /**
