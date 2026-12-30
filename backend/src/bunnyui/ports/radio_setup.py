@@ -1,5 +1,6 @@
 """Boundaries between the steps for a new radio, its search, its check, and its source."""
 
+from collections.abc import Callable
 from typing import Protocol
 
 from bunnyui.domain.radio_settings import RadioTransport
@@ -13,7 +14,7 @@ from bunnyui.domain.radio_setup import (
     SavedRadio,
 )
 from bunnyui.domain.secrets import SealedSecret
-from bunnyui.domain.sources import Network
+from bunnyui.domain.sources import MqttSettings
 
 
 class RadioFinder(Protocol):
@@ -37,8 +38,19 @@ class RadioSetupRepository(Protocol):
         *,
         allow_command_controls: bool,
     ) -> RadioConnection: ...
-    def watched_network(self, actor: str, network_id: str | None, source_id: str | None) -> Network:
-        """Find the named mesh, else the one of the source, else the only or a new one."""
+    def watch(
+        self,
+        settings: MqttSettings,
+        network_id: str | None,
+        source_id: str,
+        revision: int | None,
+        secret: SealedSecret | None,
+        secret_fingerprint: str | None,
+        actor: str,
+        request_key: str,
+        prepare_channel: Callable[[str], tuple[str, SealedSecret, str]],
+    ) -> RadioConnection:
+        """Save the source and its public channel together, selecting or creating the mesh."""
         ...
 
 

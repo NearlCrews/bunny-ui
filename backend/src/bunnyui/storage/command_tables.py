@@ -58,6 +58,12 @@ class CommandRow(Base):
             name="ck_radio_command_dispatch",
         ),
         CheckConstraint("jsonb_array_length(evidence) <= 64", name="ck_radio_command_evidence"),
+        Index(
+            "ix_radio_command_dispatch_time",
+            "dispatched_at",
+            "sequence",
+            postgresql_where=text("dispatched_at IS NOT NULL"),
+        ),
         Index("ix_radio_command_source", "source_id", "sequence"),
         Index("ix_radio_command_target", "network_id", "target_id", "sequence"),
         Index("ix_radio_command_source_active", "source_id", "sequence", postgresql_where=_ACTIVE),

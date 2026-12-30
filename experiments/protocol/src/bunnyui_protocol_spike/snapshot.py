@@ -72,10 +72,11 @@ class Snapshot:
                 complete = True
                 break
             if kind == "my_info":
+                frames.clear()
                 own_node = message.my_info.my_node_num
             # Asynchronous packets, logs, proxy requests, and session keys are not
             # a configuration snapshot and must not enter the replay.
-            if kind in HANDSHAKE_FIELDS:
+            if own_node is not None and kind in HANDSHAKE_FIELDS:
                 frames.append(redact(message).SerializeToString(deterministic=True))
         if not complete or own_node is None:
             raise ValueError("snapshot requires my_info and matching completion")

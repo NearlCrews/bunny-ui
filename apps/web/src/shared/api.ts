@@ -175,6 +175,14 @@ function pageQuery(after?: string, limit = "50"): URLSearchParams {
   return query;
 }
 
+export function readIdentity(signal?: AbortSignal): Promise<Identity> {
+  return request<Identity>("/auth/me", { signal });
+}
+
+export function readSnapshot(signal?: AbortSignal): Promise<Snapshot> {
+  return request<Snapshot>("/snapshot", { signal });
+}
+
 export const api = {
   setupStatus: () => request<SetupStatus>("/setup/status"),
   setup: (setup_token: string, username: string, password: string) =>
@@ -190,9 +198,8 @@ export const api = {
       "/auth/password",
       write("POST", { current_password, new_password }),
     ),
-  me: (signal?: AbortSignal) => request<Identity>("/auth/me", { signal }),
-  snapshot: (signal?: AbortSignal) =>
-    request<Snapshot>("/snapshot", { signal }),
+  me: readIdentity,
+  snapshot: readSnapshot,
   watch: (id: string, watched: boolean, key: string) =>
     request<WorkReceipt>(
       `/nodes/${encodeURIComponent(id)}/watched`,

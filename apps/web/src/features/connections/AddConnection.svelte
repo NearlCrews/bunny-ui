@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MutationKey } from "../../shared/api";
   import type { RadioAddressInput } from "../../shared/radio-setup-api";
   import { radioSetupApi } from "../../shared/radio-setup-api";
   import CheckStep from "./CheckStep.svelte";
@@ -22,12 +23,17 @@
     onvisit: (path: string) => void;
   } = $props();
 
+  const checkKey = new MutationKey();
+
   /** The server keeps the check, so its ID is the address of the next step. */
   async function begin(address: RadioAddressInput): Promise<void> {
     const from = visit;
-    const check = await radioSetupApi.begin(address, crypto.randomUUID());
+    const check = await radioSetupApi.begin(address, checkKey.forBody(address));
     // A late answer does not pull the person back.
-    if (visit === from) onvisit(`${ADD}/${check.id}`);
+    if (visit === from) {
+      checkKey.reset();
+      onvisit(`${ADD}/${check.id}`);
+    }
   }
   /** Grows when the person leaves a step, also when they come back to the same one. */
   let visit = 0;
@@ -35,6 +41,7 @@
     void step;
     return () => {
       visit += 1;
+      checkKey.reset();
     };
   });
 </script>

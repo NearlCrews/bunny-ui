@@ -11,7 +11,7 @@ from pathlib import Path
 from types import FrameType
 from typing import NoReturn
 
-# `Stack.down` stops containers for 15 seconds, and each of its commands has a limit.
+# Allow time for the fixture's graceful container shutdown and image cleanup.
 CLEANUP_LIMIT_SECONDS = 240
 
 

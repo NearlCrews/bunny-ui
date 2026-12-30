@@ -5,7 +5,7 @@
   import { byteLength, limitField } from "../../shared/text-limit";
   import Button from "../../ui/Button.svelte";
   import TextCount from "../../ui/TextCount.svelte";
-  import type { MessageDraft } from "./draft";
+  import { type MessageDraft, newAttempt, type SendAttempt } from "./draft";
   import { conversationTitle, reasonLabel } from "./labels";
 
   let {
@@ -28,7 +28,7 @@
       text: string,
       replyTo: string | null,
       tapback: boolean,
-      key: string,
+      attempt: SendAttempt,
     ) => Promise<void>;
     /** Handles a failure and returns what to show. */
     onerror: (failure: unknown) => string;
@@ -45,6 +45,8 @@
     if (!senders)
       return "BunnyUI does not know yet which radios this conversation has.";
     if (senders.paused) return reasonLabel("transmissions_paused");
+    if (!radio && draft.attempt)
+      return "The radio used for the last attempt is unavailable. Check the conversation before choosing another radio.";
     if (!radio)
       return conversation.kind === "channel"
         ? "No connected radio has this channel."
@@ -58,29 +60,29 @@
     error = "";
     status = "";
     // Another message needs another request key.
-    draft = { ...draft, key: "", ...changes };
+    draft = { ...draft, attempt: null, ...changes };
   }
 
   async function submit(): Promise<void> {
-    if (pending || blocked || tooLong) return;
+    if (pending || blocked || tooLong || !senders) return;
     if (!draft.text.trim()) {
       error = "Enter a message.";
       document.getElementById(textId)?.focus();
       return;
     }
     // A repeated attempt has the same key, so the message can leave only once.
-    const key = draft.key || crypto.randomUUID();
-    draft = { ...draft, key };
+    const attempt = draft.attempt ?? newAttempt(draft.sourceId, senders.epoch);
+    draft = { ...draft, attempt };
     pending = true;
     error = status = "";
     try {
-      await onsend(draft.text, draft.replyTo?.id ?? null, false, key);
-      if (draft.key !== key) return;
-      draft = { ...draft, text: "", replyTo: null, key: "" };
+      await onsend(draft.text, draft.replyTo?.id ?? null, false, attempt);
+      if (draft.attempt?.key !== attempt.key) return;
+      draft = { ...draft, text: "", replyTo: null, attempt: null };
       status = "Message queued.";
     } catch (failure) {
-      if (draft.key !== key) return;
-      if (!mayHaveArrived(failure)) draft = { ...draft, key: "" };
+      if (draft.attempt?.key !== attempt.key) return;
+      if (!mayHaveArrived(failure)) draft = { ...draft, attempt: null };
       error = onerror(failure);
     } finally {
       pending = false;
@@ -110,7 +112,7 @@
       </Button>
     </p>
   {/if}
-  {#if senders && senders.senders.length > 1}
+  {#if senders && (senders.senders.length > 1 || (draft.attempt && !radio && senders.senders.length))}
     <div class="ui-field">
       <label for={`${textId}-radio`}>Send from</label>
       <select
@@ -118,6 +120,9 @@
         disabled={pending}
         bind:value={() => draft.sourceId, (sourceId) => edit({ sourceId })}
       >
+        {#if draft.attempt && !radio}<option value={draft.sourceId} disabled>
+            Previously used radio (unavailable)
+          </option>{/if}
         {#each senders.senders as item (item.source_id)}<option
             value={item.source_id}
           >

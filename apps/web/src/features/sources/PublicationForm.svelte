@@ -105,7 +105,7 @@
       bind:value={label}
       required
       maxlength={40}
-      hint="Use a short name like roof. Tailscale supplies the full MagicDNS address."
+      hint="For example, roof. Tailscale adds the MagicDNS domain."
       error={fieldError}
     />
     {#if current}<p>

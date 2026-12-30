@@ -27,7 +27,7 @@ claims due schedules with a row lock and prepares the permitted evidence. The mo
 in the connectors uses one separate send slot for summary requests. The storage worker
 removes expired summaries by IDs and times with no access to their text.
 
-Single-instance roles hold a PostgreSQL session advisory lock. A detected loss suspends owned work immediately and requires reacquisition through a fresh database session. Source admission additionally uses a five-second monotonic lease renewed only after a successful ownership-session query and commit. Children fail closed when that lease expires, including while the parent's database call is stalled. PostgreSQL connections use bounded establishment, statement, TCP-user, and keepalive settings; these are not a substitute for the application lease when an intermediary acknowledges TCP while withholding application bytes. The passive MQTT observation exception below permits local spooling only.
+Single-instance roles hold a PostgreSQL session advisory lock. A detected loss suspends owned work immediately and requires reacquisition through a fresh database session. Source admission additionally uses a five-second monotonic lease renewed only after a successful ownership-session query and commit. Children fail closed when that lease expires, including while the parent's database call is stalled. PostgreSQL connections use bounded establishment, statement, TCP-user, and keepalive settings; these are not a substitute for the application lease when an intermediary acknowledges TCP while withholding application bytes. The exceptions below allow passive MQTT spooling and inbound delivery to connected virtual-node apps.
 
 ## Source ownership and commands
 
@@ -43,7 +43,7 @@ A radio cannot enforce fencing. The exclusive process is what prevents two write
 
 For observation-only MQTT sources, loss of the supervisor database session suspends database admission, connection checks, new starts, and replacements. Existing source children may keep passive subscriptions and bounded local spooling while retaining their exclusive file locks. Recovery must reacquire the database owner lock before admission resumes; a competing owner stops the old children. This does not authorize transmissions or relax future radio ownership requirements.
 
-Direct source children close when supervisor database ownership is lost or its admission lease expires, rather than continuing configuration requests. A periodic pulse also interrupts a pending connect or write. Transport cleanup has a two-second cap before the supervisor's last-resort process termination. Already issued operating system I/O cannot be recalled atomically. Replacement requires the prior process to exit and its source, expected-radio, and applicable Bluetooth-address locks to become available. Duplicate enabled direct configurations cannot claim the same expected identity. Serial opens exclusively. Bluetooth rejects an already connected BlueZ device by default. Exact host-reserved, pre-paired addresses permit bounded recovery under the [explicit ownership policy](../../backend/DIRECT.md#device-access-and-ownership); source CRUD cannot grant that authority. A physical the gateway radio or other radio handoff remains a separate authorized operation, not part of fixture startup.
+When a direct source loses supervisor database ownership or its admission lease expires, it stops configuration requests and writes. A verified radio session already serving virtual-node apps may continue forwarding received packets while its parent is alive and its exclusive locks are held. Other direct sessions close. The supervisor starts a fresh session before writes can resume. A periodic pulse also interrupts a pending connect or write. Transport cleanup has a two-second cap before the supervisor's last-resort process termination. Already issued operating system I/O cannot be recalled atomically. Replacement requires the prior process to exit and its source, expected-radio, and applicable Bluetooth-address locks to become available. Duplicate enabled direct configurations cannot claim the same expected identity. Serial opens exclusively. Bluetooth rejects an already connected BlueZ device by default. Exact host-reserved, pre-paired addresses permit bounded recovery under the [explicit ownership policy](../../backend/DIRECT.md#device-access-and-ownership); source CRUD cannot grant that authority. Handing off a physical radio requires separate authorization.
 
 ## Source adapter contract
 
@@ -158,7 +158,7 @@ Deleting rows makes space reusable after vacuum; it does not directly return the
 
 ## Backup and restore
 
-- Default: one backup per day to a path outside the database volume, keeping 7. The default targets are at most 24 hours of lost data and 2 hours to restore.
+- Current installations use [manual backups](../../deploy/README.md#quick-installation). Milestone 7a calls for one backup per day outside the database volume, keeping seven. The recovery targets are at most 24 hours of lost data and two hours to restore.
 - Scope: the database, private key material stored separately from the database backup
   (master private key, secret-retry fingerprint key, and observation fingerprint key
   with its key ID). The [state of the publisher](../../backend/PUBLICATIONS.md#state-of-the-publisher)

@@ -43,3 +43,9 @@ export BUNNY_UI_IMAGE="registry.example/app@$digest"
 if "$installer" config --quiet 2>"$state/error"; then exit 1; fi
 grep -Fq BUNNY_UI_PUBLISHER_IMAGE "$state/error"
 BUNNY_UI_PUBLISHER_IMAGE="registry.example/publisher@$digest" publisher_image | grep -Fx "registry.example/publisher@$digest"
+
+# The state directory identifies a local database, even when the operator switches Docker contexts.
+for command in up down ps logs exec; do
+    if DOCKER_CONTEXT='' DOCKER_HOST=tcp://127.0.0.1:1 "$installer" "$command" 2>"$state/error"; then exit 1; fi
+    grep -Fq 'local Docker Engine' "$state/error"
+done

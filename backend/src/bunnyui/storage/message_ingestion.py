@@ -365,16 +365,20 @@ def _record(
             store_text(session, message, content.body)
         gained = True
     else:
+        dates_text = _dates_text(message, row, observation)
         if state in {TextState.DELETED, TextState.EXPIRED}:
             if message.text_state in FILLABLE_TEXT:
                 message.text_state = state
-            elif message.text_state == TextState.STORED and _dates_text(message, row, observation):
+            elif message.text_state == TextState.STORED and dates_text:
                 # This copy proves that the stored text is older than it seemed.
                 message.text_state = state
                 session.execute(
                     delete(MessageTextRow).where(MessageTextRow.message_id == message.id)
                 )
         gained = _join(session, message, row, observation, content, decoded=provenance is not None)
+        if dates_text:
+            # A retained copy can arrive today with an earlier, plausible gateway timestamp.
+            message.at = min(message.at, at)
         if gained:
             message.decoded_by = provenance
             if provenance is not None:

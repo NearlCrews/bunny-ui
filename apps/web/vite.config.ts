@@ -4,6 +4,9 @@ import { defineConfig } from "vite";
 import { compactMarkup } from "./build/markup-text.ts";
 import { compactSigmaShaders } from "./build/shader-text.ts";
 
+// The browser receives the final bundles. Keep license notices and omit build annotations.
+const output = { comments: { legal: true, annotation: false } };
+
 export default defineConfig({
   root: import.meta.dirname,
   plugins: [svelte({ preprocess: compactMarkup }), compactSigmaShaders()],
@@ -19,5 +22,11 @@ export default defineConfig({
     },
   },
   preview: { host: "127.0.0.1", port: 4174, strictPort: true },
-  build: { outDir: "dist", emptyOutDir: true, manifest: true },
+  worker: { rolldownOptions: { output } },
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    manifest: true,
+    rolldownOptions: { output },
+  },
 });

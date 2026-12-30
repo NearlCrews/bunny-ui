@@ -522,9 +522,78 @@ def test_a_refused_answer_about_the_internet_leaves_nothing(setup: Setup) -> Non
     server = {"hostname": "broker.invalid", "username": "two\nlines", "password": ""}
     login = {"region": "US", "server": server}
     assert setup.refused("POST", path, login) == (422, "invalid_broker_credentials")
+    no_username = {
+        "region": "US",
+        "server": {"hostname": "broker.invalid", "password": "fictional"},
+    }
+    assert setup.refused("POST", path, no_username) == (422, "broker_username_required")
     gone = {"region": "US", "replaces": {"source_id": "source-gone", "revision": 1}}
     assert setup.refused("POST", path, gone) == (404, "source_not_found")
     assert setup.ask("GET", "/networks") == [] and not setup.sources()
+
+
+def test_internet_setup_refreshes_the_source_and_adds_the_channel_together(setup: Setup) -> None:
+    network = setup.ask("POST", "/networks", {"name": "Cabin"})["id"]
+    source = setup.ask(
+        "POST",
+        "/mqtt/sources",
+        {
+            "name": "Manual broker",
+            "network_id": network,
+            "hostname": "broker.invalid",
+            "topics": ["fictional/#"],
+        },
+    )
+    path = "/radio-setup/internet"
+    key = str(uuid4())
+    body = {"region": "US", "replaces": {"source_id": source["id"], "revision": source["revision"]}}
+    saved = setup.ask("POST", path, body, key=key)
+    assert saved == {
+        "source_id": source["id"],
+        "revision": source["revision"] + 1,
+        "network_id": network,
+    }
+    assert setup.ask("POST", path, body, key=key) == saved
+    assert setup.ask("GET", "/mqtt/sources")[0]["revision"] == saved["revision"]
+    assert [row["name"] for row in setup.ask("GET", f"/networks/{network}/channels")] == [
+        "LongFast"
+    ]
+
+    other = setup.ask("POST", "/networks", {"name": "Other"})["id"]
+    stale = {**body, "network_id": other}
+    assert setup.refused("POST", path, stale) == (409, "revision_conflict")
+    assert setup.ask("GET", f"/networks/{other}/channels") == []
+    assert setup.sources()[source["id"]]["network_id"] == network
+
+
+def test_failed_internet_setup_rolls_back_the_default_network(setup: Setup) -> None:
+    setup.fixture(True)
+    assert setup.refused("POST", "/radio-setup/internet", {"region": "US"}) == (
+        409,
+        "fixture_source_active",
+    )
+    assert setup.ask("GET", "/networks") == [] and not setup.sources()
+
+
+def test_automatic_mesh_creation_obeys_the_catalog_limit(setup: Setup) -> None:
+    with setup.database.session() as session:
+        session.add_all(
+            NetworkRow(id=f"mesh-{i}", name=f"Mesh {i}", protocol="meshcore") for i in range(128)
+        )
+    assert setup.refused("POST", "/radio-setup/internet", {"region": "US"}) == (
+        409,
+        "network_limit",
+    )
+    assert len(setup.ask("GET", "/networks")) == 128
+    assert not setup.sources()
+
+
+def test_retry_with_a_new_network_still_returns_the_original_connection(setup: Setup) -> None:
+    path, key, body = "/radio-setup/internet", str(uuid4()), {"region": "US"}
+    saved = setup.ask("POST", path, body, key=key)
+    setup.ask("POST", "/networks", {"name": "Other"})
+    assert setup.ask("POST", path, body, key=key) == saved
+    assert set(setup.sources()) == {saved["source_id"]}
 
 
 def test_two_callers_can_use_the_same_request_key(setup: Setup) -> None:

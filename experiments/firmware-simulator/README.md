@@ -16,6 +16,7 @@ python experiments/firmware-simulator/run.py capture
 On a shared development host, schedule those operations with other builds:
 
 ```sh
+mkdir -p /tmp/bunny-ui-m0
 flock /tmp/bunny-ui-m0/heavy.lock python experiments/firmware-simulator/run.py pull
 flock /tmp/bunny-ui-m0/heavy.lock python experiments/firmware-simulator/run.py capture
 ```

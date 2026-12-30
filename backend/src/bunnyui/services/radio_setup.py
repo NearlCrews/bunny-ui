@@ -1,8 +1,5 @@
 """The steps for a new radio: search, check, code, and connection. And a mesh without a radio."""
 
-from dataclasses import replace
-from uuid import NAMESPACE_URL, uuid5
-
 from bunnyui.domain.auth import Principal
 from bunnyui.domain.radio_settings import RadioTransport
 from bunnyui.domain.radio_setup import (
@@ -15,6 +12,7 @@ from bunnyui.domain.radio_setup import (
     RadioCheck,
     RadioConnection,
     RadioSearch,
+    internet_step_key,
     pairing_code,
     public_topics,
 )
@@ -93,7 +91,7 @@ class RadioSetupService:
         network_id: str | None,
         request_key: str,
     ) -> RadioConnection:
-        """Listen to the public server, or to the person's own one. Each step can be repeated.
+        """Listen to the chosen server. A retry returns the first saved connection.
 
         `replaces` names the source and the revision of an earlier attempt that did not work.
         """
@@ -113,33 +111,20 @@ class RadioSetupService:
             allow_insecure=not tls,
             enabled=True,
         )
-        if credentials is not None:
-            self._sources.check_credentials(credentials)
-        actor = actor_id(principal)
         source_id, revision = replaces or (None, None)
-        network = self._repository.watched_network(actor, network_id, source_id)
-        if not any(
-            channel.name == PUBLIC_CHANNEL for channel in self._sources.channels(network.id)
-        ):
-            self._sources.save_channel(
-                network.id,
-                PUBLIC_CHANNEL,
-                PUBLIC_CHANNEL_KEY,
-                "aes_ctr",
-                actor,
-                _step(request_key, "channel"),
-            )
-        saved = self._sources.save_source(
-            replace(settings, network_id=network.id),
-            credentials,
-            actor,
-            _step(request_key, "source"),
-            source_id,
-            revision,
-            new_host_drops_secret=True,
+        target, secret, fingerprint = self._sources.prepare_login(
+            credentials, source_id, internet_step_key(request_key, "source")
         )
-        return RadioConnection(saved.id, saved.revision, network.id)
-
-
-def _step(request_key: str, name: str) -> str:
-    return uuid5(NAMESPACE_URL, f"{request_key}:{name}").hex
+        return self._repository.watch(
+            settings,
+            network_id,
+            target,
+            revision,
+            secret,
+            fingerprint,
+            actor_id(principal),
+            request_key,
+            lambda network: self._sources.prepare_channel(
+                network, PUBLIC_CHANNEL, PUBLIC_CHANNEL_KEY, "aes_ctr"
+            ),
+        )

@@ -125,9 +125,9 @@ export async function expectNoViolations(
 }
 
 /**
- * Count what a person has to read and choose from, in the main part of a page. The link back, the
- * handle of the sheet, and the notice about collection stand on every page. Names and messages that people wrote do not
- * count, nor do the rows of a list that grows with the mesh or with use.
+ * Count the content and choices of the current page. The back link, panel size and visibility
+ * controls, and collection notice belong to the shell. Names and messages that people wrote
+ * and the rows of a list that grows with the mesh or with use are excluded.
  */
 export function screenCounts(page: Page) {
   return page.locator("#main").evaluate((main) => {
@@ -135,7 +135,7 @@ export function screenCounts(page: Page) {
       item.checkVisibility({ visibilityProperty: true }) &&
       !item.closest(
         [
-          ".app-panel-back, .app-panel-handle, .connection-notice, .sr-only, .skip-link, bdi",
+          ".app-panel-back, .app-panel-handle, .app-panel-toggle, .connection-notice, .sr-only, .skip-link, bdi",
           ".radio-rows, .messages-row, .messages-items, .request-rows, .link-row-static, .rule-activity-list",
           ...[
             "Your alerts",

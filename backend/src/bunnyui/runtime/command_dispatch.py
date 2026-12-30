@@ -210,6 +210,8 @@ class CommandDispatcher:
             self._evidence.popleft()
         # Recorded evidence can already have ended one of these, so they come last.
         for packet_id in tuple(self._uncertain):
+            if until is not None and asyncio.get_running_loop().time() >= until:
+                return
             command = self._active.get(packet_id)
             if command is not None:
                 await self._call(self._repository.fail_dispatch, command.request.id, radio, epoch)
@@ -260,10 +262,11 @@ class CommandDispatcher:
             # The app can lose its connection during the database await, and its request then
             # leaves this memory.
             ready = self._apps.release(command) if self._apps is not None else None
-        # A probe, disable, or ownership change can occur during the database await.
+        # The claim can return after expiry or after the radio's readiness changed.
         if (
             ready is None
             or stop.is_set()
+            or self._clock() >= command.request.expires_at
             or self._radio() != radio
             or not self._path_ready(command.request)
         ):

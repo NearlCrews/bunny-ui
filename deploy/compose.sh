@@ -71,14 +71,20 @@ lock_installation() {
 
 command=${1:-up}
 if (( $# )); then shift; fi
+# Every command that contacts an engine must use this installation's local host.
 case "$command" in
-    up)
-        (( BUNNY_UI_UID != 0 )) || fail 'Run the installer from a regular account with Docker access.'
+    up | down | ps | logs | exec)
         endpoint=${DOCKER_HOST:-}
         if [[ -z $endpoint || -n ${DOCKER_CONTEXT:-} ]]; then
             endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
         fi
         [[ $endpoint == unix://* ]] || fail 'Run the installer on the host of the local Docker Engine.'
+        ;;
+esac
+
+case "$command" in
+    up)
+        (( BUNNY_UI_UID != 0 )) || fail 'Run the installer from a regular account with Docker access.'
         [[ $BUNNY_UI_FIXTURE_MODE == false || $BUNNY_UI_FIXTURE_MODE == true ]] ||
             fail 'BUNNY_UI_FIXTURE_MODE must be true or false.'
         lock_installation

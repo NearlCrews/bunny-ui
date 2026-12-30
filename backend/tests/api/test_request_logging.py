@@ -113,6 +113,8 @@ def test_each_problem_has_one_matching_line_without_request_data(
     assert response.status_code == status
     request_id = response.json()["request_id"]
     # The application generates the ID. A client cannot choose what appears in the log.
+    assert response.headers["x-request-id"] == request_id
+    assert response.headers.get_list("cache-control") == ["no-store"]
     assert str(UUID(request_id)) == request_id
     assert [json.loads(line) for line in capture.lines] == [
         {
@@ -146,6 +148,9 @@ def test_boundary_rejections_are_correlated_too(client: TestClient, capture: Cap
     host = client.get("/ok", headers={"Host": f"{SECRET}.invalid"})
     large = client.post("/body", content=SECRET * (MAX_BODY // len(SECRET) + 1))
     assert (host.status_code, large.status_code) == (400, 413)
+    for response in (host, large):
+        assert response.headers["x-request-id"] == response.json()["request_id"]
+        assert response.headers.get_list("cache-control") == ["no-store"]
     entries = [json.loads(line) for line in capture.lines]
     assert [entry["code"] for entry in entries] == ["host_denied", "request_too_large"]
     assert [entry["request_id"] for entry in entries] == [

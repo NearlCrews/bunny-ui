@@ -30,6 +30,7 @@ import {
   refreshObservations,
   stopLiveUpdates,
 } from "./workspace-controls";
+import { makeSnapshot } from "./workspace-data";
 
 const signIn = renewedSignIn();
 
@@ -131,7 +132,7 @@ test("leads from an empty map to a connected USB radio and three alerts with the
   });
   // The steps speak for the connection, and the map behind them stays still.
   await expect(page.locator(".connection-step")).toContainText(
-    "Your mesh has 2 radios so far.",
+    "BunnyUI knows about 2 radios.",
   );
   const surface = page.getByTestId("renderer-surface");
   await expect(surface).toHaveAttribute("data-node-count", "0");
@@ -484,6 +485,54 @@ test("goes on after the answer to the code was lost, and keeps typed digits", as
   await expect(heading(page)).toHaveText("Connecting to your radio");
   await expect(heading(page)).toBeFocused();
   expect(server.writes).toHaveLength(1);
+});
+
+test("keeps the same radio check after losing its first reply", async ({
+  page,
+}) => {
+  const server = await serveSetup(page, {
+    search: { state: "ready", radios: [foundRadio("Heltec V3")] },
+    lose: "checks",
+  });
+  await page.goto("/sources/add/usb");
+  const chosen = row(page, "Heltec V3");
+  await chosen.click();
+  await expect(page.locator("#main [role=alert]")).not.toBeEmpty();
+  await chosen.click();
+  await expect(page).toHaveURL(new RegExp(`/${CHECK}$`));
+  expect(server.writes).toHaveLength(2);
+  expect(server.writes[0]?.key).toBeTruthy();
+  expect(server.writes[1]).toEqual(server.writes[0]);
+});
+
+test("reports the full radio count when the snapshot is a preview", async ({
+  page,
+}) => {
+  await serveSetup(page, { direct: "connected" });
+  await stopLiveUpdates(page);
+  await page.route("**/api/v1/snapshot", (route) =>
+    route.fulfill({
+      json: {
+        ...makeSnapshot([]),
+        nodes: [{ id: "one", name: "Fictional radio" }],
+        bounds: {
+          total_nodes: 200,
+          node_limit: 1,
+          nodes_truncated: true,
+          total_sources: 0,
+          source_limit: 1,
+          sources_truncated: false,
+          total_links: 0,
+          link_limit: 1,
+          links_truncated: false,
+        },
+      },
+    }),
+  );
+  await page.goto(`/sources/add/${SOURCE}`);
+  await expect(page.locator(".connection-step")).toContainText(
+    "BunnyUI knows about 200 radios.",
+  );
 });
 
 test("connects one radio when the first answer was lost", async ({ page }) => {
@@ -898,13 +947,25 @@ async function openConnections(page: Page): Promise<void> {
 
 test("lets only an administrator add a connection", async ({ page }) => {
   await withPermissions(page, ["observe:read"]);
+  await stopLiveUpdates(page);
+  const firstSnapshot = held();
+  await page.route("**/api/v1/snapshot", async (route) => {
+    await firstSnapshot.until;
+    await route.continue();
+  });
   const server = await serveSetup(page);
   const searches: string[] = [];
   page.on("request", (request) => {
     if (/\/api\/.*(radio-setup|(direct|mqtt)\/sources)/.test(request.url()))
       searches.push(request.url());
   });
-  await openConnections(page);
+  try {
+    await page.goto("/sources");
+    await expect(page.getByText("Loading connections…")).toBeVisible();
+    await expect(page.getByText("Nothing is connected yet.")).toHaveCount(0);
+  } finally {
+    firstSnapshot.release();
+  }
   await expect(
     page.getByRole("link", { name: "Add a connection" }),
   ).toHaveCount(0);
@@ -917,6 +978,22 @@ test("lets only an administrator add a connection", async ({ page }) => {
   );
   expect(searches).toEqual([]);
   expect(server.writes).toEqual([]);
+});
+
+test("updates administrator connections when another browser adds or removes a radio", async ({
+  page,
+}) => {
+  const server = await serveSetup(page, { direct: null });
+  const mesh = await serve(page, {}, "none");
+  await page.goto("/sources");
+  await expect(page.getByText("Nothing is connected yet.")).toBeVisible();
+  server.direct = "connected";
+  await change(page, mesh, { source: "connected" });
+  const saved = row(page, "Harbor Light");
+  await expect(saved).toBeVisible();
+  server.direct = null;
+  await change(page, mesh, { source: "none" });
+  await expect(saved).toHaveCount(0);
 });
 
 test("hides saved connections after access is lost and reloads them when access returns", async ({

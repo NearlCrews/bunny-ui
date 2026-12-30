@@ -11,7 +11,7 @@ from bunnyui.storage.rule_tables import (
     RuleRunRow,
     RuleSignalRow,
 )
-from sqlalchemy import ColumnElement, delete, select
+from sqlalchemy import ColumnElement, delete, select, tuple_
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
@@ -47,5 +47,12 @@ def sweep_rules(session: Session, now: datetime) -> int:
 
 
 def _expired_cooldowns(session: Session, now: datetime) -> int:
-    result = session.execute(delete(RuleCooldownRow).where(RuleCooldownRow.until < now))
+    cooldown = RuleCooldownRow
+    expired = cooldown.until < now
+    batch = select(cooldown.rule_id, cooldown.key).where(expired).limit(BATCH)
+    result = session.execute(
+        delete(cooldown)
+        .where(tuple_(cooldown.rule_id, cooldown.key).in_(batch), expired)
+        .execution_options(synchronize_session=False)
+    )
     return result.rowcount if isinstance(result, CursorResult) else 0

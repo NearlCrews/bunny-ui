@@ -226,11 +226,11 @@ def test_requests_never_replace_a_known_user_measurement_or_status() -> None:
     node = mesh_pb2.FromRadio.FromString(snapshot.nodes[PEER]).node_info
     assert node.user == user and node.device_metrics == metrics.device_metrics
     assert node.last_heard == 1100
-    for kind, expected in (
-        (battery, metrics.SerializeToString()),
-        (portnums_pb2.NODE_STATUS_APP, status),
+    for port, kind, expected in (
+        (portnums_pb2.TELEMETRY_APP, battery, metrics.SerializeToString()),
+        (portnums_pb2.NODE_STATUS_APP, portnums_pb2.NODE_STATUS_APP, status),
     ):
-        saved = mesh_pb2.FromRadio.FromString(snapshot.cached[PEER, kind]).packet
+        saved = mesh_pb2.FromRadio.FromString(snapshot.cached[PEER, port, kind]).packet
         assert saved.rx_time == 1100 and saved.decoded.payload == expected
     user.ClearField("public_key")
     user.long_name = "Renamed"
@@ -307,6 +307,40 @@ def test_a_node_that_is_heard_again_takes_its_cached_packets_along() -> None:
     # An older packet changes nothing.
     snapshot.keep_received(packet(position, old, 1250))
     assert cached()[position] == (1300, new)
+
+
+def test_position_and_environment_replay_keep_independent_payloads_with_the_same_id() -> None:
+    snapshot = capture(parse(transcript("normal")))
+    position = portnums_pb2.POSITION_APP
+    telemetry = portnums_pb2.TELEMETRY_APP
+    shared_kind = telemetry_pb2.Telemetry.DESCRIPTOR.fields_by_name["environment_metrics"].number
+    assert shared_kind == position
+    environment = telemetry_pb2.Telemetry()
+    environment.environment_metrics.temperature = 23
+    location = mesh_pb2.Position(latitude_i=420000000, longitude_i=-830000000)
+    for port, payload in ((position, location), (telemetry, environment)):
+        snapshot.keep_cached(packet(port, payload.SerializeToString(), 1000), shared_kind)
+
+    def check_replay(at: int) -> None:
+        cached = [
+            item.packet
+            for item in parse(snapshot.replay(NODES_ONLY_NONCE))
+            if item.HasField("packet")
+        ]
+        assert {item.decoded.portnum: item.decoded.payload for item in cached} == {
+            telemetry: environment.SerializeToString(),
+            position: location.SerializeToString(),
+        }
+        assert all(
+            item.rx_time == at and cached_packet_kind(item) == shared_kind for item in cached
+        )
+
+    environment.environment_metrics.temperature = 24
+    snapshot.keep_received(packet(telemetry, environment.SerializeToString(), 1100))
+    check_replay(1100)
+    location.latitude_i += 10
+    snapshot.keep_received(packet(position, location.SerializeToString(), 1200))
+    check_replay(1200)
 
 
 def test_a_named_target_hides_every_other_node() -> None:

@@ -1,5 +1,6 @@
 """Drafts, versions, exact retries, and settings against PostgreSQL."""
 
+from datetime import timedelta
 from functools import partial
 from typing import Any
 from uuid import uuid4
@@ -11,7 +12,7 @@ from bunnyui.domain.rule_definition import RuleError
 from bunnyui.domain.rule_templates import TEMPLATES, for_network
 from bunnyui.domain.sources import SourceError, mesh_node_id
 from bunnyui.storage.auth_tables import AuditRow
-from bunnyui.storage.rule_maintenance import sweep_rules
+from bunnyui.storage.rule_maintenance import BATCH, sweep_rules
 from bunnyui.storage.rule_tables import (
     RuleAttemptRow,
     RuleCooldownRow,
@@ -21,7 +22,7 @@ from bunnyui.storage.rule_tables import (
     RuleRunRow,
     RuleSignalRow,
 )
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from backend.tests.rules.bench import ACTOR, NETWORK, RADIO_A, SENDER_ID, RuleBench
 from backend.tests.rules.bench import bench as bench
@@ -206,6 +207,24 @@ def test_attention_names_each_radio_with_conflicting_public_keys(bench: RuleBenc
     remaining = bench.rules.attention()
     assert remaining.total == 1
     assert [item.node_id for item in remaining.items] == [other_id]
+
+
+def test_each_maintenance_sweep_bounds_expired_node_cooldowns(bench: RuleBench) -> None:
+    rule_id = bench.enable(message_rule()).summary.id
+    now = bench.clock.now
+    with bench.session() as session:
+        session.add_all(
+            RuleCooldownRow(rule_id=rule_id, key=f"node-{number}", until=now - timedelta(seconds=1))
+            for number in range(BATCH + 1)
+        )
+        session.add(
+            RuleCooldownRow(rule_id=rule_id, key="still-active", until=now + timedelta(days=1))
+        )
+        assert sweep_rules(session, now) == BATCH
+        remaining = select(func.count()).select_from(RuleCooldownRow)
+        assert session.scalar(remaining) == 2
+        assert sweep_rules(session, now) == 1
+        assert session.scalars(select(RuleCooldownRow.key)).all() == ["still-active"]
 
 
 def test_maintenance_keeps_recent_history_and_removes_old_input(bench: RuleBench) -> None:

@@ -3,7 +3,8 @@
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from bunnyui.api.errors import problem
+from bunnyui.api.errors import private_headers, problem
+from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -30,10 +31,11 @@ class RequestBoundary:
             message = await receive()
             if message["type"] == "http.disconnect":
                 return
-            body.extend(message.get("body", b""))
-            if len(body) > MAX_BODY:
+            chunk = message.get("body", b"")
+            if len(body) + len(chunk) > MAX_BODY:
                 await problem(request, 413, "request_too_large")(scope, receive, send)
                 return
+            body.extend(chunk)
             if not message.get("more_body", False):
                 break
         delivered = False
@@ -47,26 +49,7 @@ class RequestBoundary:
 
         async def private_send(message: Message) -> None:
             if message["type"] == "http.response.start":
-                headers = list(message.get("headers", []))
-                headers.extend(
-                    [
-                        (b"cache-control", b"no-store"),
-                        (b"x-content-type-options", b"nosniff"),
-                        (b"referrer-policy", b"no-referrer"),
-                        (b"x-frame-options", b"DENY"),
-                        (
-                            b"content-security-policy",
-                            b"default-src 'self'; script-src 'self'; "
-                            b"style-src 'self' 'unsafe-inline'; "
-                            b"connect-src 'self' https://tiles.openfreemap.org; "
-                            b"img-src 'self' data: https://tiles.openfreemap.org; "
-                            b"worker-src 'self'; font-src 'self'; object-src 'none'; "
-                            b"frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-                        ),
-                        (b"x-request-id", scope["state"]["request_id"].encode()),
-                    ]
-                )
-                message = {**message, "headers": headers}
+                MutableHeaders(scope=message).update(private_headers(scope["state"]["request_id"]))
             await send(message)
 
         await self.app(scope, bounded_receive, private_send)

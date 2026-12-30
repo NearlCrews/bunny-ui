@@ -695,6 +695,15 @@ test("projects the database scale fixture through the supported API into both re
 }) => {
   test.setTimeout(90_000);
   await login(page);
+  // Earlier workspace tests can add observations. The scale batch has its own network.
+  const before = await workspace(page);
+  expect(before.bounds.nodes_truncated).toBe(false);
+  const own = before.nodes.filter(
+    (node) => node.own_source_id && !node.context_only,
+  ).length;
+  const nodes = before.statistics.nodes + 5000;
+  const packets = before.statistics.logical_packets + 6000;
+  const receptions = before.statistics.receptions + 12000;
   const started = performance.now();
   execFileSync(
     process.env.BUNNY_UI_BROWSER_PYTHON ?? "python",
@@ -706,16 +715,19 @@ test("projects the database scale fixture through the supported API into both re
     },
   );
   await expect(
-    page.getByRole("heading", { name: "5,002 radios", exact: true }),
+    page.getByRole("heading", {
+      name: `${(nodes - own).toLocaleString("en-US")} radios`,
+      exact: true,
+    }),
   ).toBeVisible({ timeout: 30_000 });
   await ready(page, "map");
   const response = await workspace(page);
-  expect(response.statistics.nodes).toBe(5003);
+  expect(response.statistics.nodes).toBe(nodes);
   expect(response.nodes).toHaveLength(5000);
   expect(response.bounds.nodes_truncated).toBe(true);
   expect(response.bounds.links_truncated).toBe(true);
-  expect(response.statistics.logical_packets).toBe(6005);
-  expect(response.statistics.receptions).toBe(12006);
+  expect(response.statistics.logical_packets).toBe(packets);
+  expect(response.statistics.receptions).toBe(receptions);
   const surface = page.getByTestId("renderer-surface");
   await expect(surface).toHaveAttribute("data-node-count", "5000");
   const mapMilliseconds = Math.round(performance.now() - started);
@@ -735,8 +747,12 @@ test("projects the database scale fixture through the supported API into both re
   });
   await openView(page, "Traffic");
   await openMapOptions(page);
-  await expect(page.getByTestId("mesh-stat-packets")).toHaveText("6,005");
-  await expect(page.getByTestId("mesh-stat-receptions")).toHaveText("12,006");
+  await expect(page.getByTestId("mesh-stat-packets")).toHaveText(
+    packets.toLocaleString("en-US"),
+  );
+  await expect(page.getByTestId("mesh-stat-receptions")).toHaveText(
+    receptions.toLocaleString("en-US"),
+  );
   await openView(page, "Map");
   await ready(page, "map");
   const viewportMeasurements = [];

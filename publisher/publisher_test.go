@@ -336,6 +336,32 @@ func TestTwoNamesLeadToTheirOwnPublicationAndReturnWithoutAKey(t *testing.T) {
 	}
 }
 
+func TestAKeyIsAcknowledgedOnlyAfterItsAttemptIsSaved(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "name")
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wanted := open("ht-ridge", 1)
+	n := &name{
+		id: wanted.ID, dir: dir, wanted: wanted, epoch: "db", inPlan: true,
+		key: "fictional", changed: func() {}, options: options{log: func(string, ...string) {}},
+	}
+	n.step()
+	report, known := n.current()
+	if !known || report.Code != "state_not_writable" || report.KeyReceived != "" {
+		t.Fatalf("acknowledgement while the state directory was unavailable: %+v", report)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	n.step()
+	report, known = n.current()
+	stored, err := readRemembered(dir)
+	if err != nil || !known || report.KeyReceived != "db" || stored.KeyRevision != wanted.Revision {
+		t.Fatalf("acknowledgement after the state directory recovered: %+v, %+v, %v", report, stored, err)
+	}
+}
+
 func TestAKeyThatTailscaleRefusesIsNotTriedAgain(t *testing.T) {
 	b := newBench(t)
 	b.plan("db", open("ht-ridge", 1))
@@ -344,6 +370,13 @@ func TestAKeyThatTailscaleRefusesIsNotTriedAgain(t *testing.T) {
 	b.sees("ht-ridge", "refuses the key", func(r nameReport) bool {
 		return r.Code == "key_not_accepted" && r.NeedsKey && r.State == stateWaiting
 	})
+	b.stop()
+	b.start()
+	b.plan("db", open("ht-ridge", 1))
+	b.sees("ht-ridge", "remembers the refused key", func(r nameReport) bool {
+		return r.Code == "key_not_accepted" && r.KeyReceived == "db" && r.Revision == 1
+	})
+	b.key("ht-ridge", 1, b.tailnet.Key())
 	b.plan("db", open("ht-ridge", 2))
 	if got := b.needsKey("ht-ridge", stateWaiting, 2); got.Code != "" {
 		t.Fatalf("the old failure stayed: %+v", got)

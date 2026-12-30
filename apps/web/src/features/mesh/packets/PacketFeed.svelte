@@ -7,7 +7,7 @@
     PendingRefresh,
   } from "../../../shared/pending-refresh";
   import type { Snapshot } from "../../../shared/types";
-  import { mergeMovements } from "./feed";
+  import { mergeMovements, movementNames } from "./feed";
   import type { PacketView } from "./packet-view.svelte";
 
   let {
@@ -44,10 +44,7 @@
         );
         view.show(
           movements,
-          new Map([
-            ...view.names,
-            ...page.nodes.map(({ id, name }) => [id, name] as const),
-          ]),
+          movementNames(movements, view.names, page.nodes),
           page.cursor,
         );
         if (!missed && arrivals.length) view.announce(arrivals, page.truncated);

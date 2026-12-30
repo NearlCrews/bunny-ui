@@ -6,6 +6,7 @@ import ast
 import hashlib
 import json
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1]
@@ -35,7 +36,8 @@ def main() -> None:
                 "methods": interesting,
             }
         )
-    print(json.dumps({"sdk_tag": TAG, "checked": "2026-12-23", "evidence": evidence}, indent=2))
+    checked = datetime.now(UTC).date().isoformat()
+    print(json.dumps({"sdk_tag": TAG, "checked": checked, "evidence": evidence}, indent=2))
 
 
 if __name__ == "__main__":

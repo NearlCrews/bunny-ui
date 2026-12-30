@@ -9,7 +9,7 @@ from bunnyui.domain.direct_sources import DirectSettings, DirectSource
 from bunnyui.domain.meshcore_sources import MeshCoreSettings, MeshCoreSource
 from bunnyui.domain.observations import Protocol, WorkReceipt
 from bunnyui.domain.positions import valid_coordinates
-from bunnyui.domain.secrets import SecretBinding
+from bunnyui.domain.secrets import SealedSecret, SecretBinding
 from bunnyui.domain.sources import (
     Channel,
     Enrollment,
@@ -97,7 +97,31 @@ class SourceService:
         target = source_id or "source-" + uuid4().hex
         return self._repository.save_meshcore_source(settings, actor, target, revision, request_key)
 
-    def check_credentials(
+    def prepare_login(
+        self, credentials: tuple[str, str] | None, source_id: str | None, request_key: str
+    ) -> tuple[str, SealedSecret | None, str | None]:
+        # A create proposes a new ID each time, because its request key can be reused after it
+        # expires. Its retry fingerprint therefore binds to the request instead of the new ID.
+        target = source_id or "source-" + uuid4().hex
+        retry_owner = source_id or "source-" + uuid5(NAMESPACE_URL, request_key).hex
+        secret = None
+        secret_fingerprint = None
+        if credentials is not None:
+            sealer, fingerprinter = self._check_credentials(credentials)
+            username, password = credentials
+            raw = json.dumps(
+                {"username": username, "password": password},
+                sort_keys=True,
+                ensure_ascii=True,
+                separators=(",", ":"),
+            ).encode("ascii")
+            secret_fingerprint = fingerprinter.fingerprint(
+                raw, SecretBinding("mqtt_credentials", "source", retry_owner)
+            )
+            secret = sealer.seal(raw, SecretBinding("mqtt_credentials", "source", target))
+        return target, secret, secret_fingerprint
+
+    def _check_credentials(
         self, credentials: tuple[str, str]
     ) -> tuple[SecretSealer, SecretFingerprinter]:
         """Refuse a login that cannot be stored, and return what stores it."""
@@ -125,25 +149,7 @@ class SourceService:
         *,
         new_host_drops_secret: bool = False,
     ) -> SourceMutation:
-        # A create proposes a new ID each time, because its request key can be reused after it
-        # expires. Its retry fingerprint therefore binds to the request instead of the new ID.
-        target = source_id or "source-" + uuid4().hex
-        retry_owner = source_id or "source-" + uuid5(NAMESPACE_URL, request_key).hex
-        secret = None
-        secret_fingerprint = None
-        if credentials is not None:
-            sealer, fingerprinter = self.check_credentials(credentials)
-            username, password = credentials
-            raw = json.dumps(
-                {"username": username, "password": password},
-                sort_keys=True,
-                ensure_ascii=True,
-                separators=(",", ":"),
-            ).encode("ascii")
-            secret_fingerprint = fingerprinter.fingerprint(
-                raw, SecretBinding("mqtt_credentials", "source", retry_owner)
-            )
-            secret = sealer.seal(raw, SecretBinding("mqtt_credentials", "source", target))
+        target, secret, secret_fingerprint = self.prepare_login(credentials, source_id, request_key)
         return self._repository.save_source(
             settings,
             secret,
@@ -176,16 +182,9 @@ class SourceService:
     def channels(self, network_id: str) -> tuple[Channel, ...]:
         return self._repository.channels(network_id)
 
-    def save_channel(
-        self,
-        network_id: str,
-        name: str,
-        key: str,
-        mode: str,
-        actor: str,
-        request_key: str,
-        revision: int | None = None,
-    ) -> Channel:
+    def prepare_channel(
+        self, network_id: str, name: str, key: str, mode: str
+    ) -> tuple[str, SealedSecret, str]:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,31}", name) or mode not in {
             "aes_ctr",
             "aes_ccm",
@@ -216,6 +215,19 @@ class SourceService:
         binding = SecretBinding("channel_key", "channel", channel_id)
         secret_fingerprint = self._fingerprinter.fingerprint(raw, binding)
         secret = self._sealer.seal(raw, binding)
+        return channel_id, secret, secret_fingerprint
+
+    def save_channel(
+        self,
+        network_id: str,
+        name: str,
+        key: str,
+        mode: str,
+        actor: str,
+        request_key: str,
+        revision: int | None = None,
+    ) -> Channel:
+        channel_id, secret, secret_fingerprint = self.prepare_channel(network_id, name, key, mode)
         return self._repository.save_channel(
             network_id,
             name,

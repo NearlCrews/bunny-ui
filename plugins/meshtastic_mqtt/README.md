@@ -20,17 +20,17 @@ with gateway identity in the envelope rather than a topic suffix. JSON topics,
 wildcards, malformed gateways, contradictory headers, and invalid timestamps are
 rejected. Topic agreement records a publisher claim, never authenticated identity.
 
-Output is a typed metadata whitelist: packet headers and fingerprints, node names
-and public-key claims, position fixes and their times, map-report names/firmware
-and opted-in positions, selected SI telemetry, neighbor reports, and traceroute
-paths. Text, admin, configuration, private keys, MAC addresses, unknown fields,
-and unrecognized payload bodies are not returned. Fingerprints are SHA-256
-values for projector replay comparison, not sender authentication. Every delivery
-is returned independently; only the projector deduplicates logical traffic.
+Output includes packet headers and fingerprints, node names and public-key claims,
+position fixes and their times, opted-in map-report locations, selected SI telemetry,
+neighbor reports, and traceroute paths. A decoded text packet can carry text into
+the [message admission policy](../../backend/MESSAGES.md). Administration and
+configuration bodies, private keys, MAC addresses, and unrecognized bodies stay out
+of normalized observations. The projector compares fingerprints across independent
+deliveries to deduplicate logical traffic.
 
 Ciphertext is returned only for opaque `encrypted_no_matching_key` and
 `encrypted_to_other_node` observations. The source storage layer applies the same
-restriction independently. No raw envelope or plaintext is retained by this decoder.
+restriction independently. The decoder keeps no state between deliveries.
 
 When a configured key yields a candidate, the decoder validates the outer `Data`
 message and its port first, and then the application metadata:
@@ -47,9 +47,6 @@ authentication tag are `decoding_failed` without ciphertext.
 
 Retention has a limit. In the second case the configured key might open the body,
 so its ciphertext is discarded, and a key added later cannot recover that packet.
-Keeping ciphertext after every failed candidate was considered and rejected,
-because it would store private bodies that a configured key can open. Message-body
-storage, with its channel settings and permissions, belongs to milestone 5b.
 
 `live`, `retained`, and `map_report` ingest classes are explicit. Retained delivery
 and map-report notes remain visible, and map reports never claim RF traffic.

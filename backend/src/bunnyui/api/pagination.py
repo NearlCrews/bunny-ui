@@ -5,6 +5,7 @@ import binascii
 import json
 from datetime import UTC, datetime
 from typing import cast
+from uuid import UUID
 
 from bunnyui.domain.auth import AuthError
 
@@ -26,11 +27,11 @@ def decode(value: str | None) -> tuple[datetime, str] | None:
         if not isinstance(data, list) or len(cast(list[object], data)) != 2:
             raise ValueError
         timestamp, id = cast(list[object], data)
-        if not isinstance(timestamp, str) or not isinstance(id, str) or len(id) != 36:
+        if not isinstance(timestamp, str) or not isinstance(id, str) or str(UUID(id)) != id:
             raise ValueError
         parsed = datetime.fromisoformat(timestamp)
         if parsed.tzinfo is None:
             raise ValueError
         return parsed.astimezone(UTC), id
-    except (ValueError, TypeError, binascii.Error) as exc:
+    except (ValueError, TypeError, OverflowError, binascii.Error) as exc:
         raise AuthError("invalid_cursor", 422) from exc

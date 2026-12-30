@@ -197,5 +197,5 @@ export const capitalized = (text: string): string =>
 /** What the map holds after a connection, without a promise. */
 export function heard(total: number): string {
   if (total <= 1) return "Other radios appear on the map when it hears them.";
-  return `Your mesh has ${total} radios so far.`;
+  return `BunnyUI knows about ${total.toLocaleString()} radios.`;
 }

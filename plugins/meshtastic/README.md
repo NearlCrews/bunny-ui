@@ -1,6 +1,6 @@
 # Shared Meshtastic protocol
 
-`bunnyui_meshtastic` owns the single production protobuf namespace, configured-channel interoperability, metadata whitelist, packet normalization, and observation-only direct `RadioSession`. It has no transport, persistence, administration, or RF transmit interface. MQTT topic/envelope validation remains in the MQTT plugin. Its existing public `decode` API and generated imports remain compatible through imports of the shared definitions, without a second protobuf descriptor registration.
+`bunnyui_meshtastic` owns the production protobuf namespace, packet codec, and direct `RadioSession`. It also translates virtual-node requests, redacts client snapshots, and encodes commands for the source that owns the radio connection. The MQTT plugin validates topics and envelopes and exposes its existing `decode` API and generated imports through the shared definitions.
 
 ## Reproducible schema
 
@@ -13,7 +13,7 @@ uv run --locked python scripts/generate_meshtastic.py --check
 uv run --locked pytest backend/tests/direct/test_session.py backend/tests/mqtt/test_decoder.py -q
 ```
 
-The shared codec preserves MQTT decode states, explicit RSSI zero versus absence, metadata bounds, configured-key behavior, and ciphertext privacy. It returns no message, administration, configuration, or proxy bodies. Configured-channel decoding uses the established cryptography library and the existing explicit keys; no implicit defaults or key discovery are added.
+The shared codec preserves MQTT decode states, RSSI field presence, metadata bounds, and configured-key behavior. It can return decoded text for [message admission](../../backend/MESSAGES.md) and opaque ciphertext for packets awaiting a matching key. Administration, configuration, and proxy bodies stay outside normalized observations.
 
 ## Direct session API
 
@@ -27,9 +27,9 @@ probe = session.probe()  # After ready, at most one pending local config request
 
 `ready`, `node_id`, and `firmware` expose validated source metadata. `pending_probe`, `liveness_sequence`, and `last_liveness_at` allow the runtime to require a fresh end-to-end radio response, including behind a TCP gateway whose Bluetooth backend has failed. Only a matching fresh configuration nonce after its own expected identity and supported firmware preamble advances liveness. A stale completion clears pending preamble evidence and channel mappings. Ordinary traffic, unrelated queue statuses, and old completions cannot refresh it. The runtime owns deadlines, pacing, reconnect, and contention handling.
 
-A periodic probe deliberately repeats a local configuration read. It does not request an RF packet, set time, change settings, publish through an MQTT proxy, or administer a node. Configuration data is discarded while decoding; only channel names and source identity/version are retained. The probe is not an authentication protocol and assumes the explicitly configured gateway forwards the radio protocol honestly.
+A periodic probe repeats a local configuration read. The session retains the channel, LoRa, and capability settings that observation and command routing use. When the source enables firmware MQTT handling, the owning process also retains the radio's MQTT connection settings in memory. Probe correlation assumes that the explicitly configured gateway forwards the radio protocol honestly.
 
-Raw frames are limited to 512 bytes, each pending configuration to 16,384 frames and 8 MiB, and each catalog to 10,000 node records. Channel names are bounded to eight slots. Preidentity packets are discarded without buffering. `SessionError.code` and `last_reason` contain finite diagnostic codes. No raw frame or credential-bearing configuration is stored on the session.
+Raw frames are limited to 512 bytes, each pending configuration to 16,384 frames and 8 MiB, and each catalog to 10,000 node records. Channel indexes range from 0 through 7. The session discards preidentity packets. `SessionError.code` and `last_reason` contain finite diagnostic codes.
 
 ## Reading only the identity
 

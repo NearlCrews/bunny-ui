@@ -9,11 +9,18 @@ import (
 	"os"
 	"os/exec"
 	"testing"
+	"time"
 )
 
 func TestOnlyAKnownMessageIsAccepted(t *testing.T) {
 	good := `{"id":"a-1","revision":1,"label":"ht-ridge","state":"open"}`
 	for line, want := range map[string]bool{
+		`{"plan":{"epoch":"db"}}`:                                                                 false,
+		`{"plan":{"epoch":"db","names":null}}`:                                                    false,
+		`{"plan":{"names":[]}}`:                                                                   false,
+		`{"plan":{"epoch":"db","names":[]},"forget":{"id":"a-1"}}`:                                false,
+		`{"plan":{"epoch":"db","names":[{"id":"a","label":"a","state":"open"}]}}`:                 false,
+		`{"key":{"id":"a-1","key":"k"}}`:                                                          false,
 		`{"plan":{"epoch":"db","names":[]}}`:                                                      true,
 		`{"plan":{"epoch":"db","names":[` + good + `]}}`:                                          true,
 		`{"key":{"id":"a-1","revision":1,"key":"k"}}`:                                             true,
@@ -70,6 +77,13 @@ func TestASecondPublisherDoesNotStart(t *testing.T) {
 	}
 	if err := state.touch(); err != nil || !state.alive() {
 		t.Fatalf("not alive: %v", err)
+	}
+	future := time.Now().Add(time.Hour)
+	if err := os.Chtimes(state.path("alive"), future, future); err != nil {
+		t.Fatal(err)
+	}
+	if state.alive() {
+		t.Fatal("the heartbeat is in the future")
 	}
 }
 

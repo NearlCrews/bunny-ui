@@ -35,8 +35,11 @@ class DecodingService:
     ) -> DecodingJob:
         require_permissions(principal, *PERMISSIONS)
         identifier(channel_id)
-        since, until = since.astimezone(UTC), until.astimezone(UTC)
-        if not since < until <= since + MAX_DECODING_RANGE or since >= self._clock():
+        try:
+            since, until = since.astimezone(UTC), until.astimezone(UTC)
+        except OverflowError, ValueError:
+            raise MessageError("invalid_decoding_range") from None
+        if until <= since or until - since > MAX_DECODING_RANGE or since >= self._clock():
             raise MessageError("invalid_decoding_range")
         return self._repository.start(channel_id, since, until, actor_id(principal), request_key)
 

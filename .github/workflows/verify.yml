@@ -16,8 +16,8 @@ jobs:
   foundation:
     name: Complete foundation gate
     runs-on: ubuntu-24.04
-    # The complete gate took 43 minutes in M5b on a faster computer.
-    timeout-minutes: 90
+    # Integration can take over an hour before the browser, restore, and audit stages.
+    timeout-minutes: 150
     env:
       UV_PYTHON: "3.14.10"
     steps:

@@ -1,9 +1,15 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { errorMessage } from "../../shared/api";
   import { directSourcesApi } from "../../shared/direct-sources-api";
   import { keepFocus, pageHeading } from "../../shared/focus";
   import { meshcoreSourcesApi } from "../../shared/meshcore-sources-api";
+  import {
+    CoalescedRefresh,
+    FRESHNESS_INTERVAL_MS,
+    LIVE_BACKGROUND_DELAY,
+    onRefreshRequested,
+  } from "../../shared/pending-refresh";
   import { sourcesApi } from "../../shared/sources-api";
   import type { Snapshot } from "../../shared/types";
   import Advanced from "../../ui/Advanced.svelte";
@@ -40,12 +46,24 @@
   let error = $state("");
   let loading = $state(true);
   let complete = $state(false);
-  let reading: AbortController | undefined;
+  // The snapshot can omit configured sources. Recheck the full inventory periodically.
+  let previousSources: string | null = null;
+  const refresh = new CoalescedRefresh<"list">({
+    backgroundDelay: LIVE_BACKGROUND_DELAY,
+    priorityConflict: "queue",
+    execute: ({ signal }) => load(signal),
+  });
+  const retry = (): void => refresh.requestPriority("list");
+  const stop = onRefreshRequested(() => {
+    if (canManage) retry();
+  });
+  onDestroy(() => {
+    stop();
+    refresh.dispose();
+  });
 
-  async function load(): Promise<void> {
+  async function load(signal: AbortSignal): Promise<void> {
     if (!canManage) return;
-    reading?.abort();
-    const { signal } = (reading = new AbortController());
     loading = true;
     error = "";
     try {
@@ -83,13 +101,29 @@
   }
 
   $effect(() => {
-    if (canManage) untrack(() => void load());
+    if (canManage) untrack(retry);
     else {
+      refresh.reset();
+      previousSources = null;
       saved = [];
       complete = loading = false;
       error = "";
     }
-    return () => reading?.abort();
+  });
+  $effect(() => {
+    if (!canManage || !snapshot) return;
+    const signature = JSON.stringify([
+      snapshot.bounds?.total_sources,
+      snapshot.sources.map(({ id, name }) => [id, name]),
+    ]);
+    const previous = previousSources;
+    previousSources = signature;
+    untrack(() =>
+      refresh.requestBackground(
+        "list",
+        signature === previous ? FRESHNESS_INTERVAL_MS : 0,
+      ),
+    );
   });
 
   const items = $derived.by(() => {
@@ -131,7 +165,9 @@
         />
       {/each}
     </ul>
-  {:else if !loading && !error}
+  {:else if !error && (loading || (!canManage && !snapshot))}
+    <p role="status">Loading connections…</p>
+  {:else if !error}
     <p>Nothing is connected yet.</p>
   {/if}
   {#if snapshot?.bounds?.sources_truncated}<p class="metadata">
@@ -139,7 +175,7 @@
         .total_sources} connections here.
     </p>{/if}
   <p class="field-error" role="alert">{error}</p>
-  {#if error}<Button onclick={() => void keepFocus(load, [pageHeading])}>
+  {#if error}<Button onclick={() => void keepFocus(retry, [pageHeading])}>
       Try again
     </Button>{/if}
   {#if canManage}

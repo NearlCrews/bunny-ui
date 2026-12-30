@@ -55,6 +55,7 @@ async function eventContract(directory) {
     [
       `        if (!response.ok) throw new Error(\`SSE failed: \${response.status} \${response.statusText}\`);`,
       `        if (!response.ok) {
+          await response.body?.cancel().catch(() => {});
           const status = response.status;
           permanent = status >= 400 && status < 500 && status !== 408 && status !== 429;
           const retryAfter = response.headers.get('Retry-After');
@@ -69,6 +70,23 @@ async function eventContract(directory) {
       "if (permanent || (sseMaxRetryAttempts !== undefined && attempt >= sseMaxRetryAttempts))",
     ],
     ["await sleep(backoff);", "await sleep(Math.max(backoff, retryAfterMs));"],
+    ["let buffer = '';", "let buffer = '';\n        let endedWithCr = false;"],
+    [
+      String.raw`            buffer += value;
+            buffer = buffer.replace(/\r\n?/g, '\n'); // normalize line endings`,
+      String.raw`            if (!value) continue;
+            const chunk = endedWithCr && value.startsWith('\n') ? value.slice(1) : value;
+            endedWithCr = value.endsWith('\r');
+            buffer += chunk.replace(/\r\n?/g, '\n');`,
+    ],
+    [
+      "            reader.cancel();",
+      "            void reader.cancel().catch(() => {});",
+    ],
+    [
+      "          reader.releaseLock();",
+      "          await reader.cancel().catch(() => {});\n          reader.releaseLock();",
+    ],
   ]) {
     stream = replaceGenerated(stream, previous, next);
   }

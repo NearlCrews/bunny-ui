@@ -137,6 +137,12 @@ def configuration_lock(session: Session) -> None:
     session.execute(text("SELECT pg_advisory_xact_lock(478033288745)"))
 
 
+def require_network_capacity(session: Session) -> None:
+    """Call under the configuration lock before inserting a network."""
+    if (session.scalar(select(func.count()).select_from(NetworkRow)) or 0) >= 128:
+        raise SourceError("network_limit", 409)
+
+
 def require_network(session: Session, network_id: str, protocol: Protocol) -> NetworkRow:
     """Refuse to mix protocols, because their node identities are not interchangeable."""
     network = session.get(NetworkRow, network_id)
@@ -345,6 +351,168 @@ def apply_radio_source(
     return SourceMutation(source_id, row.revision, work_id)
 
 
+def save_source_in_session(
+    session: Session,
+    settings: MqttSettings,
+    secret: SealedSecret | None,
+    actor: str,
+    source_id: str,
+    revision: int | None,
+    request_key: str,
+    secret_fingerprint: str | None,
+    *,
+    new_host_drops_secret: bool = False,
+) -> SourceMutation:
+    if (secret is None) != (secret_fingerprint is None):
+        raise SourceError("secret_fingerprint_unavailable", 503)
+    target = _request_target(source_id, revision, request_key)
+    request = ["source.save", target, revision, asdict(settings), secret_fingerprint]
+    if new_host_drops_secret:
+        request.append("new_host_drops_secret")
+    fingerprint = _fingerprint(request)
+    existing = _request(session, request_key, fingerprint)
+    if existing:
+        return SourceMutation(**existing)
+    configuration_lock(session)
+    lock_runtime(session)
+    require_network(session, settings.network_id, Protocol.MESHTASTIC)
+    state = session.get(RuntimeState, 1)
+    if settings.enabled and state is not None and state.fixture_mode:
+        raise SourceError("fixture_source_active", 409)
+    row = session.scalar(
+        select(SourceConfigurationRow)
+        .where(SourceConfigurationRow.id == source_id)
+        .with_for_update()
+    )
+    joins = row is None or row.network_id != settings.network_id
+    if row is None:
+        if revision is not None:
+            raise SourceError("source_not_found", 404)
+        if (session.scalar(select(func.count()).select_from(SourceConfigurationRow)) or 0) >= 64:
+            raise SourceError("source_limit", 409)
+        row = SourceConfigurationRow(
+            id=source_id,
+            network_id=settings.network_id,
+            revision=1,
+            generation=0,
+            client_id="bunny-ui-" + uuid4().hex,
+            settings=asdict(settings),
+        )
+        session.add(row)
+    else:
+        if row.kind != "mqtt":
+            raise SourceError("source_not_found", 404)
+        if row.revision != revision:
+            raise SourceError("revision_conflict", 409)
+        changed_endpoint = any(
+            row.settings[name] != getattr(settings, name) for name in ("hostname", "port", "tls")
+        )
+        if changed_endpoint and row.secret_key_id is not None and secret is None:
+            # A stored login never goes to another endpoint. On the same host, a missing
+            # one is more likely forgotten than meant.
+            same_host = row.settings["hostname"].lower() == settings.hostname.lower()
+            if same_host or not new_host_drops_secret:
+                raise SourceError("secret_reentry_required", 409)
+            row.secret_key_id = row.secret_ciphertext = None
+            _audit(session, actor, "source.secret.remove", source_id)
+        row.network_id = settings.network_id
+        row.revision += 1
+        row.settings = asdict(settings)
+    if secret is not None:
+        row.secret_key_id, row.secret_ciphertext = secret.key_id, secret.ciphertext
+    if joins:
+        add_default_alerts(session, row, actor, utc_now())
+    work_id = queue_work(
+        session,
+        "mqtt.source.changed",
+        {"source_id": source_id},
+        _projection_key(request_key),
+    )
+    result = SourceMutation(source_id, row.revision, work_id)
+    _remember(session, request_key, fingerprint, asdict(result))
+    _audit(session, actor, "source.save", source_id)
+    if secret is not None:
+        _audit(session, actor, "source.secret.replace", source_id)
+    return result
+
+
+def save_channel_in_session(
+    session: Session,
+    network_id: str,
+    name: str,
+    mode: str,
+    secret: SealedSecret,
+    actor: str,
+    channel_id: str,
+    revision: int | None,
+    request_key: str,
+    secret_fingerprint: str,
+    *,
+    refreshed_source: str | None = None,
+) -> Channel:
+    if not secret_fingerprint:
+        raise SourceError("secret_fingerprint_unavailable", 503)
+    fingerprint = _fingerprint(
+        ["channel.save", network_id, name, mode, revision, secret_fingerprint]
+    )
+    existing = _request(session, request_key, fingerprint)
+    if existing:
+        return Channel(**existing)
+    configuration_lock(session)
+    # Saved keys follow the Meshtastic channel convention.
+    require_network(session, network_id, Protocol.MESHTASTIC)
+    row = session.scalar(select(ChannelRow).where(ChannelRow.id == channel_id).with_for_update())
+    if row is None:
+        if revision is not None:
+            raise SourceError("channel_not_found", 404)
+        count = (
+            session.scalar(
+                select(func.count())
+                .select_from(ChannelRow)
+                .where(ChannelRow.network_id == network_id)
+            )
+            or 0
+        )
+        if count >= 64:
+            raise SourceError("channel_limit", 409)
+        row = ChannelRow(
+            id=channel_id,
+            network_id=network_id,
+            name=name,
+            mode=mode,
+            revision=1,
+            secret_key_id=secret.key_id,
+            secret_ciphertext=secret.ciphertext,
+        )
+        session.add(row)
+    else:
+        if row.revision != revision or row.network_id != network_id:
+            raise SourceError("revision_conflict", 409)
+        row.revision += 1
+        row.name, row.mode = name, mode
+        row.secret_key_id, row.secret_ciphertext = secret.key_id, secret.ciphertext
+    for source in session.scalars(
+        select(SourceConfigurationRow)
+        .where(SourceConfigurationRow.network_id == network_id)
+        .where(SourceConfigurationRow.kind == "mqtt")
+        .order_by(SourceConfigurationRow.id)
+        .with_for_update()
+    ):
+        if source.id == refreshed_source:
+            continue
+        source.revision += 1
+        queue_work(
+            session,
+            "mqtt.source.changed",
+            {"source_id": source.id},
+            _source_key(request_key, source.id),
+        )
+    result = Channel(row.id, row.network_id, row.name, row.mode, row.revision, True)
+    _remember(session, request_key, fingerprint, asdict(result))
+    _audit(session, actor, "channel.replace", channel_id)
+    return result
+
+
 class PostgresSourceRepository:
     def __init__(self, database: Database) -> None:
         self.database = database
@@ -373,8 +541,7 @@ class PostgresSourceRepository:
             if existing:
                 return Network(**existing)
             configuration_lock(session)
-            if (session.scalar(select(func.count()).select_from(NetworkRow)) or 0) >= 128:
-                raise SourceError("network_limit", 409)
+            require_network_capacity(session)
             # A request key can create another network after it expires, so the ID is not derived.
             result = Network("network-" + uuid4().hex, name, protocol)
             session.add(NetworkRow(**asdict(result)))
@@ -507,81 +674,18 @@ class PostgresSourceRepository:
         *,
         new_host_drops_secret: bool = False,
     ) -> SourceMutation:
-        if (secret is None) != (secret_fingerprint is None):
-            raise SourceError("secret_fingerprint_unavailable", 503)
-        target = _request_target(source_id, revision, request_key)
-        request = ["source.save", target, revision, asdict(settings), secret_fingerprint]
-        if new_host_drops_secret:
-            request.append("new_host_drops_secret")
-        fingerprint = _fingerprint(request)
         with self.database.session() as session:
-            existing = _request(session, request_key, fingerprint)
-            if existing:
-                return SourceMutation(**existing)
-            configuration_lock(session)
-            lock_runtime(session)
-            require_network(session, settings.network_id, Protocol.MESHTASTIC)
-            state = session.get(RuntimeState, 1)
-            if settings.enabled and state is not None and state.fixture_mode:
-                raise SourceError("fixture_source_active", 409)
-            row = session.scalar(
-                select(SourceConfigurationRow)
-                .where(SourceConfigurationRow.id == source_id)
-                .with_for_update()
-            )
-            joins = row is None or row.network_id != settings.network_id
-            if row is None:
-                if revision is not None:
-                    raise SourceError("source_not_found", 404)
-                if (
-                    session.scalar(select(func.count()).select_from(SourceConfigurationRow)) or 0
-                ) >= 64:
-                    raise SourceError("source_limit", 409)
-                row = SourceConfigurationRow(
-                    id=source_id,
-                    network_id=settings.network_id,
-                    revision=1,
-                    generation=0,
-                    client_id="bunny-ui-" + uuid4().hex,
-                    settings=asdict(settings),
-                )
-                session.add(row)
-            else:
-                if row.kind != "mqtt":
-                    raise SourceError("source_not_found", 404)
-                if row.revision != revision:
-                    raise SourceError("revision_conflict", 409)
-                changed_endpoint = any(
-                    row.settings[name] != getattr(settings, name)
-                    for name in ("hostname", "port", "tls")
-                )
-                if changed_endpoint and row.secret_key_id is not None and secret is None:
-                    # A stored login never goes to another endpoint. On the same host, a missing
-                    # one is more likely forgotten than meant.
-                    same_host = row.settings["hostname"].lower() == settings.hostname.lower()
-                    if same_host or not new_host_drops_secret:
-                        raise SourceError("secret_reentry_required", 409)
-                    row.secret_key_id = row.secret_ciphertext = None
-                    _audit(session, actor, "source.secret.remove", source_id)
-                row.network_id = settings.network_id
-                row.revision += 1
-                row.settings = asdict(settings)
-            if secret is not None:
-                row.secret_key_id, row.secret_ciphertext = secret.key_id, secret.ciphertext
-            if joins:
-                add_default_alerts(session, row, actor, utc_now())
-            work_id = queue_work(
+            return save_source_in_session(
                 session,
-                "mqtt.source.changed",
-                {"source_id": source_id},
-                _projection_key(request_key),
+                settings,
+                secret,
+                actor,
+                source_id,
+                revision,
+                request_key,
+                secret_fingerprint,
+                new_host_drops_secret=new_host_drops_secret,
             )
-            result = SourceMutation(source_id, row.revision, work_id)
-            _remember(session, request_key, fingerprint, asdict(result))
-            _audit(session, actor, "source.save", source_id)
-            if secret is not None:
-                _audit(session, actor, "source.secret.replace", source_id)
-            return result
 
     def delete_source(
         self,
@@ -653,68 +757,19 @@ class PostgresSourceRepository:
         request_key: str,
         secret_fingerprint: str,
     ) -> Channel:
-        if not secret_fingerprint:
-            raise SourceError("secret_fingerprint_unavailable", 503)
-        fingerprint = _fingerprint(
-            ["channel.save", network_id, name, mode, revision, secret_fingerprint]
-        )
         with self.database.session() as session:
-            existing = _request(session, request_key, fingerprint)
-            if existing:
-                return Channel(**existing)
-            configuration_lock(session)
-            # Saved keys follow the Meshtastic channel convention.
-            require_network(session, network_id, Protocol.MESHTASTIC)
-            row = session.scalar(
-                select(ChannelRow).where(ChannelRow.id == channel_id).with_for_update()
+            return save_channel_in_session(
+                session,
+                network_id,
+                name,
+                mode,
+                secret,
+                actor,
+                channel_id,
+                revision,
+                request_key,
+                secret_fingerprint,
             )
-            if row is None:
-                if revision is not None:
-                    raise SourceError("channel_not_found", 404)
-                count = (
-                    session.scalar(
-                        select(func.count())
-                        .select_from(ChannelRow)
-                        .where(ChannelRow.network_id == network_id)
-                    )
-                    or 0
-                )
-                if count >= 64:
-                    raise SourceError("channel_limit", 409)
-                row = ChannelRow(
-                    id=channel_id,
-                    network_id=network_id,
-                    name=name,
-                    mode=mode,
-                    revision=1,
-                    secret_key_id=secret.key_id,
-                    secret_ciphertext=secret.ciphertext,
-                )
-                session.add(row)
-            else:
-                if row.revision != revision or row.network_id != network_id:
-                    raise SourceError("revision_conflict", 409)
-                row.revision += 1
-                row.name, row.mode = name, mode
-                row.secret_key_id, row.secret_ciphertext = secret.key_id, secret.ciphertext
-            for source in session.scalars(
-                select(SourceConfigurationRow)
-                .where(SourceConfigurationRow.network_id == network_id)
-                .where(SourceConfigurationRow.kind == "mqtt")
-                .order_by(SourceConfigurationRow.id)
-                .with_for_update()
-            ):
-                source.revision += 1
-                queue_work(
-                    session,
-                    "mqtt.source.changed",
-                    {"source_id": source.id},
-                    _source_key(request_key, source.id),
-                )
-            result = Channel(row.id, row.network_id, row.name, row.mode, row.revision, True)
-            _remember(session, request_key, fingerprint, asdict(result))
-            _audit(session, actor, "channel.replace", channel_id)
-            return result
 
     def enroll(self, source_id: str, native_id: int, actor: str, request_key: str) -> Enrollment:
         fingerprint = _fingerprint(["node.enroll", source_id, native_id])

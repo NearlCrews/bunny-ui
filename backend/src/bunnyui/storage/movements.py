@@ -41,7 +41,7 @@ from bunnyui.storage.sql_workspace import SqlValue, among, workspace_session
 from bunnyui.storage.workspace_details import connected_radios
 from sqlalchemy import BigInteger, ColumnElement, Select, and_, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 
 # Projection follows reception, so each read repeats the time just before its cursor.
 OVERLAP = timedelta(minutes=1)
@@ -72,6 +72,7 @@ class _Requests:
     fresh: frozenset[str]
     sent: dict[str, str]
     answers: dict[str, str]
+    truncated: bool
 
 
 class PostgresMovementRepository:
@@ -91,7 +92,7 @@ class PostgresMovementRepository:
                 # Authored records have their own time, and no copies that show a path.
                 return MovementPage(until.isoformat(), (), (), False)
             own = connected_radios(session, fixture_mode=False)
-            requests = _requests(session, since, fresh)
+            requests = _requests(session, since, until, fresh)
             notable = _notable_packets(session, fresh)
             appeared, more = _appeared(session, fresh, own)
             packets = {*notable, *appeared, *requests.sent, *requests.answers}
@@ -106,7 +107,10 @@ class PostgresMovementRepository:
                 until.isoformat(),
                 tuple(shown),
                 _names(session, shown),
-                more or len(found) > len(shown) or len(notable) > MAX_MOVEMENTS,
+                more
+                or requests.truncated
+                or len(found) > len(shown)
+                or len(notable) > MAX_MOVEMENTS,
             )
 
 
@@ -254,46 +258,56 @@ def _listened(session: Session, network_id: str, at: datetime) -> bool:
     )
 
 
-def _recent_commands() -> Select[CommandRow]:
-    return select(CommandRow).order_by(CommandRow.sequence.desc()).limit(MAX_COMMANDS)
+def _recent_commands(since: datetime, until: datetime) -> Select[CommandRow]:
+    return (
+        select(CommandRow)
+        .where(CommandRow.dispatched_at.between(since, until))
+        .order_by(CommandRow.dispatched_at.desc(), CommandRow.sequence.desc())
+    )
 
 
 def recent_rule_request_at(session: Session, now: datetime) -> datetime | None:
     """Use the movement feed's indexed command window for the map's wake-up hint."""
-    since = now - timedelta(minutes=2)
-    recent = aliased(CommandRow, _recent_commands().subquery())
     candidates = session.scalars(
-        select(recent)
-        .where(
-            recent.rule_id.is_not(None),
-            recent.operation.in_(REQUEST_KINDS.keys()),
-            recent.dispatched_at.between(since, now),
+        _recent_commands(now - timedelta(minutes=2), now).where(
+            CommandRow.rule_id.is_not(None), CommandRow.operation.in_(REQUEST_KINDS.keys())
         )
-        .order_by(recent.dispatched_at.desc())
     )
-    row = ObservationHistoryRow
     for command in candidates:
         if _was_sent(command) or session.scalar(
-            select(
-                exists().where(
-                    row.network_id == command.network_id,
-                    row.native_sender == node_number(command.physical_id),
-                    row.packet_id == command.packet_id,
-                    row.received_at >= now - MOVEMENT_AGE,
-                )
-            )
+            select(exists().where(_matches_dispatch(command), _peer_heard()))
         ):
             return command.dispatched_at
     return None
 
 
-def _requests(session: Session, since: datetime, fresh: datetime) -> _Requests:
+def _matches_dispatch(command: CommandRow) -> ColumnElement[bool]:
+    assert command.dispatched_at is not None
+    row = ObservationHistoryRow
+    return and_(
+        row.network_id == command.network_id,
+        row.native_sender == node_number(command.physical_id),
+        row.packet_id == command.packet_id,
+        row.payload["native_destination"].astext == str(int(command.target_id[1:], 16)),
+        row.received_at >= command.dispatched_at,
+    )
+
+
+def _peer_heard() -> ColumnElement[bool]:
+    row = ObservationHistoryRow
+    gateway = row.payload["gateway_id"].astext.cast(BigInteger)
+    return and_(
+        row.counts_as_traffic,
+        gateway.between(1, _EVERYONE - 1),
+        gateway != row.native_sender,
+        row.payload["via_mqtt"].as_boolean().is_(False),
+    )
+
+
+def _requests(session: Session, since: datetime, until: datetime, fresh: datetime) -> _Requests:
     """Match recent commands with the packets that BunnyUI stored for them."""
-    rows = {
-        row.id: row
-        for row in session.scalars(_recent_commands())
-        if row.dispatched_at is not None and row.dispatched_at >= since
-    }
+    recent = session.scalars(_recent_commands(since, until).limit(MAX_COMMANDS + 1)).all()
+    rows = {row.id: row for row in recent[:MAX_COMMANDS]}
     senders = {
         (mesh_node_id(row.network_id, node_number(row.physical_id)), row.packet_id): id
         for id, row in rows.items()
@@ -307,6 +321,7 @@ def _requests(session: Session, since: datetime, fresh: datetime) -> _Requests:
     }
     row = ObservationHistoryRow
     sent: dict[str, str] = {}
+    heard: set[str] = set()
     changed = {
         id
         for id, command in rows.items()
@@ -320,24 +335,18 @@ def _requests(session: Session, since: datetime, fresh: datetime) -> _Requests:
                 row.native_sender,
                 row.packet_id,
                 func.max(row.received_at).label("heard_at"),
+                func.bool_or(_peer_heard()).label("peer_heard"),
             )
             .group_by(row.logical_id, row.network_id, row.native_sender, row.packet_id)
             .where(
-                or_(
-                    *(
-                        and_(
-                            row.network_id == command.network_id,
-                            row.native_sender == node_number(command.physical_id),
-                            row.packet_id == command.packet_id,
-                        )
-                        for command in rows.values()
-                    )
-                ),
+                or_(*(_matches_dispatch(command) for command in rows.values())),
                 row.received_at >= since,
             )
         ):
             sender = mesh_node_id(found.network_id, found.native_sender)
             sent[found.logical_id] = id = senders[sender, found.packet_id]
+            if found.peer_heard:
+                heard.add(id)
             if found.heard_at >= fresh:
                 changed.add(id)
     answers: dict[str, str] = {}
@@ -358,26 +367,34 @@ def _requests(session: Session, since: datetime, fresh: datetime) -> _Requests:
         ):
             key = (found.source_id, found.received_at, f"!{found.native_sender:08x}")
             answers[found.logical_id] = replies[key]
-    heard = set(sent.values())
     known = {id: row for id, row in rows.items() if id in heard or _was_sent(row)}
-    return _Requests(known, frozenset(changed), sent, answers)
+    return _Requests(known, frozenset(changed), sent, answers, len(recent) > MAX_COMMANDS)
 
 
 def _was_sent(row: CommandRow) -> bool:
-    """Say whether a command that failed was in the air at all.
+    """Check failed commands and MQTT paths for evidence beyond a dispatch.
 
     BunnyUI stores a dispatch before it writes to the radio. After a failure, the radio's own
     acknowledgment or error shows nothing, unless it says that every attempt went unanswered.
     """
-    if row.state not in {CommandState.REJECTED, CommandState.OUTCOME_UNKNOWN}:
+    failed = row.state in {CommandState.REJECTED, CommandState.OUTCOME_UNKNOWN}
+    if not failed and not row.request["target"]["mqtt_only"]:
         return True
-    own_words = {EvidenceKind.ROUTING_ACK, EvidenceKind.ROUTING_ERROR}
-    return any(
-        item["kind"] not in own_words
-        or item["origin_id"] != row.physical_id
-        or item["error_code"] == "max_retransmit"
-        for item in row.evidence
-    )
+    for item in row.evidence:
+        kind = item["kind"]
+        if kind in {EvidenceKind.TRANSMIT_REPORT, EvidenceKind.REPLY}:
+            return True
+        if (
+            kind == EvidenceKind.BROKER_COPY
+            and item["gateway_id"] != row.physical_id
+            and not item["via_mqtt"]
+        ):
+            return True
+        if kind in {EvidenceKind.ROUTING_ACK, EvidenceKind.ROUTING_ERROR} and (
+            item["origin_id"] != row.physical_id or item["error_code"] == "max_retransmit"
+        ):
+            return True
+    return False
 
 
 def _describe(
@@ -405,7 +422,8 @@ def _describe(
         rows = copies.get(packet.id, [])
         if command := requests.sent.get(packet.id):
             # The command already says when it was sent, and by whom.
-            found[command] = replace(found[command], hearings=_hearings(packet, rows))
+            if command in found:
+                found[command] = replace(found[command], hearings=_hearings(packet, rows))
             continue
         movement = _observed(packet, rows, reports.get(packet.id, []))
         if movement is None:

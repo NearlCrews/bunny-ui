@@ -52,7 +52,7 @@ Gateway-reported signals, reported neighbors, and traceroute hops remain distinc
 
 Position selection preserves automatic history and override removals. A contained coarse cell may retain a finer earlier location without refreshing its age; movement outside that cell selects the new location. Retained positions only fill an otherwise unknown position, and untrusted or absent fix times keep freshness unknown. Quantized bounds are returned explicitly, so the renderer does not invent a metric uncertainty radius.
 
-Decoded message bodies, administration/configuration bodies, private radio keys, and raw envelopes are absent from normalized storage, the spool, events, and logs. Only opaque unknown-key or other-node ciphertext can remain. Names and public-key claims are unverified. A changed key claim does not silently replace an existing identity.
+Decoded text is subject to the [message storage policy](MESSAGES.md). The observation spool, events, and logs exclude message text. The normalized packet record excludes administration and configuration bodies, private radio keys, and raw envelopes. Its ciphertext field can retain opaque unknown-key or other-node ciphertext. Names and public-key claims are unverified. A changed key claim does not silently replace an existing identity.
 
 ### Keyed payload identity
 

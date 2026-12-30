@@ -29,6 +29,7 @@ const gates = {
   ],
   test: [
     ["node", "--test", "scripts/web_budget_graph.test.mjs"],
+    ["node", "--test", "scripts/client-contracts.test.mjs"],
     ["node", "--test", "scripts/check-gates.test.mjs"],
     ["node", "--test", "scripts/themes.test.mjs"],
     ["node", "--test", "scripts/check_styles.test.mjs"],

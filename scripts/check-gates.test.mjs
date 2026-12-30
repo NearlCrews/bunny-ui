@@ -105,7 +105,12 @@ function tool(name, args, environment = {}) {
   const result = spawnSync(join(root, "node_modules/.bin", name), args, {
     cwd: root,
     encoding: "utf8",
-    env: { PATH: process.env.PATH, NO_COLOR: "1", ...environment },
+    env: {
+      PATH: process.env.PATH,
+      TMPDIR: tmpdir(),
+      NO_COLOR: "1",
+      ...environment,
+    },
   });
   assert.equal(result.error, undefined);
   return { status: result.status, output: result.stdout + result.stderr };

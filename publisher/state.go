@@ -78,7 +78,11 @@ func (d stateDir) touch() error { return os.WriteFile(d.path("alive"), nil, 0o60
 
 func (d stateDir) alive() bool {
 	info, err := os.Stat(d.path("alive"))
-	return err == nil && time.Since(info.ModTime()) < aliveWithin
+	if err != nil {
+		return false
+	}
+	age := time.Since(info.ModTime())
+	return age >= 0 && age < aliveWithin
 }
 
 func (d stateDir) ids() ([]string, error) {
@@ -102,6 +106,9 @@ type remembered struct {
 	// Joining is set before a key is used, so that a crash cannot lose a device that joined.
 	Joining bool `json:"joining,omitempty"`
 	Joined  bool `json:"joined,omitempty"`
+	// A handled one-time key must not be offered again after both processes restart.
+	KeyRevision int64  `json:"key_revision,omitempty"`
+	KeyFailure  string `json:"key_failure,omitempty"`
 	// What Tailscale assigned. It stays true while the name is off.
 	FullName string `json:"full_name,omitempty"`
 	DeviceID string `json:"device_id,omitempty"`

@@ -1213,9 +1213,14 @@ test("shows the signal of a direct route, and why it is not on the map", async (
     /^There: Directly\s*Signal 6 dB, strong$/,
     /^Back: Directly\s*Signal unknown$/,
   ]);
-  await expect(panel).toContainText(
-    "Not all of the route is drawn, because Attic is not on the map. Press the map where it is.",
-  );
+  await expect(
+    panel.getByText(
+      "Not all of the route is drawn, because Attic is not on the map.",
+      {
+        exact: true,
+      },
+    ),
+  ).toBeVisible();
   await panel.getByText("Hop evidence", { exact: true }).click();
   await expect(
     panel.getByRole("region", { name: "Outbound hops" }),

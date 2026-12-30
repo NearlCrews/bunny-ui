@@ -1,5 +1,5 @@
 import type { EventEnvelope } from "../../../../contracts/foundation-client/types.gen";
-import { ApiError, api } from "../shared/api";
+import { ApiError, readIdentity, readSnapshot } from "../shared/api";
 import {
   CoalescedRefresh,
   LIVE_BACKGROUND_DELAY,
@@ -60,8 +60,8 @@ export function openEvents(
 }
 
 export const streamIO: StreamIO = {
-  snapshot: api.snapshot,
-  authenticate: api.me,
+  snapshot: readSnapshot,
+  authenticate: readIdentity,
   open: openEvents,
 };
 

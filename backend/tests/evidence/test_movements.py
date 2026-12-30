@@ -554,8 +554,11 @@ def test_snapshot_wakes_observers_only_for_a_recent_dispatched_rule_request(
     assert read_snapshot(bench.database, bench.clock).rule_sent_at is None
 
 
-def test_snapshot_checks_only_the_indexed_command_window(bench: Bench) -> None:
+def test_newer_submissions_do_not_hide_an_indexed_recent_dispatch(bench: Bench) -> None:
+    command = bench.dispatched(bench.request(Operation.TRACEROUTE))
+    assert command.dispatch is not None
     with bench.database.session() as session:
+        session.get_one(CommandRow, command.request.id).rule_id = "fictional-rule"
         session.execute(
             text("""INSERT INTO radio_command
                 (id, epoch, request_key, fingerprint, actor_id, source_id, network_id,
@@ -575,7 +578,7 @@ def test_snapshot_checks_only_the_indexed_command_window(bench: Bench) -> None:
 
     event.listen(bench.database.engine, "before_cursor_execute", record)
     try:
-        assert read_snapshot(bench.database, bench.clock).rule_sent_at is None
+        assert read_snapshot(bench.database, bench.clock).rule_sent_at == command.dispatch.at
     finally:
         event.remove(bench.database.engine, "before_cursor_execute", record)
 
@@ -587,8 +590,9 @@ def test_snapshot_checks_only_the_indexed_command_window(bench: Bench) -> None:
             .scalars()
         )
         plan = "\n".join(lines)
-    assert "Index Scan Backward using uq_radio_command_sequence" in plan
-    assert "actual rows=100.00 loops=1" in plan
+    assert "ix_radio_command_dispatch_time" in plan
+    page = read(bench.database, bench.clock.now)
+    assert not page.truncated and one(page).id == command.request.id
 
 
 def test_a_request_that_was_not_sent_does_not_move(bench: Bench) -> None:
@@ -606,6 +610,52 @@ def test_a_request_that_may_never_have_left_does_not_move(bench: Bench) -> None:
     bench.clock.advance(2)
     store(bench, commands.BROKER, outgoing(bench, command))
     assert one(read(bench.database, bench.clock.now)).id == command.request.id
+
+
+@pytest.mark.parametrize("settled", ["open", "failed", "no_response"])
+def test_transport_only_evidence_does_not_show_a_rule_request(bench: Bench, settled: str) -> None:
+    bench.configure(mqtt_command_radio=True)
+    radio = bench.radio(selected=True)
+    command = bench.dispatched(
+        bench.request(
+            Operation.TRACEROUTE, radio=radio, mqtt_only=True, observers=(commands.BROKER,)
+        )
+    )
+    with bench.database.session() as session:
+        session.get_one(CommandRow, command.request.id).rule_id = "fictional-rule"
+    bench.record(command, bench.evidence(command, EvidenceKind.BROKER_ACK))
+    bench.record(
+        command,
+        replace(
+            bench.evidence(command, EvidenceKind.BROKER_COPY),
+            source_id=commands.BROKER,
+            gateway_id=commands.RADIO_NODE,
+        ),
+    )
+    if settled == "failed":
+        bench.repository.fail_dispatch(command.request.id, radio, bench.epoch)
+    elif settled == "no_response":
+        bench.clock.advance(command.request.response_timeout.total_seconds())
+        assert bench.settle(command, radio=radio) == 1
+    assert read(bench.database, bench.clock.now).movements == ()
+    assert read_snapshot(bench.database, bench.clock).rule_sent_at is None
+
+
+@pytest.mark.parametrize("copy", ["retained", "own", "internet", "before"])
+def test_a_copy_must_show_an_air_reception_after_dispatch(bench: Bench, copy: str) -> None:
+    command = bench.dispatched(bench.request(Operation.TRACEROUTE))
+    bench.repository.fail_dispatch(command.request.id, bench.radio(), bench.epoch)
+    packet = outgoing(bench, command)
+    if copy == "retained":
+        packet = replace(packet, ingest_class="retained")
+    elif copy == "own":
+        packet = replace(packet, gateway_id=RADIO)
+    elif copy == "internet":
+        packet = replace(packet, via_mqtt=True)
+    else:
+        packet = replace(packet, received_at=bench.clock.now - seconds(1))
+    store(bench, commands.BROKER, packet)
+    assert all(item.command_id is None for item in read(bench.database, bench.clock.now).movements)
 
 
 def test_a_request_that_the_radio_repeated_in_vain_moved(bench: Bench) -> None:

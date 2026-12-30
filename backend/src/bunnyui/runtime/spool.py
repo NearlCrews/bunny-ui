@@ -276,9 +276,13 @@ class ObservationSpool:
                     )
                     return False
                 used = connection.execute("SELECT bytes FROM budget WHERE id=1").fetchone()[0]
+                if used + size > self.maximum_bytes:
+                    connection.execute("SAVEPOINT eviction")
                 while used + size > self.maximum_bytes:
                     victim = connection.execute(EVICTION_QUERY, (priority,)).fetchone()
                     if victim is None:
+                        # Preserve the existing receipts when their space cannot admit this one.
+                        connection.execute("ROLLBACK TO eviction")
                         self._drop(connection, delivery.source_id, at)
                         return False
                     seq, source, received, amount = victim

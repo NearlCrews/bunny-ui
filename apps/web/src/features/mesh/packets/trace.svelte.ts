@@ -16,10 +16,11 @@ import { commandApi } from "../../../shared/command-api";
 import type { MeshState } from "../mesh-state.svelte";
 import { reasonWords } from "../radio/request-words";
 import {
+  type RequestChannel,
   rememberRequestChannel,
   requestChannel,
-  type RequestChannel,
 } from "../request-channel";
+import { MOVEMENT_WINDOW_MS } from "./feed";
 import type { RoutePath } from "./movements";
 
 export interface TraceStart {
@@ -77,12 +78,12 @@ const FAILURES: Partial<Record<CommandState, string>> = {
   expired: "The request was not sent in time.",
   canceled: "The request was canceled before it was sent.",
 };
-/** The server lists this many minutes. */
-const LISTED_MS = 15 * 60_000;
 /** How far back a page goes. A full one stops at its oldest packet. */
 const reach = (page: MovementPage): number => {
   const oldest = page.truncated ? page.movements.at(-1) : undefined;
-  return oldest ? Date.parse(oldest.at) : Date.parse(page.cursor) - LISTED_MS;
+  return oldest
+    ? Date.parse(oldest.at)
+    : Date.parse(page.cursor) - MOVEMENT_WINDOW_MS;
 };
 /** The other radio reported an error, so the request did reach it. */
 const refusedBy = (command: Command, target: string): boolean =>

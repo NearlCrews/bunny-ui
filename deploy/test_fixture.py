@@ -25,6 +25,7 @@ from deploy.fixture import (
     MARKER,
     ROOT,
     SHUTDOWN_SECONDS,
+    TRANSIENT_TABLES,
     HarnessError,
     Stack,
     initialize,
@@ -354,6 +355,22 @@ class FixtureSafetyTests(unittest.TestCase):
                 first, {name: (private / name).read_text() for name in ACCOUNT_PASSWORDS}
             )
 
+    def test_state_requires_a_private_directory_and_a_regular_marker(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("deploy.fixture.CACHE", Path(directory)),
+        ):
+            stack = initialize(test=True, app_port=4180)
+            stack.directory.chmod(0o770)
+            with self.assertRaises(HarnessError):
+                load(stack.directory)
+            stack.directory.chmod(0o700)
+            marker = stack.directory / "state.json"
+            saved = marker.rename(stack.directory / "saved.json")
+            marker.symlink_to(saved)
+            with self.assertRaises(HarnessError):
+                load(stack.directory)
+
     def test_state_cannot_select_an_unowned_project(self) -> None:
         with (
             tempfile.TemporaryDirectory() as directory,
@@ -487,6 +504,13 @@ class FixtureSafetyTests(unittest.TestCase):
             ):
                 stack.backup()
             self.assertEqual(list((Path(directory) / "backups").iterdir()), [])
+
+    def test_quick_install_backup_omits_all_transient_table_data(self) -> None:
+        guide = (DEPLOY / "README.md").read_text()
+        quick_start = guide.split("## Quick installation", 1)[1].split("\n## ", 1)[0]
+        (dump,) = [block for block in quick_start.split("```") if " pg_dump " in block]
+        excluded = re.findall(r"--exclude-table-data=public\.(\w+)", dump)
+        self.assertCountEqual(excluded, TRANSIENT_TABLES)
 
     def test_backup_leaves_out_text_that_waits_to_be_processed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -756,9 +780,11 @@ class FixtureSafetyTests(unittest.TestCase):
             "BUNNY_UI_TEST_DATABASE_CONFIG",
             "UNRELATED_API_TOKEN",
         }
-        with patch.dict(os.environ, dict.fromkeys(excluded, "fictional-host-setting")):
+        settings = {**dict.fromkeys(excluded, "fictional-host-setting"), "TMPDIR": "/tmp/fixture"}
+        with patch.dict(os.environ, settings):
             environment = local_environment()
         self.assertFalse(bool(excluded.intersection(environment)))
+        self.assertEqual(environment["TMPDIR"], settings["TMPDIR"])
 
     def test_restore_finalization_failure_blocks_start_and_retry_finishes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1234,6 +1260,9 @@ class FixtureSafetyTests(unittest.TestCase):
             "apps/web/.env.local",
             "backend/src/bunnyui/__pycache__/app.cpython-314.pyc",
             "backend/src/secrets/private.key",
+            "backend/src/bunnyui/local.sqlite3",
+            "backend/src/bunnyui/local.sqlite3-journal",
+            "plugins/fixture/debug.log",
             "plugins/meshtastic/fixtures/firmware-2.8.3-normal.bin",
             "plugins/fixture/backups/test.dump",
             "plugins/meshtastic_mqtt/.cache/spool.sqlite",

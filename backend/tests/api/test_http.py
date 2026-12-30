@@ -1,6 +1,7 @@
 """HTTP access controls and event behavior against isolated PostgreSQL state."""
 
 import asyncio
+import base64
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -319,6 +320,22 @@ def test_admin_credential_cannot_create_credentials_even_beside_an_owner_cookie(
     listed = harness.client.get(path, headers=headers)
     assert listed.status_code == 200
     assert [row["id"] for row in listed.json()["items"]] == [issued["id"]]
+
+
+def test_auth_lists_reject_invalid_cursor_keys(harness: Harness) -> None:
+    claim(harness)
+    invalid = [
+        ["2026-12-23T00:00:00Z", "x" * 35 + "\x00"],
+        ["0001-01-01T00:00:00+01:00", str(uuid4())],
+    ]
+    for values in invalid:
+        cursor = base64.urlsafe_b64encode(json.dumps(values).encode()).decode()
+        for resource in ("sessions", "credentials", "audit"):
+            query = {"after": cursor}
+            if resource == "audit":
+                query.update(since="2026-12-23T00:00:00Z", until="2026-12-24T00:00:00Z")
+            response = harness.client.get(f"/api/v1/auth/{resource}", params=query)
+            assert (response.status_code, response.json()["code"]) == (422, "invalid_cursor")
 
 
 def test_openapi_marks_every_api_route_with_access_policy(harness: Harness) -> None:

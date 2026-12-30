@@ -3,7 +3,7 @@ import type {
   Movement,
   MovementPage,
 } from "../../../../../../contracts/foundation-client/types.gen";
-import { mergeMovements, ruleArrivals } from "./feed";
+import { mergeMovements, movementNames, ruleArrivals } from "./feed";
 
 const NOW = Date.parse("2026-12-26T12:00:00Z");
 const packet = (id: string, seconds: number, receivers: string[] = []) =>
@@ -50,6 +50,36 @@ it("replaces a repeated packet, and plays it only for a new receiver", () => {
   expect(next.movements).toHaveLength(1);
   expect(next.movements[0]?.hearings).toHaveLength(2);
   expect(next.arrivals).toMatchObject([{ earlier: { id: "a" } }]);
+});
+
+it("expires movements and their labels as the server window advances", () => {
+  const recent = packet("recent", 0, ["hill"]);
+  const old = { ...packet("old", 1), sender: "old-radio" };
+  const next = { ...page(), cursor: new Date(NOW + 15 * 60_000).toISOString() };
+  const { movements, arrivals } = mergeMovements([recent, old], next);
+  expect(movements).toEqual([recent]);
+  expect(arrivals).toEqual([]);
+  expect(
+    movementNames(
+      movements,
+      new Map([
+        ["old-radio", "Old"],
+        ["truck", "Truck"],
+      ]),
+      [{ id: "hill", name: "Hill" }],
+    ),
+  ).toEqual(
+    new Map([
+      ["truck", "Truck"],
+      ["hill", "Hill"],
+    ]),
+  );
+  expect(
+    mergeMovements(movements, {
+      ...next,
+      cursor: new Date(NOW + 16 * 60_000).toISOString(),
+    }).movements,
+  ).toEqual([]);
 });
 
 it("keeps the newest 50", () => {

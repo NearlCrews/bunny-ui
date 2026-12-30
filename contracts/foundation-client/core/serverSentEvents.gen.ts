@@ -135,6 +135,7 @@ export function createSseClient<TData = unknown>({
         const response = await _fetch(request);
 
         if (!response.ok) {
+          await response.body?.cancel().catch(() => {});
           const status = response.status;
           permanent = status >= 400 && status < 500 && status !== 408 && status !== 429;
           const retryAfter = response.headers.get('Retry-After');
@@ -149,10 +150,11 @@ export function createSseClient<TData = unknown>({
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
 
         let buffer = '';
+        let endedWithCr = false;
 
         const abortHandler = () => {
           try {
-            reader.cancel();
+            void reader.cancel().catch(() => {});
           } catch {
             // noop
           }
@@ -164,8 +166,10 @@ export function createSseClient<TData = unknown>({
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
-            buffer += value;
-            buffer = buffer.replace(/\r\n?/g, '\n'); // normalize line endings
+            if (!value) continue;
+            const chunk = endedWithCr && value.startsWith('\n') ? value.slice(1) : value;
+            endedWithCr = value.endsWith('\r');
+            buffer += chunk.replace(/\r\n?/g, '\n');
 
             const chunks = buffer.split('\n\n');
             buffer = chunks.pop() ?? '';
@@ -227,6 +231,7 @@ export function createSseClient<TData = unknown>({
           }
         } finally {
           signal.removeEventListener('abort', abortHandler);
+          await reader.cancel().catch(() => {});
           reader.releaseLock();
         }
 

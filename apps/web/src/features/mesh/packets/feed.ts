@@ -9,6 +9,31 @@ import type { Arrival } from "./packet-view.svelte";
 const KEPT = 50;
 /** An older packet goes only to the list. */
 const FRESH_MS = 30_000;
+export const MOVEMENT_WINDOW_MS = 15 * 60_000;
+
+/** Keep labels for the packets still available in the list. */
+export function movementNames(
+  movements: readonly Movement[],
+  known: ReadonlyMap<string, string>,
+  updates: MovementPage["nodes"],
+): Map<string, string> {
+  const names = new Map(known);
+  for (const { id, name } of updates) names.set(id, name);
+  const kept = new Map<string, string>();
+  for (const movement of movements) {
+    const ids = [
+      movement.sender,
+      movement.destination,
+      ...(movement.hearings ?? []).map(({ receiver }) => receiver),
+      ...(movement.routes ?? []).flatMap(({ nodes }) => nodes),
+    ];
+    for (const id of ids) {
+      const name = id && names.get(id);
+      if (id && name) kept.set(id, name);
+    }
+  }
+  return kept;
+}
 
 export function ruleArrivals(
   arrivals: readonly Arrival[],
@@ -48,6 +73,7 @@ export function mergeMovements(
   }
   return {
     movements: [...byId.values()]
+      .filter(({ at }) => Date.parse(at) >= now - MOVEMENT_WINDOW_MS)
       // Packets of the same moment keep the order of the server.
       .sort(
         (a, b) => Date.parse(b.at) - Date.parse(a.at) || (a.id < b.id ? 1 : -1),

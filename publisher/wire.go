@@ -86,20 +86,23 @@ func readMessage(line []byte) (message, error) {
 		return message{}, errMessage
 	}
 	switch {
-	case got.Plan != nil:
+	case got.Plan != nil && got.Key == nil && got.Forget == nil:
+		if got.Plan.Epoch == "" || got.Plan.Names == nil {
+			return message{}, errMessage
+		}
 		seen := map[string]bool{}
 		for _, name := range got.Plan.Names {
 			known := name.State == wantOpen || name.State == wantClosed || name.State == wantRetire
-			if !validID.MatchString(name.ID) || !validLabel.MatchString(name.Label) || !known || seen[name.ID] {
+			if !validID.MatchString(name.ID) || !validLabel.MatchString(name.Label) || name.Revision < 1 || !known || seen[name.ID] {
 				return message{}, errMessage
 			}
 			seen[name.ID] = true
 		}
-	case got.Key != nil:
-		if !validID.MatchString(got.Key.ID) || got.Key.Key == "" {
+	case got.Key != nil && got.Plan == nil && got.Forget == nil:
+		if !validID.MatchString(got.Key.ID) || got.Key.Revision < 1 || got.Key.Key == "" {
 			return message{}, errMessage
 		}
-	case got.Forget != nil:
+	case got.Forget != nil && got.Plan == nil && got.Key == nil:
 		if !validID.MatchString(got.Forget.ID) {
 			return message{}, errMessage
 		}

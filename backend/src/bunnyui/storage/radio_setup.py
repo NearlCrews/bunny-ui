@@ -1,13 +1,14 @@
 """Keep the check of a picked radio, and turn a finished check into a source."""
 
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from typing import cast
 from uuid import uuid4, uuid7
 
 from bunnyui.domain.direct_sources import DirectSettings
 from bunnyui.domain.observations import Protocol, utc_now
+from bunnyui.domain.pages import selection_fingerprint
 from bunnyui.domain.radio_settings import RadioTransport
 from bunnyui.domain.radio_setup import (
     CHECK_PERIOD,
@@ -16,6 +17,7 @@ from bunnyui.domain.radio_setup import (
     FAILURES,
     HANDSHAKE_SECONDS,
     OPEN_STATES,
+    PUBLIC_CHANNEL,
     UNFINISHED_STATES,
     RadioAddress,
     RadioCheck,
@@ -23,19 +25,24 @@ from bunnyui.domain.radio_setup import (
     RadioFacts,
     RadioInUse,
     SavedRadio,
+    internet_step_key,
 )
 from bunnyui.domain.secrets import SealedSecret
-from bunnyui.domain.sources import Network, SourceError
+from bunnyui.domain.sources import MqttSettings, Network, SourceError
 from bunnyui.storage.audited_changes import change_once, record_audit
 from bunnyui.storage.database import Database
 from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.radio_setup_tables import RadioCheckRow
-from bunnyui.storage.source_tables import NetworkRow, SourceConfigurationRow
+from bunnyui.storage.request_keys import lookup_request, remember_request
+from bunnyui.storage.source_tables import ChannelRow, NetworkRow, SourceConfigurationRow
 from bunnyui.storage.sources import (
     RADIO_KINDS,
     apply_radio_source,
     configuration_lock,
-    require_network,
+    release_request,
+    require_network_capacity,
+    save_channel_in_session,
+    save_source_in_session,
 )
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, undefer
@@ -104,6 +111,7 @@ def _default_network(session: Session, actor: str, now: datetime) -> Network:
         raise SourceError("network_choice_required", 409)
     if rows:
         return Network(rows[0].id, rows[0].name, rows[0].protocol)
+    require_network_capacity(session)
     network = Network("network-" + uuid4().hex, DEFAULT_NETWORK, Protocol.MESHTASTIC.value)
     session.add(NetworkRow(id=network.id, name=network.name, protocol=network.protocol))
     # A source refers to its network, and nothing else orders the two inserts.
@@ -281,17 +289,76 @@ class PostgresRadioSetup:
             row.state, row.source_id = "connected", saved_source.id
             return RadioConnection(saved_source.id, saved_source.revision, network_id)
 
-    def watched_network(self, actor: str, network_id: str | None, source_id: str | None) -> Network:
+    def watch(
+        self,
+        settings: MqttSettings,
+        network_id: str | None,
+        source_id: str,
+        revision: int | None,
+        secret: SealedSecret | None,
+        secret_fingerprint: str | None,
+        actor: str,
+        request_key: str,
+        prepare_channel: Callable[[str], tuple[str, SealedSecret, str]],
+    ) -> RadioConnection:
+        fingerprint = selection_fingerprint(
+            [
+                asdict(settings),
+                network_id,
+                source_id if revision is not None else None,
+                revision,
+                secret_fingerprint,
+            ]
+        )
         with self._database.session() as session:
-            if network_id is None and source_id is not None:
+            prior = lookup_request(
+                session, request_key, fingerprint, expire=release_request, clock=self._clock
+            )
+            if prior is not None:
+                return RadioConnection(**prior)
+            configuration_lock(session)
+            if network_id is None and revision is not None:
                 source = session.get(SourceConfigurationRow, source_id)
                 if source is None or source.kind != "mqtt":
                     raise SourceError("source_not_found", 404)
                 network_id = source.network_id
             if network_id is None:
-                return _default_network(session, actor, self._clock())
-            row = require_network(session, network_id, Protocol.MESHTASTIC)
-            return Network(row.id, row.name, row.protocol)
+                network_id = _default_network(session, actor, self._clock()).id
+            saved = save_source_in_session(
+                session,
+                replace(settings, network_id=network_id),
+                secret,
+                actor,
+                source_id,
+                revision,
+                internet_step_key(request_key, "source"),
+                secret_fingerprint,
+                new_host_drops_secret=True,
+            )
+            has_channel = session.scalar(
+                select(ChannelRow.id)
+                .where(ChannelRow.network_id == network_id, ChannelRow.name == PUBLIC_CHANNEL)
+                .limit(1)
+            )
+            if has_channel is None:
+                channel_id, channel_secret, channel_fingerprint = prepare_channel(network_id)
+                # The source save already queued a refresh for the channel we are adding.
+                save_channel_in_session(
+                    session,
+                    network_id,
+                    PUBLIC_CHANNEL,
+                    "aes_ctr",
+                    channel_secret,
+                    actor,
+                    channel_id,
+                    None,
+                    internet_step_key(request_key, "channel"),
+                    channel_fingerprint,
+                    refreshed_source=saved.id,
+                )
+            result = RadioConnection(saved.id, saved.revision, network_id)
+            remember_request(session, request_key, fingerprint, asdict(result), self._clock())
+            return result
 
 
 class PostgresRadioChecks:

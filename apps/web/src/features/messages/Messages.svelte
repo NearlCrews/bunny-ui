@@ -245,6 +245,7 @@
                 }.`
               : ""}
             bind:drafts
+            bind:reactions={forms.reactions}
             onchanged={accept}
             ondeleted={() => refresh.requestPriority("all")}
             {onexpired}

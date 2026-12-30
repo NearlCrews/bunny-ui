@@ -113,17 +113,16 @@ def _usb_radio(entry: str, port_name: str | None) -> FoundRadio:
 
 async def bluetooth_radios() -> Found:
     seen = await search_bluetooth(SERVICE_UUID, BLUETOOTH_SECONDS)
-    radios = (
+    # Show the strongest reported signal first, including a measured zero.
+    return tuple(
         FoundRadio(
             "ble",
             device.address.upper(),
             display_name(device.name) or "Radio " + device.address[-5:].replace(":", "").upper(),
             signal=device.signal,
         )
-        for device in seen
+        for device in sorted(seen, key=lambda item: (-item.signal, item.address.upper()))
     )
-    # The nearest radio is most likely the one that the person means.
-    return tuple(sorted(radios, key=lambda radio: (-(radio.signal or -200), radio.endpoint)))
 
 
 async def network_radios(interfaces: list[str] | InterfaceChoice) -> Found:

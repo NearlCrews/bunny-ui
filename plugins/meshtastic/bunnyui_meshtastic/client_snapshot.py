@@ -88,9 +88,9 @@ class ClientSnapshot:
     sections: list[bytes] = field(repr=False)
     nodes: dict[int, bytes] = field(default_factory=dict[int, bytes], repr=False)
     files: list[bytes] = field(default_factory=list[bytes], repr=False)
-    # Rebuilt packets, by sender and kind. The firmware sends them after the completion.
-    cached: dict[tuple[int, int], bytes] = field(
-        default_factory=dict[tuple[int, int], bytes], repr=False
+    # Position and environmental telemetry have the same firmware kind on different ports.
+    cached: dict[tuple[int, int, int], bytes] = field(
+        default_factory=dict[tuple[int, int, int], bytes], repr=False
     )
 
     def replay(self, nonce: int, *, only: frozenset[int] | None = None) -> tuple[bytes, ...]:
@@ -109,14 +109,14 @@ class ClientSnapshot:
         if nonce != CONFIG_ONLY_NONCE:
             result.extend(
                 body
-                for (sender, _kind), body in self.cached.items()
+                for (sender, _port, _kind), body in self.cached.items()
                 if only is None or sender in only or sender == self.own_node
             )
         return tuple(result)
 
     def keep_cached(self, packet: mesh_pb2.MeshPacket, kind: int) -> None:
         """Keep the latest rebuilt packet of one sender and kind."""
-        key = (int(getattr(packet, "from")), kind)
+        key = (int(getattr(packet, "from")), packet.decoded.portnum, kind)
         if key in self.cached or len(self.cached) < MAX_CACHED_PACKETS:
             self.cached[key] = mesh_pb2.FromRadio(packet=packet).SerializeToString()
 
@@ -160,8 +160,9 @@ class ClientSnapshot:
         An app takes the time of the last packet that it reads as the time that a node was
         heard. A packet from the first reading would set every node back to that time.
         """
-        for kind in CACHED_KINDS:
-            body = self.cached.get((sender, kind))
+        for port, kind in CACHED_KINDS:
+            key = (sender, port, kind)
+            body = self.cached.get(key)
             if body is None:
                 continue
             packet = mesh_pb2.FromRadio.FromString(body).packet
@@ -170,9 +171,9 @@ class ClientSnapshot:
             packet.via_mqtt = heard.via_mqtt
             if heard.hop_start and heard.hop_start >= heard.hop_limit:
                 packet.hop_start, packet.hop_limit = heard.hop_start, heard.hop_limit
-            if kind == fresh:
+            if port == heard.decoded.portnum and kind == fresh:
                 packet.decoded.payload = heard.decoded.payload
-            self.cached[(sender, kind)] = mesh_pb2.FromRadio(packet=packet).SerializeToString()
+            self.cached[key] = mesh_pb2.FromRadio(packet=packet).SerializeToString()
 
     def messages(self, variant: str) -> tuple[mesh_pb2.FromRadio, ...]:
         """Return the replayed messages of one kind, for an emulated reading."""

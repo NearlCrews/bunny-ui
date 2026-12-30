@@ -48,7 +48,7 @@ Every operation in the OpenAPI document declares its permission. A test fails on
 ## Transport
 
 - The supported browser path is HTTPS, through Tailscale Serve or an existing reverse proxy. HTTPS also enables HTTP/2 for the [event stream](runtime-and-operations.md#snapshot-and-event-stream) and lets copy buttons use the clipboard.
-- The app binds to loopback by default. Plain HTTP on a chosen LAN address is an explicit setting with a visible warning. Copy buttons fall back to selectable text there.
+- The Docker installation publishes the app on loopback. Plain HTTP is available for a loopback origin. Use [HTTPS through a trusted proxy](../../deploy/README.md#https-through-a-trusted-proxy) to reach it from another device.
 - The app rejects a request whose `Host` is not configured, which blocks DNS rebinding.
   Forwarded headers are disabled by default. `BUNNY_UI_TRUSTED_PROXY_IPS` accepts
   a bounded explicit IP/CIDR allowlist for a configured proxy; wildcard trust and

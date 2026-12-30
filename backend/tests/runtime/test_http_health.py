@@ -74,8 +74,9 @@ def test_probe_succeeds_only_on_200_ready_and_forwards_origin_host() -> None:
             timeout=2.0,
         )
         assert exit_code == 0
-    assert paths == ["/readyz", "/readyz"]
-    assert hosts == ["127.0.0.1:54321", "bunny.example.ts.net"]
+        assert main({"BUNNY_UI_LISTEN_PORT": str(port)}, timeout=2.0) == 0
+    assert paths == ["/readyz", "/readyz", "/readyz"]
+    assert hosts == ["127.0.0.1:54321", "bunny.example.ts.net", "localhost"]
 
 
 def test_probe_distinguishes_503_unexpected_status_and_invalid_body(
@@ -160,11 +161,10 @@ def test_probe_distinguishes_timeout_with_bounded_wait() -> None:
 def test_host_header_and_invalid_configuration_are_sanitized(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert host_header(None, listen_port=4180) == "127.0.0.1:4180"
-    assert host_header("http://127.0.0.1:45123", listen_port=4180) == "127.0.0.1:45123"
-    assert host_header("http://127.0.0.1:80", listen_port=4180) == "127.0.0.1"
-    assert host_header("https://mesh.example.ts.net:443", listen_port=4180) == "mesh.example.ts.net"
-    assert host_header("https://[::1]:8443", listen_port=4180) == "[::1]:8443"
+    assert host_header("http://127.0.0.1:45123") == "127.0.0.1:45123"
+    assert host_header("http://127.0.0.1:80") == "127.0.0.1"
+    assert host_header("https://mesh.example.ts.net:443") == "mesh.example.ts.net"
+    assert host_header("https://[::1]:8443") == "[::1]:8443"
 
     secret = "fixture-secret-origin-token"
     assert main({"BUNNY_UI_LISTEN_PORT": secret}) == 1

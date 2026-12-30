@@ -51,10 +51,8 @@ def loopback_target(listen_host: str | None) -> str:
     return "::1" if listen_host in {"::", "::1"} else "127.0.0.1"
 
 
-def host_header(public_origin: str | None, *, listen_port: int) -> str:
+def host_header(public_origin: str) -> str:
     """Return the authority accepted by RequestBoundary for the app listener."""
-    if not public_origin:
-        return f"127.0.0.1:{listen_port}"
     parsed = urlsplit(public_origin)
     if (
         parsed.scheme not in {"http", "https"}
@@ -169,7 +167,7 @@ def main(
     try:
         port = parse_port(values.get("BUNNY_UI_LISTEN_PORT"))
         target = loopback_target(values.get("BUNNY_UI_LISTEN_HOST"))
-        authority = host_header(values.get("BUNNY_UI_PUBLIC_ORIGIN"), listen_port=port)
+        authority = host_header(values.get("BUNNY_UI_PUBLIC_ORIGIN", "https://localhost"))
         result = probe_readiness(
             host=target,
             port=port,

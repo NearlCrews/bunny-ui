@@ -145,7 +145,9 @@ const places: Record<string, [what: string, ...names: (string | RegExp)[]][]> =
     [`${phone}/name`]: [
       ["one name", /^Name ht-ridge/, "Turn off name", "Delete name"],
     ],
-    [`${phone}/name/new`]: [["a new name", "New name", "Add name"]],
+    [`${phone}/name/new`]: [
+      ["a new name", "New Tailscale device name", "Add name"],
+    ],
     "/settings/phone/token": [["the token", "New API access token"]],
     "/settings/appearance": [
       ["colors", "Match this device", "Light", "Dark"],
@@ -197,6 +199,11 @@ const named = (page: Page, name: string | RegExp) => {
     "group",
   ]
     .map((role) => page.getByRole(role as "link", options))
+    .concat(
+      page
+        .getByLabel(name, options)
+        .and(page.locator('input[type="password"]')),
+    )
     .concat(page.locator("summary").filter({ hasText: name }))
     .reduce((all, next) => all.or(next))
     .first();

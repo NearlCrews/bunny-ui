@@ -175,6 +175,8 @@ class RadioSession:
         Only the response that completes with the present nonce may supply them. A partial,
         stale, or interrupted response must not leave any of its settings behind.
         """
+        if self._heard is not None:
+            self._heard.clear()
         self._channels.clear()
         self._default_channel = None
         self.command_hop_limit = None
@@ -579,7 +581,7 @@ class RadioSession:
             return self._heard_before(received_at)
         elif variant == "channel":
             channel = frame.channel
-            if channel.index > 7:
+            if not 0 <= channel.index <= 7:
                 raise SessionError("channel_catalog_limit")
             if self._retain_mqtt and channel.role in {1, 2}:
                 self.mqtt_channels[channel.index] = (

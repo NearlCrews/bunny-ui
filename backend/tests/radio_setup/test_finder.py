@@ -151,12 +151,14 @@ def test_bluetooth_lists_only_radios_with_the_nearest_first(
             "2": (device("02:00:00:00:00:02"), bluetooth("Near_0002", [SERVICE_UUID], -40)),
             "3": (device("02:00:00:00:00:03"), bluetooth("Headphones", ["180f"], -30)),
             "4": (device("02:00:00:00:ab:04"), bluetooth(None, [SERVICE_UUID], -95)),
+            "5": (device("02:00:00:00:00:05"), bluetooth("Closest", [SERVICE_UUID], 0)),
         }
 
     monkeypatch.setattr("bleak.BleakScanner.discover", discover)
     found = asyncio.run(finder.bluetooth_radios())
     assert opened == []
     assert [(radio.name, radio.endpoint, radio.signal) for radio in found] == [
+        ("Closest", "02:00:00:00:00:05", 0),
         ("Near_0002", "02:00:00:00:00:02", -40),
         ("Far _0001", "02:00:00:00:00:01", -90),
         ("Radio AB04", "02:00:00:00:AB:04", -95),

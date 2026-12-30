@@ -407,6 +407,27 @@ def test_an_old_retained_packet_never_removes_a_new_message_with_its_number(
     assert texts(bench) == [None, SENTINEL]
 
 
+def test_a_later_matching_gateway_report_shortens_remaining_text_retention(api: Api) -> None:
+    bench = api.bench
+    store_channel(bench)
+    heard = bench.clock.now
+    written = heard - timedelta(days=29)
+    hear(bench)
+    bench.clock.advance(1)
+    hear(
+        bench,
+        BROKER,
+        ingest_class="retained",
+        reported_at=written,
+        reported_time_state="plausible",
+    )
+    (message,) = messages(bench)
+    assert message.at == written and texts(bench) == [SENTINEL]
+    with bench.session() as session:
+        sweep_messages(session, written + timedelta(days=30))
+    assert texts(bench) == [None]
+
+
 def test_a_retained_message_counts_from_the_time_of_its_gateway(api: Api) -> None:
     bench = api.bench
     store_channel(bench)

@@ -37,19 +37,16 @@ type name struct {
 	epoch  string
 	inPlan bool
 	// leftEpoch names the database whose plan does not contain this name.
-	leftEpoch       string
-	key             string
-	keyReceived     bool
-	keyAcknowledged bool
-	deleting        bool
-	report          nameReport
+	leftEpoch   string
+	key         string
+	keyReceived bool
+	deleting    bool
+	report      nameReport
 
 	// Owned by the goroutine.
 	memory       remembered
 	saved        remembered
 	device       *device
-	failure      string
-	failedAt     int64
 	startAfter   time.Time
 	offlineSince time.Time
 	wasRunning   bool
@@ -74,7 +71,7 @@ func newName(id string, dir string, options options, changed func()) (*name, err
 func (n *name) follow(wanted wantedName, epoch string) {
 	n.mu.Lock()
 	if n.wanted.Revision != wanted.Revision || n.epoch != epoch {
-		n.key, n.keyReceived, n.keyAcknowledged = "", false, false
+		n.key, n.keyReceived = "", false
 	}
 	n.wanted, n.epoch, n.inPlan = wanted, epoch, true
 	n.mu.Unlock()
@@ -93,7 +90,8 @@ func (n *name) leave(epoch string) {
 
 func (n *name) useKey(key joinKey) {
 	n.mu.Lock()
-	accepted := n.report.NeedsKey && n.wanted.State == wantOpen && n.wanted.Revision == key.Revision && !n.keyReceived
+	accepted := n.report.NeedsKey && n.wanted.State == wantOpen && n.wanted.Revision == key.Revision &&
+		n.report.Revision == key.Revision && n.report.KeyReceived != n.epoch && !n.keyReceived
 	if accepted {
 		n.key = key.Key
 		n.keyReceived = true
@@ -119,11 +117,7 @@ func (n *name) poke() {
 func (n *name) current() (nameReport, bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	report := n.report
-	if n.keyAcknowledged && report.Revision == n.wanted.Revision {
-		report.KeyReceived = n.epoch
-	}
-	return report, n.inPlan && report.ID != ""
+	return n.report, n.inPlan && n.report.ID != ""
 }
 
 // The goroutine
@@ -155,6 +149,9 @@ func (n *name) step() bool {
 	n.mu.Unlock()
 
 	if inPlan {
+		if n.memory.Epoch != epoch {
+			n.memory.KeyRevision, n.memory.KeyFailure = 0, ""
+		}
 		n.memory.Epoch, n.memory.Retiring = epoch, wanted.State == wantRetire
 	} else if n.memory.Retiring && n.memory.Epoch == leftEpoch {
 		deleting = true
@@ -174,15 +171,13 @@ func (n *name) step() bool {
 	}
 	if inPlan {
 		n.save()
+		if n.saved.Epoch == epoch && n.saved.KeyRevision == wanted.Revision {
+			report.KeyReceived = epoch
+		}
 	}
 	report.ID, report.Revision = n.id, wanted.Revision
 	n.mu.Lock()
-	acknowledge := key != "" && n.epoch == epoch && n.wanted.Revision == wanted.Revision
-	if acknowledge {
-		// The attempt now has a persisted joining state or a specific refusal.
-		n.keyAcknowledged = true
-	}
-	different := n.report != report || acknowledge
+	different := n.report != report
 	n.report = report
 	n.mu.Unlock()
 	if different {
@@ -208,15 +203,15 @@ func (n *name) begin(wanted wantedName, key string) (nameReport, bool) {
 	switch {
 	case key != "":
 		// The key belongs to a new device. Whatever is left of an old one could hide it.
-		n.memory = remembered{Epoch: n.memory.Epoch, Joining: true}
+		n.memory = remembered{Epoch: n.memory.Epoch, Joining: true, KeyRevision: wanted.Revision}
 		if err := errors.Join(os.RemoveAll(n.deviceDir()), n.memory.write(n.dir)); err != nil {
 			return n.failed(wanted, "state_not_writable"), true
 		}
 		n.saved = n.memory
 	case !stored:
 		code := ""
-		if n.failedAt == wanted.Revision {
-			code = n.failure
+		if n.memory.KeyRevision == wanted.Revision {
+			code = n.memory.KeyFailure
 		}
 		return nameReport{State: stateWaiting, Code: code, NeedsKey: true}, true
 	case n.memory.Lost != "" && wanted.Revision <= n.memory.LostAt:
@@ -239,7 +234,9 @@ func (n *name) begin(wanted wantedName, key string) (nameReport, bool) {
 // failed gives up on a key. Only a person can decide on another one.
 func (n *name) failed(wanted wantedName, code string) nameReport {
 	n.stop()
-	n.failure, n.failedAt = code, wanted.Revision
+	if n.memory.KeyRevision == wanted.Revision {
+		n.memory.KeyFailure = code
+	}
 	n.memory.Joining, n.memory.Joined = false, false
 	n.memory.FullName, n.memory.DeviceID = "", ""
 	os.RemoveAll(n.deviceDir())

@@ -304,6 +304,32 @@ def test_database_failure_after_commit_has_no_wire_write_and_settles_unknown() -
     asyncio.run(check())
 
 
+def test_a_claim_returned_at_expiry_does_not_write_to_radio() -> None:
+    async def check() -> None:
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        events: list[str] = []
+        repository, writer = Repository(events), Writer(events)
+        now = NOW
+
+        def expire() -> None:
+            nonlocal now
+            now = repository.command.request.expires_at
+
+        def stop_after_refusal() -> None:
+            loop.call_soon_threadsafe(stop.set)
+
+        repository.after_claim = expire
+        repository.before_fail = stop_after_refusal
+        dispatcher = CommandDispatcher(
+            repository, source(), session(), lambda: True, poll_seconds=0.01, clock=lambda: now
+        )
+        await asyncio.wait_for(dispatcher.run(writer, stop), timeout=2)
+        assert writer.payloads == [] and events == ["commit", "unknown", "end"]
+
+    asyncio.run(check())
+
+
 def test_cancel_during_database_claim_waits_for_commit_before_settling_session() -> None:
     async def check() -> None:
         events: list[str] = []
@@ -417,7 +443,10 @@ def test_repeated_cancellation_waits_for_the_evidence_that_is_being_recorded() -
     asyncio.run(check())
 
 
-def test_the_final_drain_is_bounded_and_still_settles(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("write_fails", [False, True])
+def test_the_final_drain_is_bounded_and_still_settles(
+    monkeypatch: pytest.MonkeyPatch, write_fails: bool
+) -> None:
     monkeypatch.setattr(command_dispatch, "FINAL_DRAIN_SECONDS", 0)
 
     async def check() -> None:
@@ -432,6 +461,7 @@ def test_the_final_drain_is_bounded_and_still_settles(monkeypatch: pytest.Monkey
             deliver_reply(dispatcher)
             stop.set()
 
+        writer.fail = write_fails
         writer.after_write = reply_and_stop
         await asyncio.wait_for(dispatcher.run(writer, stop), timeout=5)
         assert events == ["commit", "write", "end"]

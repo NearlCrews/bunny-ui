@@ -236,6 +236,9 @@ test("sends once, keeps a draft across pages, and shows what became of it", asyn
     /\S/,
   );
   await expect(composer(page)).toHaveValue("On my way 👍");
+  service.senders.epoch = "another-restore";
+  await backLink(page).click();
+  await conversation.click();
   await button(page, "Send").click();
   await expect(announced(page)).toHaveText("Message queued.");
   await expect(composer(page)).toHaveValue("");
@@ -343,6 +346,10 @@ test("replies and sends a tapback with the keyboard", async ({ page }) => {
   await press(heart);
   await expect.poll(() => service.sent().length).toBe(3);
   await expect(heart).toBeEnabled();
+  await backLink(page).click();
+  service.senders.epoch = "another-restore";
+  await page.getByRole("link", { name: /Fictional Ridge/ }).click();
+  await press(first.locator("summary"));
   await press(heart);
   await expect.poll(() => service.sent().length).toBe(4);
   expect(service.sent()[3]).toEqual(service.sent()[2]);
@@ -400,6 +407,29 @@ test("loads what an expired session refused after the person signs in", async ({
   await expect(
     page.getByRole("link", { name: /Fictional trail/ }),
   ).toBeVisible();
+});
+
+test("keeps new messages unread while the conversation panel is hidden", async ({
+  page,
+  request,
+}) => {
+  const service = new MessageService();
+  const announce = await announcer(request);
+  await openConversation(page, service);
+  const reads = () =>
+    service.writes
+      .filter(({ call }) => call === "read")
+      .map(({ body }) => body);
+  await expect.poll(reads).toEqual([{ sequence: 60 }]);
+  await button(page, "Hide menu").click();
+  service.receive(CHANNEL);
+  await announce();
+  await expect(item(page, "Fictional report 61")).toHaveCount(1);
+  await expect(item(page, "Fictional report 61")).toBeHidden();
+  expect(reads()).toEqual([{ sequence: 60 }]);
+  await button(page, "Show menu").click();
+  await expect(item(page, "Fictional report 61")).toBeInViewport();
+  await expect.poll(reads).toEqual([{ sequence: 60 }, { sequence: 61 }]);
 });
 
 test("shares the read position between two sessions", async ({

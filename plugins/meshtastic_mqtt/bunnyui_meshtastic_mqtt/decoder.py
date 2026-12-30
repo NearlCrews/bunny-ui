@@ -1,4 +1,4 @@
-"""Bounded, pure MQTT ServiceEnvelope decoding with metadata-only output."""
+"""Bounded, pure MQTT ServiceEnvelope decoding for observation and message admission."""
 
 import math
 import re

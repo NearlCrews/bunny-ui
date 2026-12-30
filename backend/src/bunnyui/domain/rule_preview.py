@@ -140,16 +140,17 @@ def _event(definition: RuleDefinition, sample: PreviewSample, at: datetime) -> R
     )
 
 
-def _scheduled(definition: RuleDefinition, world: World, count: int) -> list[PreviewSample]:
+def _scheduled(
+    definition: RuleDefinition, world: World, count: int
+) -> list[tuple[PreviewSample, datetime]]:
     """Use the next occurrences of a schedule as its samples."""
     trigger = definition.trigger
     if not isinstance(trigger, IntervalTrigger | ClockTrigger):
         return []
-    samples: list[PreviewSample] = []
+    samples: list[tuple[PreviewSample, datetime]] = []
     at = next_occurrence(trigger, world.now, previous=None)
     for index in range(count):
-        seconds = int((at - world.now).total_seconds())
-        samples.append(PreviewSample(packet_id=index + 1, after_seconds=seconds))
+        samples.append((PreviewSample(packet_id=index + 1), at))
         at = next_occurrence(trigger, at, previous=at)
     return samples
 
@@ -163,13 +164,13 @@ def preview_rule(
     occurrences: int = 5,
 ) -> RulePreview:
     start, before = world.now, airtime_used(world.recent, world.now)
-    chosen = _scheduled(definition, world, occurrences) or sorted(
-        samples, key=lambda item: item.after_seconds
-    )
+    chosen = _scheduled(definition, world, occurrences) or [
+        (sample, start + timedelta(seconds=sample.after_seconds))
+        for sample in sorted(samples, key=lambda item: item.after_seconds)
+    ]
     seen: set[str] = set()
     steps: list[PreviewStep] = []
-    for sample in chosen:
-        at = start + timedelta(seconds=sample.after_seconds)
+    for sample, at in chosen:
         world = replace(world, now=at)
         event = _event(definition, sample, at)
         refusal = input_refusal(
@@ -197,7 +198,7 @@ def preview_rule(
             }
             world = replace(world, cooldowns=cooldowns)
         steps.append(PreviewStep(sample.label, at, plan.outcome, plan.reason, plan))
-    named = {sample.node_id for sample in chosen if sample.node_id is not None}
+    named = {sample.node_id for sample, _ in chosen if sample.node_id is not None}
     return RulePreview(
         tuple(steps),
         before,

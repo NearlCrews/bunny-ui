@@ -137,6 +137,8 @@ def router(context: Context) -> APIRouter:
     ) -> RadioConnection:
         """Listen to a server on the internet. BunnyUI sends no mesh packets this way."""
         server, credentials = value.server, None
+        if server is not None and server.password is not None and server.username is None:
+            raise AuthError("broker_username_required", 422)
         if server is not None and server.username is not None:
             password = server.password.get_secret_value() if server.password else ""
             credentials = (server.username.get_secret_value(), password)

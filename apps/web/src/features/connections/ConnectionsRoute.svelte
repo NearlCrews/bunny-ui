@@ -24,7 +24,7 @@
 {:else}
   <AddConnection
     {step}
-    radios={snapshot?.nodes.length ?? 0}
+    radios={snapshot?.bounds?.total_nodes ?? snapshot?.nodes.length ?? 0}
     {onnavigate}
     {onvisit}
   />

@@ -8,9 +8,9 @@ _TELEMETRY = {
     for name in ("device_metrics", "environment_metrics")
 }
 CACHED_KINDS = (
-    portnums_pb2.POSITION_APP,
-    portnums_pb2.NODE_STATUS_APP,
-    *_TELEMETRY.values(),
+    (portnums_pb2.POSITION_APP, portnums_pb2.POSITION_APP),
+    (portnums_pb2.NODE_STATUS_APP, portnums_pb2.NODE_STATUS_APP),
+    *((portnums_pb2.TELEMETRY_APP, kind) for kind in _TELEMETRY.values()),
 )
 
 

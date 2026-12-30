@@ -29,6 +29,7 @@ from starlette.exceptions import HTTPException
 logger = logging.getLogger(__name__)
 
 DETAILS = {
+    "broker_username_required": "Provide a username when supplying a broker password.",
     "radio_setup_unavailable": "Adding a radio is temporarily unavailable. Try again in a moment.",
     "radio_check_not_found": "This attempt has ended. Look for the radio again.",
     "radio_check_not_ready": "BunnyUI has not read this radio yet. Look for the radio again.",
@@ -446,6 +447,23 @@ class DefinitionRefused(Exception):
         super().__init__(error.code)
 
 
+def private_headers(request_id: str) -> dict[str, str]:
+    return {
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "X-Frame-Options": "DENY",
+        "Content-Security-Policy": (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "connect-src 'self' https://tiles.openfreemap.org; "
+            "img-src 'self' data: https://tiles.openfreemap.org; "
+            "worker-src 'self'; font-src 'self'; object-src 'none'; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        ),
+        "X-Request-ID": request_id,
+    }
+
+
 def problem(
     request: Request,
     status: int,
@@ -476,7 +494,7 @@ def problem(
         },
         status_code=status,
         media_type="application/problem+json",
-        headers=headers,
+        headers={**(headers or {}), **private_headers(request_id)},
     )
 
 

@@ -106,7 +106,7 @@ def decode_packet(
     extra_notes: tuple[str, ...] = (),
     map_topic: bool | None = None,
 ) -> DecodeResult:
-    """Normalize received fields without retaining private bodies or configuration."""
+    """Normalize one packet, including optional text for the message admission policy."""
     if received_at.tzinfo is None or received_at.utcoffset() != timedelta(0):
         return DecodeResult(None, "invalid_receive_time")
     if packet.hop_start > 7 or packet.hop_limit > 7 or packet.channel > 255:

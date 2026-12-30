@@ -236,11 +236,12 @@ never advance the normal coverage timeline. Gap replay has a one-second batch
 budget so a healthy backlog does not delay ownership-lease checks. Disconnect
 cleanup is shielded from an overlapping stop request within its two-second cap.
 
-Raw frames, radio configuration, identity secrets, channel keys returned by the
-radio, log bodies, and message bodies are not persisted or forwarded to clients.
-Only normalized metadata reaches the shared queue, private spool, database,
-events, and workspace. The [MQTT contract](MQTT.md) documents shared identity,
-deduplication, replay fencing, and storage bounds.
+The observation spool, events, and logs exclude message text. The
+[message storage policy](MESSAGES.md) governs decoded text. An enabled
+[virtual node](VIRTUAL_NODES.md) serves selected packets and a redacted
+configuration snapshot, including its channel keys, to connected Meshtastic apps.
+The [MQTT contract](MQTT.md) documents shared identity, deduplication, replay
+fencing, and storage bounds.
 
 Direct and MQTT collectors replace each decoded payload digest with a keyed
 identity before queueing it. Both use the same connector-only key, so copies of

@@ -110,6 +110,20 @@ def eviction_plan(path: Path) -> list[str]:
         ]
 
 
+def test_rejected_optional_receipt_preserves_existing_optional_receipts(tmp_path: Path) -> None:
+    spool = ObservationSpool(tmp_path)
+    node = item("node")
+    optional = replace(item("old"), observation=replace(node.observation, packet_type="telemetry"))
+    assert spool.append(node) and spool.append(optional)
+    before = spool.stats(node.source_id)
+    full = ObservationSpool(tmp_path, maximum_bytes=before.bytes)
+
+    assert not full.append(replace(optional, receipt_id="new-but-larger"))
+    assert full.stats(node.source_id) == replace(before, dropped=1)
+    assert [record.receipt_id for record in full.pending(node.source_id, 2)] == ["node", "old"]
+    assert [gap["count"] for gap in full.gaps()] == [1]
+
+
 def test_eviction_uses_its_index_after_upgrading_an_existing_spool(tmp_path: Path) -> None:
     spool = ObservationSpool(tmp_path)
     for index in range(8):

@@ -134,6 +134,27 @@ def test_neighbors_without_a_time_keep_the_form_that_they_always_had() -> None:
     assert decode_observation(stored).neighbors == value.neighbors
 
 
+def test_restarted_startup_reports_only_the_completed_neighbor_catalog() -> None:
+    session = RadioSession("!aabbccdd", nonce_factory=lambda: 42)
+    session.start()
+    identify(session)
+    consume(session, listed(PEER))
+    complete(session, 41)
+    identify(session)
+    consume(session, listed(0x20000001))
+    (report,) = consume(session, mesh_pb2.FromRadio(config_complete_id=42))
+    assert report.neighbors is not None
+    assert [entry.native_id for entry in report.neighbors.neighbors] == [0x20000001]
+
+
+@pytest.mark.parametrize("index", [-1, 8])
+def test_channel_slots_outside_the_catalog_are_rejected(index: int) -> None:
+    session = ready()
+    with pytest.raises(SessionError, match="channel_catalog_limit"):
+        consume(session, mesh_pb2.FromRadio(channel={"index": index, "role": 1}))
+    assert session.command_channels == set() and session.channel_names() == {}
+
+
 def test_single_shared_schema_and_mqtt_compatibility_namespace() -> None:
     from bunnyui_meshtastic_mqtt.generated.meshtastic import mesh_pb2 as legacy
 

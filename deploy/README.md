@@ -23,12 +23,24 @@ Starting again with `:latest` pulls the current stable release. Update your chec
 ./deploy/compose.sh down
 ```
 
-`down` keeps the database and private files. Before upgrading, save a database dump and securely copy the private state directory, including the secrets needed to recover encrypted settings:
+`down` keeps the database and private files. Before upgrading, run this command from the checkout while PostgreSQL is running. It creates a private backup directory and gives the archive its final name only after the dump succeeds.
 
 ```sh
 umask 077
-./deploy/compose.sh exec -T database pg_dump -U bunnyui -d bunnyui --schema=public --format=custom > bunny-ui.dump
+backup=$(mktemp -d "$HOME/bunny-ui-backup.XXXXXXXX") &&
+  ./deploy/compose.sh exec -T database pg_dump -U bunnyui -d bunnyui \
+    --schema=public --format=custom --no-owner --no-acl \
+    --exclude-table-data=public.rule_message_input \
+    --exclude-table-data=public.message_input \
+    --exclude-table-data=public.radio_command_text \
+    --exclude-table-data=public.virtual_node_status \
+    --exclude-table-data=public.publication_status \
+    --exclude-table-data=public.radio_check \
+    > "$backup/database.dump.partial" &&
+  mv -- "$backup/database.dump.partial" "$backup/database.dump"
 ```
+
+Move the completed archive to protected backup storage. It contains saved message history and omits pending message text, connection status, and radio checks. Store the installation’s `secrets/` directory and configured observation fingerprint key ID separately under restricted access. The runtime spool and the publisher’s Tailscale identity stay on the installation host.
 
 [compose.install.yaml](compose.install.yaml) reuses the service definitions, startup checks, and file secrets in [compose.yaml](compose.yaml). The installation uses a versioned or locally built image for all app roles and keeps the migration as a one-shot job. Validate the combined configuration with `./deploy/compose.sh config --quiet`. [Docker Compose merge](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/) · [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/) · [Docker Compose config](https://docs.docker.com/reference/cli/docker/compose/config/)
 

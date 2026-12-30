@@ -5,6 +5,7 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from uuid import NAMESPACE_URL, uuid5
 
 from bunnyui.domain.radio_settings import RadioTransport, validate_radio_endpoint
 from bunnyui.domain.sources import SourceError
@@ -243,3 +244,8 @@ class RadioConnection:
     source_id: str
     revision: int
     network_id: str
+
+
+def internet_step_key(request_key: str, step: str) -> str:
+    """Keep the work keys of internet connections saved by earlier releases."""
+    return uuid5(NAMESPACE_URL, f"{request_key}:{step}").hex

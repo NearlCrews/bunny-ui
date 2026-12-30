@@ -533,6 +533,20 @@ def test_the_range_is_bounded(later: Later, since: int, until: int) -> None:
     assert (response.status_code, response.json()["code"]) == (422, "invalid_decoding_range")
 
 
+@pytest.mark.parametrize(
+    ("since", "until"),
+    [
+        ("0001-01-01T00:00:00+01:00", "0001-01-02T00:00:00Z"),
+        ("9999-12-30T00:00:00Z", "9999-12-31T23:59:59-01:00"),
+        ("9999-12-30T00:00:00Z", "9999-12-31T00:00:00Z"),
+    ],
+)
+def test_unrepresentable_or_future_decoding_ranges(later: Later, since: str, until: str) -> None:
+    value = {"channel_id": SECRET.id, "since": since, "until": until}
+    response = later.call("POST", "/decoding-jobs", value)
+    assert (response.status_code, response.json()["code"]) == (422, "invalid_decoding_range")
+
+
 def test_decoding_records_expire_with_their_packets(later: Later) -> None:
     later.overhear()
     later.add_key()

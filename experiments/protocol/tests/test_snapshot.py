@@ -89,6 +89,12 @@ def test_snapshot_requires_complete_matching_nonce() -> None:
         Snapshot.capture(handshake()[:-1], DEMO_NONCE)
 
 
+def test_a_restarted_handshake_replays_only_the_completed_response() -> None:
+    messages = handshake()
+    interrupted = [*messages[:5], *messages]
+    assert Snapshot.capture(interrupted, DEMO_NONCE) == Snapshot.capture(messages, DEMO_NONCE)
+
+
 def test_optional_rssi_and_receive_time_preserve_missing_and_zero() -> None:
     # Independent literal protobuf field encodings: FromRadio.packet=field2;
     # MeshPacket.rx_rssi=field12 (varint0), rx_time=field7 (fixed32zero).

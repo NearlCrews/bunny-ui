@@ -66,6 +66,7 @@ def local_environment() -> dict[str, str]:
         "LANG",
         "LC_ALL",
         "LC_CTYPE",
+        "TMPDIR",
         "XDG_RUNTIME_DIR",
         "DOCKER_HOST",
         "DOCKER_CONTEXT",
@@ -690,8 +691,15 @@ def load(path: Path) -> Stack:
     directory = path.resolve(strict=True)
     if directory.parent != CACHE.resolve():
         raise HarnessError("Fixture state must be inside this checkout's private cache")
+    if directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077:
+        raise HarnessError("Fixture directory must be private and owned by the current user")
     state_file = directory / "state.json"
-    if state_file.stat().st_uid != os.getuid() or state_file.stat().st_mode & 0o077:
+    if (
+        state_file.is_symlink()
+        or not state_file.is_file()
+        or state_file.stat().st_uid != os.getuid()
+        or state_file.stat().st_mode & 0o077
+    ):
         raise HarnessError("Fixture state must be private and owned by the current user")
     value = json.loads(state_file.read_text())
     project = value.get("project", "")

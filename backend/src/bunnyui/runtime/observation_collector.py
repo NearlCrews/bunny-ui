@@ -243,6 +243,9 @@ class ObservationCollector:
         for item in await asyncio.to_thread(
             self.spool.pending, self.source.id, self.source.generation
         ):
+            # SQLite can commit before capture resumes to register this receipt and its text.
+            if self.pending_spool is not None and self.pending_spool.receipt_id == item.receipt_id:
+                break
             fresh = self.fresh.pop(item.receipt_id, None)
             if not await asyncio.to_thread(self._admit, fresh or self._with_text(item)):
                 self.fresh.clear()

@@ -8,6 +8,7 @@ from contextlib import closing, suppress
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import pytest
@@ -173,6 +174,42 @@ def test_opaque_ciphertext_keeps_its_existing_identity(tmp_path: Path) -> None:
     assert item.decode_state == "encrypted_no_matching_key"
     assert item.fingerprint_kind == "ciphertext" and item.ciphertext == value.encrypted
     assert item.fingerprint == hashlib.sha256(value.encrypted).hexdigest()
+
+
+def test_replay_waits_for_the_fresh_receipt_and_its_text_after_spool_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admissions = Admissions()
+    worker = collector(tmp_path, admissions)
+    committed, release = Event(), Event()
+    original = worker.spool.append
+
+    def pause_after_commit(item: IngestionDelivery) -> bool:
+        stored = original(item)
+        committed.set()
+        assert release.wait(3)
+        return stored
+
+    monkeypatch.setattr(worker.spool, "append", pause_after_commit)
+
+    async def check() -> None:
+        result = from_mqtt(packet())
+        message = observed(result).message
+        assert message is not None
+        await worker.on_decoded(result, utc_now())
+        capturing = asyncio.create_task(worker.capture_once())
+        try:
+            assert await asyncio.to_thread(committed.wait, 2)
+            await worker.replay_once()
+            assert not admissions.items
+        finally:
+            release.set()
+            await capturing
+        await worker.replay_once()
+        (item,) = admissions.items
+        assert not item.delayed and item.observation.message == message
+
+    asyncio.run(check())
 
 
 def test_legacy_spool_retry_keeps_its_original_identity(tmp_path: Path) -> None:

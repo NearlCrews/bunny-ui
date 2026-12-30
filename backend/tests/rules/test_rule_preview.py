@@ -17,6 +17,7 @@ from bunnyui.domain.rule_preview import (
 from backend.tests.rules.support import (
     NOW,
     PATTERNS,
+    compare,
     definition,
     message_rule,
     node,
@@ -94,6 +95,23 @@ def test_a_schedule_previews_its_next_occurrences() -> None:
     reasons = [step.reason for step in result.steps]
     assert reasons == [None, "source_interval", "source_interval", None, "target_interval"]
     assert (result.steps[1].at - result.steps[0].at).total_seconds() == 60
+
+
+def test_clock_preview_evaluates_at_the_exact_scheduled_minute() -> None:
+    value = scheduled(
+        trigger={"kind": "clock", "at": "13:00", "timezone": "UTC", "days": list(range(7))},
+        conditions={
+            "kind": "group",
+            "match": "all",
+            "items": [compare("local_time", "between", start="13:00", end="13:01", timezone="UTC")],
+        },
+        actions=[{"kind": "notify", "title": "Time to check", "severity": "info"}],
+    )
+    result = preview_rule(
+        definition(value), (), world(now=NOW.replace(microsecond=500_000)), PATTERNS.matches
+    )
+    assert result.steps[0].at == NOW.replace(hour=13)
+    assert all(step.outcome == "acted" for step in result.steps)
 
 
 def test_preview_counts_real_and_simulated_acts_and_ignores_other_samples() -> None:

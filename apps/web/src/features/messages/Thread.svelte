@@ -30,7 +30,13 @@
   import Composer from "./Composer.svelte";
   import ConversationStorage from "./ConversationStorage.svelte";
   import MessageItem from "./MessageItem.svelte";
-  import { emptyDraft, type MessageDraft, type MessageDrafts } from "./draft";
+  import {
+    emptyDraft,
+    type MessageDraft,
+    type MessageDrafts,
+    newAttempt,
+    type SendAttempt,
+  } from "./draft";
   import { nodeName, readersLine } from "./labels";
   import {
     arrange,
@@ -53,6 +59,7 @@
     canTurnOn,
     place,
     drafts = $bindable(),
+    reactions = $bindable(),
     onchanged,
     ondeleted,
     onexpired,
@@ -67,6 +74,7 @@
     /** The network and the radio of this conversation, or nothing with only one. */
     place: string;
     drafts: MessageDrafts;
+    reactions: Record<string, SendAttempt>;
     onchanged: (conversation: Conversation) => void;
     /** The list shows the newest text, so it has to be read again. */
     ondeleted: () => void;
@@ -92,8 +100,6 @@
   /** A reaction or a cancellation is on its way. */
   let busy = $state(false);
   let sending = $state(false);
-  /** The request keys of reactions whose answer was lost. */
-  const tapbackKeys: Record<string, string> = {};
   let asking = $state<"store" | "delete" | null>(null);
   let removing = $state.raw<Message | null>(null);
   let removePending = $state(false);
@@ -102,6 +108,19 @@
   let region = $state<HTMLDivElement>();
   let below = $state<HTMLDivElement>();
   let atEnd = $state(true);
+  let endMarker = $state<HTMLSpanElement>();
+  let endVisible = $state(false);
+  $effect(() => {
+    if (!endMarker) return;
+    const visibility = new IntersectionObserver(([entry]) => {
+      endVisible = Boolean(entry?.isIntersecting);
+    });
+    visibility.observe(endMarker);
+    return () => {
+      visibility.disconnect();
+      endVisible = false;
+    };
+  });
   let movedAt = -MOVING_MS;
   /** Where the person had read when this conversation opened. */
   let readBefore = $state<number | null>(null);
@@ -247,6 +266,9 @@
       !conversation ||
       !thread ||
       !atEnd ||
+      !endVisible ||
+      !endMarker?.getClientRects().length ||
+      endMarker.closest("[inert]") ||
       document.visibilityState !== "visible"
     )
       return;
@@ -272,6 +294,7 @@
   $effect(() => {
     void thread;
     void atEnd;
+    void endVisible;
     untrack(markRead);
   });
 
@@ -381,20 +404,19 @@
     text: string,
     replyTo: string | null,
     tapback: boolean,
-    key: string,
+    attempt: SendAttempt,
   ): Promise<void> {
-    if (!senders) return;
     sent(
       await messagesApi.send(
         own,
         {
-          source_id: current.sourceId,
+          source_id: attempt.sourceId,
           text,
           reply_to: replyTo,
           tapback,
-          epoch: senders.epoch,
+          epoch: attempt.epoch,
         },
-        key,
+        attempt.key,
       ),
     );
   }
@@ -402,7 +424,8 @@
   const current = $derived.by<MessageDraft>(() => {
     const value = drafts[own] ?? emptyDraft();
     const radios = senders?.senders ?? [];
-    // A radio that was removed cannot stay chosen.
+    if (value.attempt) return value;
+    // A fresh draft can use a different radio if its original radio was removed.
     const sourceId = radios.some((item) => item.source_id === value.sourceId)
       ? value.sourceId
       : ((radios.find((item) => item.ready) ?? radios[0])?.source_id ?? "");
@@ -422,17 +445,20 @@
   const canAct = $derived(canSend && Boolean(radio?.ready) && !senders?.paused);
 
   async function react(message: Message, emoji: string): Promise<void> {
-    if (busy) return;
+    if (busy || !senders) return;
     busy = true;
     status = "";
-    const action = `${message.id} ${emoji}`;
-    const key = tapbackKeys[action] ?? crypto.randomUUID();
-    delete tapbackKeys[action];
+    const action = JSON.stringify([own, message.id, emoji]);
+    const attempt =
+      reactions[action] ?? newAttempt(current.sourceId, senders.epoch);
+    reactions[action] = attempt;
     try {
-      await send(emoji, message.id, true, key);
+      await send(emoji, message.id, true, attempt);
+      if (reactions[action]?.key === attempt.key) delete reactions[action];
       status = `Reaction ${emoji} queued.`;
     } catch (failure) {
-      if (mayHaveArrived(failure)) tapbackKeys[action] = key;
+      if (!mayHaveArrived(failure) && reactions[action]?.key === attempt.key)
+        delete reactions[action];
       status = fail(failure);
     } finally {
       busy = false;
@@ -554,7 +580,7 @@
                 if (sending) return;
                 drafts[own] = {
                   ...current,
-                  key: "",
+                  attempt: null,
                   replyTo: { id: message.id, name: nodeName(message.sender) },
                 };
                 document.getElementById(`${id}-text`)?.focus();
@@ -571,6 +597,8 @@
             />
           {/each}
         </ol>
+        <span class="messages-end" bind:this={endMarker} aria-hidden="true"
+        ></span>
       {:else}
         <p class="metadata">No messages in this conversation yet.</p>
       {/if}

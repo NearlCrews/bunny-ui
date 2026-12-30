@@ -191,10 +191,13 @@ A packet is notable when it is one of these:
   nobody may have listened. The own connected radios do not count.
 - A request that BunnyUI sent for a person or a rule, and the answer to it. A request keeps
   the ID of its command, whether or not a radio heard it. Its answer names the command. A
-  request that failed is left out unless a record shows that it was in the air.
+  failed request or one routed over MQTT appears when a radio reported transmission, a peer
+  heard it after dispatch, or a radio response shows an on-air attempt. A broker
+  acknowledgment and a copy uplinked by the sending radio do not establish this.
 
 Cached copies, possible replays, and authored fixture records are never notable by
-themselves.
+themselves. The feed examines up to 100 dispatches in the time range and sets
+`truncated` when more dispatches need examination.
 
 Paths follow the rules for links above. A `hearings` entry names one radio that received the
 packet over the air. `direct` is true only for the evidence that also supports a direct link.
