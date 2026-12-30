@@ -341,7 +341,7 @@ def test_a_name_changes_while_the_old_one_works_and_the_change_can_be_undone(
                 assert await w.tailnet.labels() == ["ht-new"]
                 await w.source.radio(text("only the new name", 74))
                 await eventually(lambda: "only the new name" in moved.texts())
-        assert [path.name for path in (w.state / "names").iterdir()] == [new.id]
+        await eventually(lambda: {path.name for path in (w.state / "names").iterdir()} == {new.id})
 
     play(names, programs, scenario)
 

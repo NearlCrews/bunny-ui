@@ -116,7 +116,7 @@ def create_app(
     )
     app = FastAPI(
         title="BunnyUI foundation API",
-        version="0.1.1",
+        version="0.1.2",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
