@@ -93,7 +93,7 @@ original actor with `admin` can read the receipt. The same actor with both
 permissions can cancel a queued operation by posting to its `cancel` subresource
 with an idempotency key. Readiness and receipt queries transmit nothing.
 The service permits one active operation per target and six recent operations
-per source per minute. Operations have a deadline of at most 60 seconds. A
+per source per minute. Operations have a deadline of at most 60 seconds, or 150 seconds over the mesh. A
 queued edit also expires with its reviewed reading. Canceling an edit before
 dispatch preserves the last verified reading. Receipts follow the shared
 command queue's 90-day history retention. Schema revision 30 refuses a
@@ -128,7 +128,14 @@ or that its owner allowed. Permission for one setting never includes another.
 | Setting | Accepted values |
 | --- | --- |
 | `name` | A Meshtastic name of up to 24 UTF-8 bytes, or a MeshCore name of up to 31. The routes from version 0.1.4 accept only a Meshtastic name. |
+| `remote` | The name of a radio that a connected one reaches over the mesh, with the same limits as `name`. A MeshCore repeater can only be read. |
 | `display` | 0 to 2,147,483 seconds, and 4,294,967,295 for as long as the firmware allows. A zero selects the firmware default. |
+
+A `remote` enrollment also binds the sending radio and the target's public key. Its `note` says what
+a request does on the mesh. The refusals that start with `owner_remote_` explain a missing key,
+a conflict, a target that has its own connection, and a target that did not answer. A reply counts
+only with the target's key and without MQTT. After a change, a lost check is read again up to
+three times. The write is never repeated.
 
 A change of the display timeout restarts the radio. Its receipt has the state `restarting` until a
 later connection reads the complete display section, at least ten seconds after the radio accepted

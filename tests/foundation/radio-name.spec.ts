@@ -42,7 +42,7 @@ const form: SettingForm = {
   read: "Read name from radio",
   review: "Change the radio name?",
   effect:
-    "The radio may announce its new name to the mesh. BunnyUI reads the name back to check the change.",
+    "BunnyUI reads the name back to check the change. The radio then restarts, and it may announce its new name to the mesh.",
   apply: "Apply name change",
   choices: [],
 };
@@ -506,6 +506,7 @@ test("reviews a changed connection before allowing name access and revokes it of
     qualified: true,
     reason: null,
     explanation: null,
+    note: null,
   };
   const writes: string[] = [];
   const attempts: OwnerEnrollmentInput[] = [];
@@ -636,6 +637,7 @@ test("keeps name access read-only for a historical selection and an administrato
       enrolled: false,
       reason: null,
       explanation: null,
+      note: null,
     };
     return route.fulfill({ json: answer });
   });
@@ -679,4 +681,56 @@ test("reads a MeshCore repeater in its own words and offers no change", async ({
   await expect(page.getByText("Saved name", { exact: true })).toBeVisible();
   await expect(page.getByText(blocked)).toBeVisible();
   await expect(page.getByLabel("Name", { exact: true })).toHaveCount(0);
+});
+
+test("says what a request does on the mesh before an owner allows a remote name", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const mock = await fakeSetting(page, "remote", {
+    form,
+    reports: radio.name,
+  });
+  const note =
+    "The connected radio sends each request over the mesh. This radio must already list the connected radio's public key as an administrator, and it can mark the connected radio as a favorite. BunnyUI accepts replies only from the public key that starts with a1b2c3d4.";
+  await page.route(`**${service}/settings/remote/enrollment`, async (route) => {
+    const enrolled = route.request().method() === "PUT";
+    const answer: OwnerEnrollment = {
+      target_id: radio.id,
+      source_id: source,
+      source_name: "Cabin USB",
+      revision: "current",
+      qualified: true,
+      enrolled,
+      reason: null,
+      explanation: null,
+      note,
+    };
+    await route.fulfill({ json: answer });
+  });
+  await page.goto(home);
+  await page
+    .getByRole("link", { name: "Remote name access", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Remote name access for Meadow" }),
+  ).toBeVisible();
+  await expect(page.getByText(note, { exact: true })).toBeVisible();
+  await expectAccessible(page);
+  await expectReflow(page);
+  await captureReference(page, "fleet", "remote-name-access-compact");
+  await page.getByRole("button", { name: "Allow reads and changes" }).click();
+  await expect(
+    page.getByText("Remote name access is on.", { exact: true }),
+  ).toBeVisible();
+  expect(mock.submissions).toEqual([]);
+  await page.goto(`${home}/settings/remote`);
+  await page.getByRole("button", { name: "Read name from radio" }).click();
+  await expect(
+    page.getByText("Verified by reading the radio", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Back to remote name" }).click();
+  await expect(page.getByLabel("Long name", { exact: true })).toHaveValue(
+    "Meadow",
+  );
 });

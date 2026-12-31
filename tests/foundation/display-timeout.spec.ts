@@ -199,6 +199,7 @@ test("asks for access to this setting alone", async ({ page }) => {
       enrolled,
       reason: null,
       explanation: null,
+      note: null,
     };
     return route.fulfill({ json: access });
   });

@@ -8,7 +8,13 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from contextlib import suppress
 
-from bunnyui.domain.owner_management import OwnerEnd, OwnerJob, OwnerProfile, OwnerStage
+from bunnyui.domain.owner_management import (
+    REMOTE_EXCHANGE_SECONDS,
+    OwnerEnd,
+    OwnerJob,
+    OwnerProfile,
+    OwnerStage,
+)
 from bunnyui.domain.setting_exchange import SettingExchange
 from bunnyui.ports.commands import CommandWriter
 from bunnyui.storage.owner_management import PostgresOwnerManagement
@@ -51,8 +57,10 @@ class SettingDriver[Frame](ABC):
     async def poll(self, writer: CommandWriter) -> None:
         now = time.monotonic()
         if self.active:
-            if now >= self._deadline or self._profile != self._binding():
+            if self._profile != self._binding():
                 await self.close()
+            elif now >= self._deadline:
+                await self.close(expired=True)
             return
         # A change inside an app's batch would look saved before the radio stored it.
         if now < self._next_poll or self._lock.locked() or self._waiting():
@@ -69,7 +77,7 @@ class SettingDriver[Frame](ABC):
                 return
             self._job, self._profile = job, profile
             self._exchange = self._open(job, profile)
-            self._deadline = now + 30
+            self._deadline = now + (30 if job.remote is None else REMOTE_EXCHANGE_SECONDS)
             stage = "restarting" if job.expected_section else "reading"
             await self._send(writer, self._exchange.start(), stage)
         except ValueError, SQLAlchemyError:
@@ -185,7 +193,7 @@ class SettingDriver[Frame](ABC):
         self._locked = False
         self._lock.release()
 
-    async def close(self) -> None:
+    async def close(self, *, expired: bool = False) -> None:
         if self._job is not None and self._job.expected_section is not None:
             # Only a read was lost. Another connection can repeat it until the deadline.
             self._release()
@@ -194,7 +202,10 @@ class SettingDriver[Frame](ABC):
             with suppress(SQLAlchemyError):
                 await self._finish(
                     "unknown" if self._mutated else "rejected",
-                    "owner_exchange_interrupted",
+                    # The connection was fine. The radio beyond it stayed quiet.
+                    "owner_remote_silent"
+                    if expired and self._job.remote is not None
+                    else "owner_exchange_interrupted",
                     None,
                     None,
                 )

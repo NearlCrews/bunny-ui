@@ -7,6 +7,7 @@ from bunnyui.domain.auth import AuthError
 from bunnyui.domain.owner_management import (
     OWNER_CHANGES,
     OWNER_OPERATIONS,
+    REMOTE_EXCHANGE_SECONDS,
     SETTING_ACTIONS,
     OwnerAction,
     OwnerOperation,
@@ -30,6 +31,8 @@ SETTINGS: dict[str, RadioSetting] = {
 ACTIVE = ("owner_queued", "owner_reading", "owner_writing", "owner_checking", RESTARTING)
 WRITE_POSSIBLE = ("owner_writing", "owner_checking", RESTARTING)
 DEADLINE = timedelta(seconds=60)
+# A request over the mesh also waits its turn on the radio.
+REMOTE_DEADLINE = timedelta(seconds=REMOTE_EXCHANGE_SECONDS + 50)
 # The tested firmware restarts seven seconds after it saved a change. An earlier read could
 # still come from before the restart.
 RESTART_DELAY = timedelta(seconds=10)

@@ -61,9 +61,11 @@ describe("routes", () => {
     expect(opensTall(target)).toBe(true);
     expect(routeFor(`${target}/access`)).toBe("fleet");
     expect(routeFor(`${target}/access/display`)).toBe("fleet");
+    expect(routeFor(`${target}/access/remote`)).toBe("fleet");
     expect(routeFor(`${target}/access/raw`)).toBe("not-found");
     expect(routeFor(`${target}/settings/name`)).toBe("fleet");
     expect(routeFor(`${target}/settings/display`)).toBe("fleet");
+    expect(routeFor(`${target}/settings/remote`)).toBe("fleet");
     const receipt = "695e9d52-bfd4-4bfe-96c5-7da3a7634c01";
     expect(routeFor(`${target}/activity/${receipt}`)).toBe("fleet");
     expect(routeFor(`${target}/activity/pending/${receipt}`)).toBe("fleet");

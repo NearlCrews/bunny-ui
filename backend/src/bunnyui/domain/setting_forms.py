@@ -52,6 +52,30 @@ REASONS = {
     "owner_exchange_interrupted": "The local connection was interrupted.",
     "owner_operation_expired": "The request expired.",
     "owner_outcome_unknown": "BunnyUI could not verify the result.",
+    "owner_remote_connected": (
+        "This radio has its own connection. Use its other settings instead."
+    ),
+    "owner_remote_key_unknown": "BunnyUI does not know this radio's public key yet.",
+    "owner_remote_key_conflict": (
+        "BunnyUI has two different public keys for this radio. Review its identity first."
+    ),
+    "owner_remote_key_mismatch": (
+        "The connected radio has a different public key for this radio, or none."
+    ),
+    "owner_remote_mqtt": (
+        "This radio was reached through MQTT. BunnyUI changes settings only over the radio path."
+    ),
+    "owner_remote_silent": (
+        "The radio did not answer. It can be out of reach, or it does not accept requests "
+        "from the connected radio."
+    ),
+    "owner_remote_unauthorized": (
+        "The radio does not accept the connected radio as an administrator."
+    ),
+    "owner_remote_unknown": (
+        "The connected radio does not know this radio yet. It needs to hear an announcement first."
+    ),
+    "owner_remote_unsupported": "The firmware of this radio does not offer this reading.",
 }
 # A reading with one of these reasons is complete, but the value cannot be changed.
 READ_ONLY = frozenset({"owner_name_read_only", "owner_setting_read_only"})
@@ -93,8 +117,8 @@ _FORMS: dict[RadioSetting, SettingForm] = {
         read="Read name from radio",
         review="Change the radio name?",
         effect=(
-            "The radio may announce its new name to the mesh. "
-            "BunnyUI reads the name back to check the change."
+            "BunnyUI reads the name back to check the change. "
+            "The radio then restarts, and it may announce its new name to the mesh."
         ),
         apply="Apply name change",
         choices=(),
@@ -113,6 +137,13 @@ _FORMS: dict[RadioSetting, SettingForm] = {
         choices=(),
     ),
 }
+_REMOTE_NAME = replace(
+    _FORMS["name"],
+    effect=(
+        "The connected radio sends the change over the mesh, and BunnyUI reads the name back to "
+        "check it. The radio then restarts, and it may announce its new name."
+    ),
+)
 _MESHCORE_NAME = replace(
     _FORMS["name"],
     label="Name",
@@ -132,8 +163,10 @@ def form(
     setting: RadioSetting, target: str, value: str | int | None = None, zero: int | None = None
 ) -> SettingForm:
     """Return the form of one setting. An unusual saved value stays among its choices."""
-    if setting == "name":
-        return _MESHCORE_NAME if is_meshcore(target) else _FORMS[setting]
+    if setting in ("name", "remote"):
+        if is_meshcore(target):
+            return _MESHCORE_NAME
+        return _REMOTE_NAME if setting == "remote" else _FORMS["name"]
     seconds = {*TIMEOUTS, value} if isinstance(value, int) else TIMEOUTS
     return replace(
         _FORMS[setting],
@@ -141,11 +174,29 @@ def form(
     )
 
 
+def access_note(setting: RadioSetting, target: str, public_key: str | None) -> str | None:
+    """Say what a request does on the mesh before an owner allows it."""
+    if setting != "remote" or public_key is None:
+        return None
+    key = f"BunnyUI accepts replies only from the public key that starts with {public_key[:8]}."
+    if is_meshcore(target):
+        return (
+            "The connected radio signs in to this repeater without a password and asks for its "
+            "name. A repeater with an open guest access can keep the connected radio in its "
+            f"list of guests. BunnyUI can only read this name. {key}"
+        )
+    return (
+        "The connected radio sends each request over the mesh. This radio must already list the "
+        "connected radio's public key as an administrator, and it can mark the connected radio "
+        f"as a favorite. {key}"
+    )
+
+
 def refusal(
     setting: RadioSetting, target: str, value: str | int | None, saved: str | int | None = None
 ) -> AuthError | None:
     """Refuse a value outside the limits of the tested firmware, and one that changes nothing."""
-    if setting == "name":
+    if setting in ("name", "remote"):
         if is_meshcore(target):
             if not isinstance(value, str) or not valid_meshcore_name(value):
                 return AuthError("invalid_meshcore_name", 422)

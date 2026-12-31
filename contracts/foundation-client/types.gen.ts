@@ -3896,6 +3896,10 @@ export type OwnerEnrollment = {
      */
     explanation: string | null;
     /**
+     * Note
+     */
+    note: string | null;
+    /**
      * Qualified
      */
     qualified: boolean;
@@ -3981,7 +3985,7 @@ export type OwnerOperation = {
     /**
      * Action
      */
-    action: 'read' | 'rename' | 'display_read' | 'display_change';
+    action: 'read' | 'rename' | 'display_read' | 'display_change' | 'remote_read' | 'remote_change';
     /**
      * Changes
      */
@@ -4010,7 +4014,7 @@ export type OwnerOperation = {
     /**
      * Setting
      */
-    setting: 'name' | 'display';
+    setting: 'name' | 'display' | 'remote';
     snapshot: OwnerSnapshot | null;
     /**
      * Source Id
@@ -6465,7 +6469,7 @@ export type SettingSummary = {
     /**
      * Setting
      */
-    setting: 'name' | 'display';
+    setting: 'name' | 'display' | 'remote';
     /**
      * Text
      */
@@ -14569,7 +14573,7 @@ export type SettingManagementApiV1NodesIdManagementSettingsSettingGetData = {
         /**
          * Setting
          */
-        setting: 'name' | 'display';
+        setting: 'name' | 'display' | 'remote';
     };
     query?: never;
     url: '/api/v1/nodes/{id}/management/settings/{setting}';
@@ -14641,7 +14645,7 @@ export type ChangeSettingApiV1NodesIdManagementSettingsSettingChangesPostData = 
         /**
          * Setting
          */
-        setting: 'name' | 'display';
+        setting: 'name' | 'display' | 'remote';
     };
     query?: never;
     url: '/api/v1/nodes/{id}/management/settings/{setting}/changes';
@@ -14707,7 +14711,7 @@ export type SettingEnrollmentApiV1NodesIdManagementSettingsSettingEnrollmentGetD
         /**
          * Setting
          */
-        setting: 'name' | 'display';
+        setting: 'name' | 'display' | 'remote';
     };
     query?: never;
     url: '/api/v1/nodes/{id}/management/settings/{setting}/enrollment';
@@ -14779,7 +14783,7 @@ export type SetSettingEnrollmentApiV1NodesIdManagementSettingsSettingEnrollmentP
         /**
          * Setting
          */
-        setting: 'name' | 'display';
+        setting: 'name' | 'display' | 'remote';
     };
     query?: never;
     url: '/api/v1/nodes/{id}/management/settings/{setting}/enrollment';
@@ -14845,7 +14849,7 @@ export type PreviewSettingApiV1NodesIdManagementSettingsSettingPreviewsPostData 
         /**
          * Setting
          */
-        setting: 'name' | 'display';
+        setting: 'name' | 'display' | 'remote';
     };
     query?: never;
     url: '/api/v1/nodes/{id}/management/settings/{setting}/previews';
@@ -14917,7 +14921,7 @@ export type ReadSettingApiV1NodesIdManagementSettingsSettingReadsPostData = {
         /**
          * Setting
          */
-        setting: 'name' | 'display';
+        setting: 'name' | 'display' | 'remote';
     };
     query?: never;
     url: '/api/v1/nodes/{id}/management/settings/{setting}/reads';

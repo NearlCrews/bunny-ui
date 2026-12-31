@@ -63,7 +63,7 @@ The first increment adds passive fleet routes, source and sender attribution, an
 
 The Meshtastic schema and MeshCore companion opcode inventory have executable drift checks. A fictional TCP radio exercised a read, an offline preview, one write, and a separate verification read through the HTTP API, PostgreSQL, and the registered source provider. A second integration case interrupts the connection immediately after the setter and checks that a replacement collector reports the stored outcome without replaying the write. The [pinned firmware simulator](../../../experiments/firmware-simulator/README.md#verify-a-local-radio-name-change) independently verified a rename and restoration of the complete baseline record. The firmware can normalize the owner ID as part of the setter. BunnyUI reads a legacy owner when its public key matches the connected radio's handshake and keeps renaming unavailable if the setter would change its stored ID. [Pinned firmware implementation](https://github.com/meshtastic/firmware/blob/65961e2cd524f1746e855357c1991a9d3f639892/src/modules/AdminModule.cpp#L759-L815)
 
-Physical Meshtastic settings, MeshCore writes, remote administration, and disruptive maintenance still require the corresponding qualification in the table above.
+Physical Meshtastic settings, MeshCore writes, remote administration on hardware, and disruptive maintenance still require the corresponding qualification in the table above.
 
 The v0.1.3 baseline was 223,995 bytes initially and 2,829,713 bytes in total. The new aggregate allowance is 2,845,000 bytes. The initial limits remain 224,000 bytes raw and 80,000 gzip. Both new lazy views are checked against the existing 50,000 raw and 16,000 gzip limits. Only the bundled map worker receives an additional minification pass. The reviewed production build measured 223,524 bytes initially (77,087 gzip) and 2,840,626 bytes in total. The fleet added 15,464 bytes (6,914 gzip) beyond the initial graph and the name editor added 18,891 bytes (7,568 gzip). Those lazy graphs share code, so their sizes cannot be added to calculate the total.
 
@@ -105,6 +105,25 @@ A **repeater** is read through its console, after `get public.key` returned the 
 
 To know the board of a repeater, the startup and each probe now also ask `board`. This command reads one fixed text. The list of tested MeshCore radios is empty, so no installation offers the setting yet. Fictional TCP radios cover a read, a change, a radio that drops the connection after the write, another key, a refusal, and a repeater that can only be read.
 
+### Remote names
+
+An owner can read the name of a radio that has no connection of its own. The request goes through one connected radio, the sender. This is a separate setting, `remote`, with its own enrollment. Migration 32 covers it too. Permission names the target, its public key, the sender, and the sender's connection. If one of them changes, the owner has to review the access again.
+
+BunnyUI offers a remote name only when exactly one tested sender is connected in the target's network, and the target's public key is known without a conflict. A radio known only through MQTT gets no offer. A radio that has its own connection uses that one. Each request counts against the pause between the sender's transmissions, and the deadline is 150 seconds.
+
+**Meshtastic.** The sender encrypts each request for the target's public key, and it refuses if it knows another key for that radio. The target answers only if its owner listed the sender's key as an administrator. BunnyUI never adds that key. A read asks for the target's board, firmware, and role first. The name of an untested combination can be read and not changed. A change reads the owner record again, compares its revision, and sends the new record with the session key from that answer. Then:
+
+- Only a reply that the target's key proves can supply a name. An acknowledgment proves nothing about its sender, so it can end an exchange and never confirms a change.
+- The sender also reports that it transmitted. That report is not an answer from the target.
+- A reply that arrived through MQTT ends the exchange. Delivery with the help of MQTT is a separate path, and BunnyUI does not manage radios over it.
+- The change itself is sent once. If the check stays without an answer, only the read repeats, up to three times. Without an answer the outcome is unknown.
+
+Meshtastic firmware [restarts about seven seconds after a name change](https://github.com/meshtastic/firmware/blob/65961e2cd524f1746e855357c1991a9d3f639892/src/modules/AdminModule.cpp#L854-L858), locally and remotely. The confirmation says so. The restart is the usual reason for a check without an answer.
+
+**MeshCore.** A connected companion signs in to a repeater without a password, and asks for the repeater's public information. The sign-in works if the repeater already knows the companion, or if it accepts guests without a password. BunnyUI has no field for a password. The sign-in reply carries the start of the repeater's key, but the companion matches the information reply only by a number that it chose itself. The value is therefore read-only. A change would need the repeater's console, whose replies arrive as private messages, and BunnyUI has no owner for that inbox yet. A refused sign-in gets no reply, so it looks like a radio out of reach. Remote companions and room servers have no reading.
+
+The [firmware simulator](../../../experiments/firmware-simulator/README.md#verify-a-remote-name-change) ran two simulated Meshtastic radios that hear each other. The target refused the sender until its key was listed. After that, the run read the name, changed it, refused a stale edit, waited for each restart, and restored the original owner record. Tests with fictional radios cover a reply from another radio, a changed key, a missing permission, a reply through MQTT, a lost reply, and a radio that gained its own connection. The list of tested remote combinations is empty, so no installation offers this setting yet.
+
 ### Words and choices from the server
 
 Each setting's labels, limits, choices, and explanations live in the [server's forms](../../../backend/src/bunnyui/domain/setting_forms.py). One set of routes and one page serve every setting. The browser keeps only a title and an address for each one, so another setting costs a few bytes of JavaScript. This matters because the production bundle has little room left under its size limit.
@@ -117,6 +136,6 @@ BunnyUI ships a list of tested combinations in `TESTED_RADIOS`, with a part for 
 | --- | --- | --- | --- | --- | --- |
 | Heltec V4 | 2.8.4.069a8b4 | Client | USB | Read and change the long name | Passed on 2026-12-30 |
 
-The [hardware check](../../../experiments/hardware-qualification/README.md) used the HTTP API, PostgreSQL, and the production collector. It read the name, previewed and applied a temporary one, confirmed it on the radio, and restored the original over a second connection. The owner record and all 36 configuration, module, and channel sections matched the private baseline afterward. The connection stayed open for 20 seconds after each change. Radios with an older owner ID, other builds, TCP, and Bluetooth remain untested on hardware.
+The [hardware check](../../../experiments/hardware-qualification/README.md) used the HTTP API, PostgreSQL, and the production collector. It read the name, previewed and applied a temporary one, confirmed it on the radio, and restored the original over a second connection. The owner record and all 36 configuration, module, and channel sections matched the private baseline afterward. The USB connection stayed open for 20 seconds after each change, although this firmware also restarts after one. Radios with an older owner ID, other builds, TCP, and Bluetooth remain untested on hardware.
 
 The check exposed a defect in container installations. The collector opened a USB port by its mapped path, while the enrollment named the saved path, so a queued read could never start. Both now use the saved path, and an integration case covers a mapped port.

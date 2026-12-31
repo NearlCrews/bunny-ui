@@ -49,15 +49,25 @@ uv run --locked python experiments/firmware-simulator/run.py display-timeout
 
 The firmware saves a changed display timeout and restarts. The run reads the complete display section, checks that a stale edit is refused, and changes the timeout to 45 seconds, to zero, and back to its original value. After each change it waits for the restart, connects again, and compares the complete section with the one that it sent. The simulated radio has no display, so the run says nothing about when a screen turns off.
 
+## Verify a remote name change
+
+```sh
+uv run --locked python experiments/firmware-simulator/run.py remote-name
+```
+
+This run starts two simulated radios. The test program carries each simulated transmission from one radio to the other, encrypted as the firmware sent it. It connects to the first radio and asks for the second radio's name. The second radio refuses, because it does not list the first radio's key. The fixture then adds that key over the second radio's own connection. After that, the run reads the name, changes it, checks that a stale edit is refused, and restores the original owner record.
+
+The `--sim` switch turns off public key encryption in this firmware, so these two radios start without it. The synthetic configuration still selects the simulated radio module.
+
 ## Isolation and lifetime
 
-`run.py` starts exactly one disposable firmware container with `--sim`, an explicit [synthetic config](simulator.yaml), an authored hardware identifier, and fresh temporary state. The upstream `--sim` switch forces the simulated driver before hardware initialization. Explicit configuration avoids host configuration discovery, disables BLE and UDP, and contains no serial, GPS, or device paths.
+`run.py` starts one disposable firmware container with `--sim`, or two containers without it for the remote name. Each has an explicit [synthetic config](simulator.yaml), an authored hardware identifier, and fresh temporary state. The upstream `--sim` switch forces the simulated driver before hardware initialization, and the synthetic config selects the same driver. Explicit configuration avoids host configuration discovery, disables BLE and UDP, and contains no serial, GPS, or device paths.
 
-The firmware has `--network none`, so only loopback exists in its network namespace. A separate Python container joins that same namespace and connects exclusively to `127.0.0.1:4403`. No host ports are published. There is no host networking, device passthrough, Docker socket mount, host configuration mount, or external broker route. The firmware's internal TCP listener can bind all interfaces because the only available interface is isolated loopback.
+The firmware has `--network none`, so only loopback exists in its network namespace. A separate Python container joins that same namespace and connects exclusively to `127.0.0.1:4403`. A second radio joins it too and listens on port 4404. No host ports are published. There is no host networking, device passthrough, Docker socket mount, host configuration mount, or external broker route. The firmware's internal TCP listener can bind all interfaces because the only available interface is isolated loopback.
 
-Both containers run as the invoking UID/GID with read-only roots, all capabilities dropped, no privilege escalation, 64 process limits, one CPU, and 256 MiB memory limits. Firmware state lives in bounded tmpfs mounts. The collector sees only this recipe and its new output directory. The only requests it can construct are three configuration nonces. Each handshake has a 30-second and 1 MiB limit. The outer collector command has a 105-second limit, with cleanup on success or failure. Container logs rotate at 1 MiB.
+All containers run as the invoking UID/GID with read-only roots, all capabilities dropped, no privilege escalation, 64 process limits, one CPU, and 256 MiB memory limits. Firmware state lives in bounded tmpfs mounts. The collector sees only this recipe and its new output directory. The only requests it can construct are three configuration nonces. Each handshake has a 30-second and 1 MiB limit. The outer collector command has a 105-second limit, with cleanup on success or failure. Container logs rotate at 1 MiB.
 
-Containers receive unique names and the label `org.bunnyui.experiment=firmware-simulator`. Normal cleanup removes both containers and anonymous volumes. If the orchestration process is forcibly killed, inspect only that label and remove the matching experiment containers. Do not stop unrelated containers:
+Containers receive unique names and the label `org.bunnyui.experiment=firmware-simulator`. Normal cleanup removes all of them and anonymous volumes. If the orchestration process is forcibly killed, inspect only that label and remove the matching experiment containers. Do not stop unrelated containers:
 
 ```sh
 docker ps -a --filter label=org.bunnyui.experiment=firmware-simulator

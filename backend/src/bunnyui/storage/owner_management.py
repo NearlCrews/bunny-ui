@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from uuid import uuid7
 
 from bunnyui.domain.auth import AuthError, digest
+from bunnyui.domain.command_pacing import RADIO_INTERVAL
 from bunnyui.domain.commands import IN_FLIGHT_STATES
 from bunnyui.domain.observations import NodeNotFound, utc_now
 from bunnyui.domain.owner_management import (
@@ -21,6 +22,7 @@ from bunnyui.domain.owner_management import (
     OwnerProfile,
     OwnerStage,
     RadioSetting,
+    RemoteTarget,
     SettingManagement,
     SettingPreview,
     SettingReading,
@@ -45,6 +47,7 @@ from bunnyui.storage.owner_enrollment import Binding, Local, binding
 from bunnyui.storage.owner_operations import (
     ACTIVE,
     DEADLINE,
+    REMOTE_DEADLINE,
     RESTART_DELAY,
     RESTARTING,
     SETTINGS,
@@ -185,7 +188,7 @@ class PostgresOwnerManagement:
                     if row is None:
                         row = OwnerEnrollmentRow(target_id=target, setting=setting)
                         session.add(row)
-                    row.profile = current.candidate.fingerprint
+                    row.profile = current.candidate.grant
                     row.source_revision = current.candidate.config_revision
                     row.source_id = current.candidate.profile.source_id
                     row.source_name = view.source_name
@@ -362,7 +365,7 @@ class PostgresOwnerManagement:
             latest = _latest(session, target)
             if latest is not None and effective(latest, state, now)[0] in ACTIVE:
                 raise AuthError("owner_operation_pending", 409)
-            expires = now + DEADLINE
+            expires = now + (DEADLINE if local.remote is None else REMOTE_DEADLINE)
             if kind in OWNER_CHANGES:
                 saved = self._read_for_edit(
                     session, state, target, setting, local, revision, value, now
@@ -404,6 +407,7 @@ class PostgresOwnerManagement:
                     "firmware": local.profile.firmware,
                     "revision": revision,
                     "value": value,
+                    **({"remote": asdict(local.remote)} if local.remote else {}),
                     "created_at": now.isoformat(),
                     "expires_at": expires.isoformat(),
                 },
@@ -535,6 +539,7 @@ class PostgresOwnerManagement:
             row.request["revision"],
             saved_value(row.request),
             row.evidence[0]["section"] if row.state == RESTARTING else None,
+            RemoteTarget(**remote) if (remote := row.request.get("remote")) else None,
         )
 
     def claim(self, profile: OwnerProfile, generation: int, epoch: str) -> OwnerJob | None:
@@ -542,7 +547,7 @@ class PostgresOwnerManagement:
             return None
         with self._database.session() as session:
             state = _state(session)
-            lock_radio(session, profile.native_id)
+            radio = lock_radio(session, profile.native_id)
             in_flight = session.scalar(
                 select(CommandRow.id)
                 .where(
@@ -577,6 +582,14 @@ class PostgresOwnerManagement:
                 session, row, profile, generation, epoch, state, utc_now()
             ):
                 return None
+            if "remote" in row.request:
+                # The next transmission of this radio waits as it does after any other one.
+                now, last = utc_now(), radio.last_send_at
+                if (last is not None and now < last + RADIO_INTERVAL) or (
+                    radio.held_until is not None and now < radio.held_until
+                ):
+                    return None
+                radio.last_send_at = now
             row.state, row.changed_at = "owner_reading", utc_now()
             return self._job(row)
 
@@ -631,12 +644,11 @@ class PostgresOwnerManagement:
             now = utc_now()
             if not self._admit(session, row, profile, generation, epoch, installation, now):
                 return
-            settled = {
-                "owner_rename": ("owner_checking",),
-                "owner_display_change": (RESTARTING,),
-            }.get(row.operation, ("owner_reading",))
+            settled = "owner_checking" if row.operation in OWNER_CHANGES else "owner_reading"
+            if row.operation == "owner_display_change":
+                settled = RESTARTING
             if state == "verified" and (
-                row.state not in settled
+                row.state != settled
                 or value is None
                 or revision is None
                 or (row.operation in OWNER_CHANGES and saved_value(row.request) != value)

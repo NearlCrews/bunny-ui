@@ -23,6 +23,7 @@ export type Setting = OwnerOperation["setting"];
 export const TITLES: Record<Setting, string> = {
   name: "Radio name",
   display: "Display timeout",
+  remote: "Remote name",
 };
 /** Put a title inside a sentence. */
 export const inline = (title: string): string =>

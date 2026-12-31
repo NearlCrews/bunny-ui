@@ -40,6 +40,22 @@ class LocalExchange(ABC):
     def _accepted(self) -> tuple[bytes, ...]:
         """The radio accepted the write."""
 
+    def _address(self, packet: mesh_pb2.MeshPacket) -> None:
+        """Name the radio that the request is for."""
+        packet.to = self._node
+
+    def _answers(self, packet: mesh_pb2.MeshPacket) -> bool:
+        """Accept only what the addressed radio itself can have sent."""
+        return getattr(packet, "from") == self._node and radio_generated(packet)
+
+    def _refused(self, packet: mesh_pb2.MeshPacket, reason: int) -> tuple[bytes, ...]:
+        self._stop("radio_refused")
+        return ()
+
+    def _stop(self, code: str) -> None:
+        """End without a value. After a write, nobody knows what the radio saved."""
+        self.result = ExchangeResult("unknown" if self.write_started else "rejected", code=code)
+
     def _revision(self, record: Message) -> str:
         return hmac.digest(self._key, record.SerializeToString(deterministic=True), "sha256").hex()
 
@@ -49,7 +65,8 @@ class LocalExchange(ABC):
             packet_id = secrets.randbelow(0xFFFFFFFF) + 1
         self._ids.add(packet_id)
         self._pending = packet_id
-        packet = mesh_pb2.MeshPacket(id=packet_id, to=self._node, want_ack=True)
+        packet = mesh_pb2.MeshPacket(id=packet_id, want_ack=True)
+        self._address(packet)
         packet.decoded.portnum = portnums_pb2.ADMIN_APP
         packet.decoded.want_response = reply
         packet.decoded.payload = message.SerializeToString()
@@ -74,10 +91,9 @@ class LocalExchange(ABC):
         packet = frame.packet
         if (
             packet.to != self._node
-            or getattr(packet, "from") != self._node
-            or not radio_generated(packet)
             or packet.WhichOneof("payload_variant") != "decoded"
             or packet.decoded.request_id != self._pending
+            or not self._answers(packet)
         ):
             return ()
         try:
@@ -86,10 +102,8 @@ class LocalExchange(ABC):
                 if routing.WhichOneof("variant") != "error_reason":
                     return ()
                 if routing.error_reason != mesh_pb2.Routing.NONE:
-                    self.result = ExchangeResult(
-                        "unknown" if self.write_started else "rejected", code="radio_refused"
-                    )
-                elif self.write_started:
+                    return self._refused(packet, routing.error_reason)
+                if self.write_started:
                     return self._accepted()
             elif packet.decoded.portnum == portnums_pb2.ADMIN_APP:
                 return self._report(admin_pb2.AdminMessage.FromString(packet.decoded.payload))

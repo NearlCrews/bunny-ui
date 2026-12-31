@@ -1,7 +1,7 @@
 """Resolve an independent qualification and a saved grant for one setting of one target."""
 
 from collections.abc import Collection
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 from bunnyui.domain.auth import AuthError
 from bunnyui.domain.observations import NodeNotFound
@@ -10,13 +10,20 @@ from bunnyui.domain.owner_management import (
     OwnerProfile,
     OwnerQualification,
     RadioSetting,
+    RemoteTarget,
 )
 from bunnyui.domain.pages import selection_fingerprint
-from bunnyui.domain.setting_forms import explain
+from bunnyui.domain.setting_forms import access_note, explain
+from bunnyui.storage.command_routes import mqtt_only_nodes
 from bunnyui.storage.command_tables import OwnerEnrollmentRow
+from bunnyui.storage.fleet_evidence import Binding as Connection
 from bunnyui.storage.fleet_evidence import bindings
 from bunnyui.storage.models import NodeProjection, RuntimeState
-from bunnyui.storage.source_tables import SourceConfigurationRow, SourceHealthRow
+from bunnyui.storage.source_tables import (
+    NodeIdentityRow,
+    SourceConfigurationRow,
+    SourceHealthRow,
+)
 from bunnyui.storage.sql_workspace import storable
 from sqlalchemy.orm import Session
 
@@ -26,15 +33,24 @@ class Candidate:
     profile: OwnerProfile
     generation: int
     config_revision: int
+    # Set when the profile describes the radio that sends, and not the target.
+    remote: RemoteTarget | None = None
 
     @property
     def fingerprint(self) -> str:
         return selection_fingerprint(asdict(self.profile))
 
+    @property
+    def grant(self) -> str:
+        """What an owner approves: the connected radio, and a remote radio with its key."""
+        if self.remote is None:
+            return self.fingerprint
+        return selection_fingerprint([self.fingerprint, asdict(self.remote)])
+
 
 @dataclass(frozen=True)
 class Local(Candidate):
-    enrollment_revision: str
+    enrollment_revision: str = ""
 
 
 @dataclass(frozen=True)
@@ -59,7 +75,7 @@ class Binding:
         ):
             return None
         c = self.candidate
-        return Local(c.profile, c.generation, c.config_revision, str(self.row.revision))
+        return Local(c.profile, c.generation, c.config_revision, c.remote, str(self.row.revision))
 
     def authorized(self) -> Local:
         if self.refusal is not None:
@@ -69,20 +85,85 @@ class Binding:
         return local
 
 
+type Found = tuple[Candidate | None, str | None, str | None, AuthError | None]
+
+
 def _candidate(
     session: Session, target: str, qualified: Collection[OwnerQualification], state: RuntimeState
-) -> tuple[Candidate | None, str | None, str | None, AuthError | None]:
+) -> Found:
     bound = [item for item in bindings(session) if item.target.id == target]
     if len(bound) != 1:
-        return (
-            None,
-            None,
-            None,
-            AuthError("owner_source_ambiguous", 409)
-            if bound
-            else AuthError("owner_connection_unavailable", 409),
-        )
-    item = bound[0]
+        return _missing(bool(bound))
+    return _connected(session, bound[0], qualified, state)
+
+
+def _missing(ambiguous: bool) -> Found:
+    return (
+        None,
+        None,
+        None,
+        AuthError("owner_source_ambiguous", 409)
+        if ambiguous
+        else AuthError("owner_connection_unavailable", 409),
+    )
+
+
+def _remote_target(
+    session: Session, node: NodeIdentityRow
+) -> tuple[RemoteTarget | None, AuthError | None]:
+    """The key that a remote radio must prove, when BunnyUI has exactly one for it."""
+    if node.identity_state == "conflicted":
+        return None, AuthError("owner_remote_key_conflict", 409)
+    if node.protocol == "meshcore":
+        if node.native_key is None:
+            return None, AuthError("owner_remote_key_unknown", 409)
+        # A MeshCore radio is its key. A reply can only come from the one that holds it.
+        return RemoteTarget(node.native_key, node.native_key), None
+    if node.public_key is None or node.native_id is None:
+        return None, AuthError("owner_remote_key_unknown", 409)
+    if mqtt_only_nodes(session, (node.id,)):
+        return None, AuthError("owner_remote_mqtt", 409)
+    return RemoteTarget(f"!{node.native_id:08x}", node.public_key.hex()), None
+
+
+def _remote(
+    session: Session,
+    target: str,
+    qualified: Collection[OwnerQualification],
+    state: RuntimeState,
+    chosen: str | None,
+) -> Found:
+    """Find the one tested connection that can reach a radio of its mesh."""
+    node = session.get(NodeIdentityRow, target)
+    connections = bindings(session)
+    if node is None:
+        return _missing(False)
+    if any(item.target.id == target for item in connections):
+        return None, None, None, AuthError("owner_remote_connected", 409)
+    # An approval names one connection, so a second one cannot take its place.
+    found = [
+        _connected(session, item, qualified, state)
+        for item in connections
+        if (item.target.network_id, item.target.protocol) == (node.network_id, node.protocol)
+        and chosen in (None, item.source.source_id)
+    ]
+    usable = [item for item in found if item[0] is not None]
+    if len(usable) != 1:
+        return found[0] if len(found) == 1 else _missing(len(usable) > 1)
+    local, source, name, refusal = usable[0]
+    assert local is not None
+    remote, problem = _remote_target(session, node)
+    if remote is None:
+        return None, source, name, problem
+    return replace(local, remote=remote), source, name, refusal
+
+
+def _connected(
+    session: Session,
+    item: Connection,
+    qualified: Collection[OwnerQualification],
+    state: RuntimeState,
+) -> Found:
     source = item.source
     config = session.get(SourceConfigurationRow, source.source_id)
     health = session.get(SourceHealthRow, source.source_id)
@@ -147,7 +228,12 @@ def binding(
     if len(target) > 120 or not storable(target):
         raise NodeNotFound
     row = session.get(OwnerEnrollmentRow, (target, setting))
-    local, source, name, refusal = _candidate(session, target, qualified, state)
+    enrolled = row is not None and row.enabled and row.epoch == state.epoch
+    local, source, name, refusal = (
+        _remote(session, target, qualified, state, row.source_id if row and enrolled else None)
+        if setting == "remote"
+        else _candidate(session, target, qualified, state)
+    )
     if (
         row is None
         and source is None
@@ -155,25 +241,34 @@ def binding(
         and session.get(NodeProjection, target) is None
     ):
         raise NodeNotFound
-    enrolled = row is not None and row.enabled and row.epoch == state.epoch
     usable = local is not None
     marker = str(row.revision) if row else None
     # A pending enable addresses the live, verified session. A revoke addresses
     # the grant itself and remains valid if that session has since disappeared.
     candidate = None
     if enrolled and row is not None:
-        if local and (
-            row.profile != local.fingerprint or row.source_revision != local.config_revision
-        ):
+        if local and (row.profile != local.grant or row.source_revision != local.config_revision):
             usable = False
             refusal = AuthError("owner_enrollment_mismatch", 409)
         source, name = row.source_id, row.source_name
     elif local:
-        candidate = (local.fingerprint, local.generation, local.config_revision)
+        candidate = (local.grant, local.generation, local.config_revision)
     revision = selection_fingerprint([str(state.epoch), target, marker, candidate])
     reason = refusal.code if refusal else None
     return Binding(
-        OwnerEnrollment(target, source, name, usable, enrolled, revision, reason, explain(reason)),
+        OwnerEnrollment(
+            target,
+            source,
+            name,
+            usable,
+            enrolled,
+            revision,
+            reason,
+            explain(reason),
+            access_note(
+                setting, target, local.remote.public_key if local and local.remote else None
+            ),
+        ),
         local,
         row,
         refusal,

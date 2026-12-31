@@ -18,6 +18,10 @@ The protected name editor loads separately from the observer view. Getting a sum
 
 A MeshCore radio uses the same editor. Its hint gives the longer limit and says how much of the name fits in an announcement with a location. A repeater's name can be read, and the page says that BunnyUI cannot change it.
 
+## Remote name
+
+The remote name uses the name editor, with its own title, access page, and words. Before the owner allows it, the access page says that requests travel over the mesh, what the other radio must already permit, what a request can change there, and which public key replies must match. Name the connected radio that sends. Explain a radio that stays silent without guessing the reason: it can be out of reach, or it does not accept requests from the connected radio.
+
 ## Display timeout
 
 The timeout uses the same access page, editor, confirmation, and receipt as the name, with its own words. Each setting needs its own permission, so an owner who allowed names has not allowed a change that restarts the radio. Its links appear only for a radio that BunnyUI has tested with this setting.

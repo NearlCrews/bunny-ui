@@ -6927,6 +6927,17 @@
             ],
             "title": "Explanation"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "qualified": {
             "title": "Qualified",
             "type": "boolean"
@@ -6981,7 +6992,8 @@
           "enrolled",
           "revision",
           "reason",
-          "explanation"
+          "explanation",
+          "note"
         ],
         "title": "OwnerEnrollment",
         "type": "object"
@@ -7111,7 +7123,9 @@
               "read",
               "rename",
               "display_read",
-              "display_change"
+              "display_change",
+              "remote_read",
+              "remote_change"
             ],
             "title": "Action",
             "type": "string"
@@ -7169,7 +7183,8 @@
           "setting": {
             "enum": [
               "name",
-              "display"
+              "display",
+              "remote"
             ],
             "title": "Setting",
             "type": "string"
@@ -11734,7 +11749,8 @@
           "setting": {
             "enum": [
               "name",
-              "display"
+              "display",
+              "remote"
             ],
             "title": "Setting",
             "type": "string"
@@ -28956,7 +28972,8 @@
             "schema": {
               "enum": [
                 "name",
-                "display"
+                "display",
+                "remote"
               ],
               "title": "Setting",
               "type": "string"
@@ -29097,7 +29114,8 @@
             "schema": {
               "enum": [
                 "name",
-                "display"
+                "display",
+                "remote"
               ],
               "title": "Setting",
               "type": "string"
@@ -29262,7 +29280,8 @@
             "schema": {
               "enum": [
                 "name",
-                "display"
+                "display",
+                "remote"
               ],
               "title": "Setting",
               "type": "string"
@@ -29401,7 +29420,8 @@
             "schema": {
               "enum": [
                 "name",
-                "display"
+                "display",
+                "remote"
               ],
               "title": "Setting",
               "type": "string"
@@ -29566,7 +29586,8 @@
             "schema": {
               "enum": [
                 "name",
-                "display"
+                "display",
+                "remote"
               ],
               "title": "Setting",
               "type": "string"
@@ -29717,7 +29738,8 @@
             "schema": {
               "enum": [
                 "name",
-                "display"
+                "display",
+                "remote"
               ],
               "title": "Setting",
               "type": "string"

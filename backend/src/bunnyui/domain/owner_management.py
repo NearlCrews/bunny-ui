@@ -6,8 +6,10 @@ from datetime import datetime
 from typing import Literal
 
 # Each setting has its own tested radios and its own approval.
-RadioSetting = Literal["name", "display"]
-OwnerAction = Literal["read", "rename", "display_read", "display_change"]
+RadioSetting = Literal["name", "display", "remote"]
+OwnerAction = Literal[
+    "read", "rename", "display_read", "display_change", "remote_read", "remote_change"
+]
 OwnerStage = Literal["reading", "writing", "checking", "restarting"]
 OwnerEnd = Literal["verified", "rejected", "unknown"]
 OwnerState = Literal[
@@ -25,6 +27,7 @@ OWNER_PERMISSIONS = ("admin", "radio:command")
 SETTING_ACTIONS: dict[RadioSetting, tuple[OwnerAction, OwnerAction]] = {
     "name": ("read", "rename"),
     "display": ("display_read", "display_change"),
+    "remote": ("remote_read", "remote_change"),
 }
 OWNER_OPERATIONS = tuple(
     f"owner_{action}" for actions in SETTING_ACTIONS.values() for action in actions
@@ -37,6 +40,7 @@ class OwnerQualification:
     """One tested combination. It names no radio, so it holds for every installation.
 
     Meshtastic reports its board and role as numbers. MeshCore reports them as words.
+    A radio that is reached over the mesh has the transport `mesh`.
     """
 
     transport: str
@@ -56,6 +60,18 @@ TESTED_RADIOS: TestedRadios = {
         OwnerQualification("serial", 110, "2.8.4.069a8b4", 0): None,  # Heltec V4, client
     },
 }
+
+
+# How long one exchange with a radio over the mesh can take, with every radio on its way.
+REMOTE_EXCHANGE_SECONDS = 100
+
+
+@dataclass(frozen=True)
+class RemoteTarget:
+    """A radio without a connection of its own, and the key that its replies must match."""
+
+    native_id: str
+    public_key: str
 
 
 def qualified_radios(tested: TestedRadios, transport: str) -> frozenset[OwnerQualification]:
@@ -95,6 +111,8 @@ class OwnerEnrollment:
     reason: str | None
     # The reason as a sentence.
     explanation: str | None
+    # What this permission lets BunnyUI do beyond the connection, as a sentence.
+    note: str | None
 
 
 @dataclass(frozen=True)
@@ -217,3 +235,4 @@ class OwnerJob:
     value: str | int | None
     # The digest of the complete section that a restarted radio should report.
     expected_section: str | None = None
+    remote: RemoteTarget | None = None

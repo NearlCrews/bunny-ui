@@ -48,7 +48,52 @@ def setting_test_mounts() -> list[str]:
     return mounts
 
 
-SETTING_TESTS = {"owner-name": "owner_name.py", "display-timeout": "display_timeout.py"}
+SETTING_TESTS = {
+    "owner-name": "owner_name.py",
+    "display-timeout": "display_timeout.py",
+    "remote-name": "remote_name.py",
+}
+
+
+def start_radio(
+    name: str, isolated: list[str], network: str, number: int, *, encrypts: bool
+) -> None:
+    docker(
+        "run",
+        "--detach",
+        "--name",
+        name,
+        *isolated,
+        "--network",
+        network,
+        "--tmpfs",
+        "/tmp:rw,noexec,nosuid,size=16m,mode=1777",
+        "--tmpfs",
+        "/var/lib/meshtasticd:rw,noexec,nosuid,size=32m,mode=1777",
+        "--tmpfs",
+        "/state:rw,noexec,nosuid,size=32m,mode=1777",
+        "--workdir",
+        "/state",
+        "--env",
+        "HOME=/state",
+        "--mount",
+        f"type=bind,src={RECIPE / 'simulator.yaml'},dst=/simulator.yaml,readonly",
+        "--entrypoint",
+        "/usr/bin/meshtasticd",
+        PINS["firmware"]["image"],
+        # The flag also turns off public key encryption. Without it, the configuration still selects
+        # the simulated radio module, so no run can reach radio hardware.
+        *([] if encrypts else ["--sim"]),
+        "--config",
+        "/simulator.yaml",
+        "--hwid",
+        f"02000000000{number}",
+        "--port",
+        str(4402 + number),
+        "--fsdir",
+        "/state/fs",
+        timeout=30,
+    )
 
 
 def capture(setting_test: str | None = None) -> None:
@@ -86,43 +131,14 @@ def capture(setting_test: str | None = None) -> None:
         "org.bunnyui.experiment=firmware-simulator",
     ]
     mounts = setting_test_mounts() if setting_test else []
-    started = False
+    # A remote test needs a second radio. It shares the first one's isolated network.
+    radios = [name, name + "-remote"] if setting_test == "remote_name.py" else [name]
+    started: list[str] = []
     try:
-        docker(
-            "run",
-            "--detach",
-            "--name",
-            name,
-            *isolated,
-            "--network",
-            "none",
-            "--tmpfs",
-            "/tmp:rw,noexec,nosuid,size=16m,mode=1777",
-            "--tmpfs",
-            "/var/lib/meshtasticd:rw,noexec,nosuid,size=32m,mode=1777",
-            "--tmpfs",
-            "/state:rw,noexec,nosuid,size=32m,mode=1777",
-            "--workdir",
-            "/state",
-            "--env",
-            "HOME=/state",
-            "--mount",
-            f"type=bind,src={RECIPE / 'simulator.yaml'},dst=/simulator.yaml,readonly",
-            "--entrypoint",
-            "/usr/bin/meshtasticd",
-            PINS["firmware"]["image"],
-            "--sim",
-            "--config",
-            "/simulator.yaml",
-            "--hwid",
-            "020000000001",
-            "--port",
-            "4403",
-            "--fsdir",
-            "/state/fs",
-            timeout=30,
-        )
-        started = True
+        for number, radio in enumerate(radios, 1):
+            network = "none" if number == 1 else f"container:{name}"
+            start_radio(radio, isolated, network, number, encrypts=len(radios) > 1)
+            started.append(radio)
         result = docker(
             "run",
             "--rm",
@@ -152,18 +168,19 @@ def capture(setting_test: str | None = None) -> None:
         try:
             subprocess.run(["docker", "rm", "--force", collector], capture_output=True, timeout=15)
         finally:
-            try:
-                if started:
+            for radio in reversed(started):
+                try:
                     logs = subprocess.run(
-                        ["docker", "logs", name], text=True, capture_output=True, timeout=15
+                        ["docker", "logs", radio], text=True, capture_output=True, timeout=15
                     )
-                    (output / "simulator.log").write_text(logs.stdout + logs.stderr)
-            finally:
-                subprocess.run(
-                    ["docker", "rm", "--force", "--volumes", name],
-                    capture_output=True,
-                    timeout=15,
-                )
+                    log = "simulator.log" if radio == name else "simulator-remote.log"
+                    (output / log).write_text(logs.stdout + logs.stderr)
+                finally:
+                    subprocess.run(
+                        ["docker", "rm", "--force", "--volumes", radio],
+                        capture_output=True,
+                        timeout=15,
+                    )
 
 
 def main() -> None:

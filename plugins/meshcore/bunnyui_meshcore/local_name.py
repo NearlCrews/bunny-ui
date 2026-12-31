@@ -20,7 +20,7 @@ READ_KEY, READ_NAME = b"get public.key\r", b"get name\r"
 _VALUE = b"-> > "
 
 
-def _shown(raw: bytes) -> str:
+def shown(raw: bytes) -> str:
     """Show a saved name, even one that another program stored with unusable characters."""
     return "".join(
         "\ufffd" if ord(char) < 32 or 127 <= ord(char) < 160 else char
@@ -28,7 +28,9 @@ def _shown(raw: bytes) -> str:
     )
 
 
-class _NameExchange:
+class NameExchange:
+    """The identity, revision, and result that every name exchange shares."""
+
     def __init__(self, public_key: str, *, revision_key: bytes) -> None:
         if len(revision_key) != 32:
             raise ValueError("invalid_owner_revision_key")
@@ -51,7 +53,7 @@ class _NameExchange:
         self.result = ExchangeResult(state, value, revision, code)
 
 
-class CompanionNameExchange(_NameExchange):
+class CompanionNameExchange(NameExchange):
     """Read the name with the identity, and check a change with a second read."""
 
     def __init__(
@@ -103,7 +105,7 @@ class CompanionNameExchange(_NameExchange):
                 "unknown" if self.write_started else "rejected", code="owner_identity_mismatch"
             )
             return ()
-        value, revision = _shown(raw), self._revision(raw)
+        value, revision = shown(raw), self._revision(raw)
         if self._name is None:
             self._end("read", value, revision)
         elif self._awaiting == "checking":
@@ -117,7 +119,7 @@ class CompanionNameExchange(_NameExchange):
         return ()
 
 
-class RepeaterNameExchange(_NameExchange):
+class RepeaterNameExchange(NameExchange):
     """Read the name on a repeater's console. No tested console confirms a change."""
 
     def __init__(self, public_key: str, *, revision_key: bytes) -> None:
@@ -133,7 +135,7 @@ class RepeaterNameExchange(_NameExchange):
             return ()
         raw = text.removeprefix(_VALUE)
         if self._identified:
-            self._end("read", _shown(raw), self._revision(raw), "owner_setting_read_only")
+            self._end("read", shown(raw), self._revision(raw), "owner_setting_read_only")
         elif raw.strip().lower() == self._identity.encode():
             self._identified = True
             return (READ_NAME,)

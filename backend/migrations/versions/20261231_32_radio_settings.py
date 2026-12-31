@@ -9,6 +9,8 @@ branch_labels = None
 depends_on = None
 
 INDEX = "ix_owner_operation_target"
+NAMES = "'owner_read','owner_rename'"
+OTHERS = "'owner_display_read','owner_display_change','owner_remote_read','owner_remote_change'"
 
 
 def _index(operations: str) -> None:
@@ -32,7 +34,7 @@ def upgrade() -> None:
     op.alter_column("owner_enrollment", "setting", server_default=None)
     op.drop_constraint("owner_enrollment_pkey", "owner_enrollment", type_="primary")
     op.create_primary_key("owner_enrollment_pkey", "owner_enrollment", ["target_id", "setting"])
-    _index("'owner_read','owner_rename','owner_display_read','owner_display_change'")
+    _index(f"{NAMES},{OTHERS}")
 
 
 def downgrade() -> None:
@@ -41,7 +43,7 @@ def downgrade() -> None:
         op.get_bind()
         .exec_driver_sql(
             "SELECT 1 FROM radio_command"
-            " WHERE operation IN ('owner_display_read','owner_display_change')"
+            f" WHERE operation IN ({OTHERS})"
             " OR starts_with(target_id, 'meshcore:')"
             " UNION ALL SELECT 1 FROM owner_enrollment"
             " WHERE setting <> 'name' OR starts_with(target_id, 'meshcore:') LIMIT 1"
@@ -52,7 +54,7 @@ def downgrade() -> None:
         raise RuntimeError(
             "Cannot downgrade while the database retains records of newer radio settings."
         )
-    _index("'owner_read','owner_rename'")
+    _index(NAMES)
     op.drop_constraint("owner_enrollment_pkey", "owner_enrollment", type_="primary")
     op.create_primary_key("owner_enrollment_pkey", "owner_enrollment", ["target_id"])
     op.drop_column("owner_enrollment", "setting")

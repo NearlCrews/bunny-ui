@@ -29,9 +29,20 @@ If you open management from a paused or historical map view, return to live radi
 
 Some Meshtastic radios retain an older ID in their owner record. BunnyUI can read their name when the radio identity checks out. It keeps the name read-only if the firmware would also change that stored ID.
 
-Once you have allowed access, return to the radio’s details and choose **Radio name → Read name from radio**. The editor uses a recent read from that specific radio. Choose **Review changes**, and check the current and proposed names and the sending connection before choosing **Apply name change**. The radio may announce its new name to the mesh.
+Once you have allowed access, return to the radio’s details and choose **Radio name → Read name from radio**. The editor uses a recent read from that specific radio. Choose **Review changes**, and check the current and proposed names and the sending connection before choosing **Apply name change**. After the check, a Meshtastic radio restarts, which takes a few seconds, and it may announce its new name to the mesh.
 
 The receipt shows the name read back from the radio. If a change has an unknown outcome, check the receipt and read the name again when the connection returns. Submitting the same change again could repeat a write that already succeeded. A queued request can be canceled before it starts.
+
+## Reading a name over the mesh
+
+A radio without its own connection can answer through a radio that you connected to BunnyUI. No pair of radios has passed this test on real hardware yet. Until one does, radio details show no **Remote name** link. The [list of tested radios](../plans/node-management/implementation.md#tested-radios) shows the current state.
+
+Permission has its own page, **Remote name access**. Before you allow it, the page names the connected radio that will send the requests, and the public key that replies must match.
+
+- **A Meshtastic radio** must already list the connected radio’s public key as an administrator. Add the key in the phone app, on the radio that you want to manage. BunnyUI can then read and change the name.
+- **A MeshCore repeater** must already know your companion, or accept guests without a password. BunnyUI can only read its name.
+
+A request over the mesh uses airtime and can take two minutes. A radio that is out of reach and a MeshCore repeater that refuses your companion look the same, because neither one answers. A reply that came through MQTT does not count. If the result of a change is unknown, wait a minute and read the name again.
 
 ## Changing the display timeout
 

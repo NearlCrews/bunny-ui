@@ -1,18 +1,20 @@
 """One connection to the disposable meshtasticd on loopback, for the settings exchanges."""
 
+import secrets
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 
 from bunnyui.domain.setting_exchange import ExchangeResult
-from bunnyui_meshtastic.generated.meshtastic import config_pb2, mesh_pb2
+from bunnyui_meshtastic.command_wire import encode_packet
+from bunnyui_meshtastic.generated.meshtastic import admin_pb2, config_pb2, mesh_pb2, portnums_pb2
 from bunnyui_meshtastic.local_exchange import LocalExchange
 from bunnyui_meshtastic_direct.framing import FrameDecoder, frame
 from capture import connect
 
 
 class LocalLink:
-    def __init__(self) -> None:
-        self._link = connect(time.monotonic() + 20)
+    def __init__(self, port: int = 4403) -> None:
+        self._link = connect(time.monotonic() + 20, port)
         self._decoder = FrameDecoder()
         self.node = 0
         self.public_key = b""
@@ -42,28 +44,56 @@ class LocalLink:
     def send(self, body: bytes) -> None:
         self._link.sendall(frame(body))
 
+    def tell(self, admin: admin_pb2.AdminMessage) -> int:
+        """Prepare this fixture with a request that BunnyUI itself does not offer."""
+        packet = mesh_pb2.MeshPacket(
+            id=secrets.randbelow(0xFFFFFFFF) + 1, to=self.node, want_ack=True
+        )
+        packet.decoded.portnum = portnums_pb2.ADMIN_APP
+        packet.decoded.want_response = True
+        packet.decoded.payload = admin.SerializeToString()
+        self.send(encode_packet(packet))
+        return packet.id
+
+    def ask(self, admin: admin_pb2.AdminMessage) -> admin_pb2.AdminMessage:
+        request = self.tell(admin)
+        for message in self.messages():
+            data = message.packet.decoded
+            if data.portnum == portnums_pb2.ADMIN_APP and data.request_id == request:
+                return admin_pb2.AdminMessage.FromString(data.payload)
+        raise AssertionError("Missing answer")
+
+    def accept_owner(self) -> None:
+        """Send back the owner record that the radio reports, which makes it correct the ID.
+
+        Fresh firmware can generate its key after it first fills in the owner ID. BunnyUI refuses
+        to edit such a record.
+        """
+        read = admin_pb2.AdminMessage(get_owner_request=True)
+        owner = self.ask(read).get_owner_response
+        self.tell(admin_pb2.AdminMessage(set_owner=owner))
+        assert self.ask(read).get_owner_response.id == f"!{self.node:08x}"
+
+    def waiting(self, seconds: float = 1) -> list[mesh_pb2.FromRadio]:
+        """Return what arrives within this time, or nothing."""
+        self._link.settimeout(seconds)
+        try:
+            chunk = self._link.recv(4096)
+        except TimeoutError:
+            return []
+        if not chunk:
+            raise ConnectionError("The simulator disconnected")
+        return [mesh_pb2.FromRadio.FromString(body) for body in self._decoder.feed(chunk)]
+
     def messages(self, seconds: float = 15) -> Iterator[mesh_pb2.FromRadio]:
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
-            try:
-                chunk = self._link.recv(4096)
-            except TimeoutError:
-                continue
-            if not chunk:
-                raise ConnectionError("The simulator disconnected")
-            for body in self._decoder.feed(chunk):
-                yield mesh_pb2.FromRadio.FromString(body)
+            yield from self.waiting()
         raise TimeoutError("The simulator did not respond")
 
-    def exchange(
-        self,
-        op: LocalExchange,
-        seen: Callable[[mesh_pb2.FromRadio], None] = lambda _: None,
-    ) -> ExchangeResult:
+    def exchange(self, op: LocalExchange) -> ExchangeResult:
         self.send(op.start())
         for message in self.messages():
-            if message.packet.decoded.request_id == op.pending_id:
-                seen(message)
             for body in op.receive(message):
                 self.send(body)
             if op.result is not None:

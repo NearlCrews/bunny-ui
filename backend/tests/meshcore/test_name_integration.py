@@ -26,7 +26,7 @@ from bunnyui.storage.sources import PostgresSourceRepository
 from backend.tests.direct.test_owner_integration import enroll, post, qualified, receipt
 from backend.tests.direct.test_runtime import OBSERVATION_KEY, SOURCE, eventually, project
 from backend.tests.history_api.support import Harness, open_harness
-from backend.tests.meshcore.test_codec import LOCAL, device_info, self_info
+from backend.tests.meshcore.test_codec import LOCAL, PEER, contact, device_info, self_info
 
 pytestmark = pytest.mark.integration
 BOARD, FIRMWARE = "Synthetic board", "v1.19.0-0ec9083"
@@ -78,6 +78,32 @@ class NamedRadio:
         return True
 
 
+class MeshCompanion(NamedRadio):
+    """It knows one repeater, which answers it or stays quiet."""
+
+    reachable = True
+
+    async def answer(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bool:
+        size = int.from_bytes((await reader.readexactly(3))[1:], "little")
+        payload = await reader.readexactly(size)
+        self.requests.append(payload)
+        peer, sent = bytes.fromhex(PEER), b"\x06\x00tag1" + bytes(4)
+        replies: dict[int, tuple[bytes, ...]] = {
+            0x16: (device_info(FIRMWARE.encode()),),
+            0x01: (self_info(name=self.name),),
+            0x04: (
+                b"\x02" + (1).to_bytes(4, "little"),
+                contact(name=b"Hilltop"),
+                b"\x04" + bytes(4),
+            ),
+            0x1A: (sent, b"\x85\x00" + peer[:6] + bytes(4) + b"\x00\x02"),
+            0x32: (sent, b"\x8c\x00tag1v1.19.0\nHilltop Two\nprivate note"),
+        }
+        for body in replies[payload[0]][: 1 if payload[0] == 0x1A and not self.reachable else None]:
+            writer.write(b">" + len(body).to_bytes(2, "little") + body)
+        return True
+
+
 class NamedRepeater(NamedRadio):
     async def answer(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bool:
         query = (await reader.readuntil(b"\r"))[:-1]
@@ -125,14 +151,17 @@ async def managed(
     )
     role = "companion" if source_type == "companion" else "repeater"
     tested = OwnerQualification("tcp", BOARD, FIRMWARE, role)
+    setting = "remote" if isinstance(radio, MeshCompanion) else "name"
     config = Config(
         database.engine.url,
         "fixture",
         fixture_mode=False,
-        tested_radios={"name": {tested: None}},
+        tested_radios={setting: {tested: None}},
     )
     services = compose(config, database)
-    base = f"/nodes/meshcore:{network.id}:{LOCAL}/management"
+    base = f"/nodes/meshcore:{network.id}:{PEER if setting == 'remote' else LOCAL}/management"
+    if setting == "remote":
+        base += "/settings/remote"
 
     @asynccontextmanager
     async def connected() -> AsyncGenerator[asyncio.Task[None]]:
@@ -242,5 +271,40 @@ def test_a_repeater_name_can_only_be_read(database: Database, tmp_path: Path) ->
             path = base + "/settings/name"
             assert post(harness, path + "/changes", edit, 409)["code"] == "owner_setting_read_only"
             assert not any(query.startswith(b"set") for query in radio.requests)
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("reachable", [True, False])
+def test_a_repeater_on_the_mesh_is_read_through_the_companion(
+    database: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reachable: bool
+) -> None:
+    monkeypatch.setattr("bunnyui.runtime.setting_driver.REMOTE_EXCHANGE_SECONDS", 1)
+
+    async def check() -> None:
+        radio = MeshCompanion()
+        radio.reachable = reachable
+        async with (
+            radio.listening(),
+            managed(database, tmp_path, radio, "companion") as (harness, base, connected),
+            connected(),
+        ):
+            assert "without a password" in harness.read(base + "/enrollment")["note"]
+            enroll(harness, base, True)
+            assert not any(body[0] in (0x1A, 0x32) for body in radio.requests)
+            job = post(harness, base + "/reads", {"source_id": SOURCE}, 202)
+            seen = await receipt(harness, job)
+            if not reachable:
+                assert (seen["state"], seen["code"]) == ("rejected", "owner_remote_silent")
+                return
+            assert (seen["state"], seen["reading"]["value"]) == ("verified", "Hilltop Two"), seen
+            assert "private note" not in harness.get(base).text
+            edit = {
+                "source_id": SOURCE,
+                "revision": seen["reading"]["revision"],
+                "value": "Summit",
+            }
+            refused = post(harness, base + "/changes", edit, 409)
+            assert refused["code"] == "owner_setting_read_only"
 
     asyncio.run(check())

@@ -74,10 +74,10 @@ def timestamp() -> str:
     return datetime.datetime.now(datetime.UTC).isoformat()
 
 
-def connect(deadline: float) -> socket.socket:
+def connect(deadline: float, port: int = 4403) -> socket.socket:
     while time.monotonic() < deadline:
         try:
-            connection = socket.create_connection(("127.0.0.1", 4403), timeout=1)
+            connection = socket.create_connection(("127.0.0.1", port), timeout=1)
             connection.settimeout(1)
             return connection
         except ConnectionRefusedError, TimeoutError:

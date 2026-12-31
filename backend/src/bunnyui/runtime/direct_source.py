@@ -92,6 +92,7 @@ class DirectCollector(ObservationCollector):
                 # A finished change also needs time to apply, and then a new read of the settings.
                 waiting=lambda: self._apps.editing or self._apps.reread_at is not None,
                 changed=lambda: self._apps.changed(),
+                remote_tested=qualified_radios(tested, "mesh"),
             )
             if self._qualified and source.epoch
             else None

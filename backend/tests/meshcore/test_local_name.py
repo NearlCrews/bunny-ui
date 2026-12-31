@@ -3,6 +3,7 @@
 import pytest
 from bunnyui.domain.radio_names import valid_meshcore_name
 from bunnyui_meshcore.local_name import CompanionNameExchange, RepeaterNameExchange
+from bunnyui_meshcore.remote_name import RemoteNameExchange
 
 from backend.tests.meshcore.test_codec import LOCAL, PEER, self_info
 
@@ -104,3 +105,54 @@ def test_a_console_of_another_repeater_is_refused() -> None:
     op = RepeaterNameExchange(LOCAL, revision_key=KEY)
     op.receive(b"  -> > " + PEER.encode())
     assert op.result and op.result.code == "owner_identity_mismatch"
+
+
+TARGET = bytes.fromhex(PEER)
+SENT = b"\x06\x00"
+WAIT = bytes(4)
+
+
+def signed_in(key: bytes = TARGET, level: int = 2) -> bytes:
+    return b"\x85\x01" + key[:6] + bytes(4) + bytes([1, level])
+
+
+def information(tag: bytes, text: bytes) -> bytes:
+    return b"\x8c\x00" + tag + text
+
+
+def test_a_remote_repeater_is_asked_only_for_its_public_information() -> None:
+    op = RemoteNameExchange(PEER, revision_key=KEY)
+    # The request ends after the key, so it carries no password.
+    assert op.start() == b"\x1a" + TARGET
+    assert op.receive(signed_in()) == op.receive(PUSH) == ()
+    assert op.receive(SENT + TARGET[:4] + WAIT) == ()
+    assert op.receive(signed_in(bytes.fromhex(LOCAL))) == ()
+    assert op.receive(signed_in()) == (b"\x32" + TARGET + b"\x07",)
+    assert op.receive(SENT + b"tag1" + WAIT) == ()
+    assert op.receive(information(b"tag0", b"v1.19.0\nImpostor\nnote")) == ()
+    op.receive(information(b"tag1", b"v1.19.0\nRidge\nprivate note\nsecond line\0\0"))
+    assert op.result and (op.result.state, op.result.value) == ("read", "Ridge")
+    assert op.result.code == "owner_setting_read_only" and not op.write_started
+
+
+@pytest.mark.parametrize(
+    ("replies", "code"),
+    [
+        ([b"\x01\x02"], "owner_remote_unknown"),
+        ([b"\x01\x03"], "radio_refused"),
+        ([SENT + WAIT * 2, b"\x86\x00" + TARGET[:6]], "owner_remote_unauthorized"),
+        ([SENT + WAIT * 2, signed_in(level=1)], "owner_remote_unsupported"),
+        ([SENT + WAIT * 2, b"\x85\x00" + TARGET[:6]], "owner_remote_unsupported"),
+        ([SENT + WAIT * 2, signed_in(), b"\x01\x03"], "radio_refused"),
+        (
+            [SENT + WAIT * 2, signed_in(), SENT + b"tag1" + WAIT, information(b"tag1", b"v1")],
+            "owner_remote_unsupported",
+        ),
+    ],
+)
+def test_a_remote_read_says_why_it_failed(replies: list[bytes], code: str) -> None:
+    op = RemoteNameExchange(PEER, revision_key=KEY)
+    op.start()
+    for reply in replies:
+        op.receive(reply)
+    assert op.result and (op.result.state, op.result.code) == ("rejected", code)

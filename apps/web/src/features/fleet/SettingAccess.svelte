@@ -126,6 +126,7 @@
     ]}
   />
   {#if access.explanation}<p>{access.explanation}</p>{/if}
+  {#if access.note}<p>{access.note}</p>{/if}
   {#if access.enrolled || eligible}
     {#if canCommand}
       <p>Saving this permission sends no radio command.</p>
