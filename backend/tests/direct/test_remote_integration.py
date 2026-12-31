@@ -63,8 +63,10 @@ class RemoteMesh(OwnerRadio):
         self.restarts_after_write = False
         self.quiet = False
         self.changed_at = utc_now()
+        self.probes = 0
 
     def _handshake(self, nonce: int) -> list[mesh_pb2.FromRadio]:
+        self.probes += 1
         frames = super()._handshake(nonce)
         end = next(i for i, value in enumerate(frames) if value.HasField("config_complete_id"))
         for value in frames:
@@ -193,6 +195,8 @@ async def read(harness: Harness, base: str) -> dict[str, Any]:
 def test_a_remote_name_is_read_changed_and_read_back(
     database: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
+    monkeypatch.setattr("bunnyui.runtime.virtual_node_source.APPLY_SECONDS", 0.1)
+
     async def check() -> None:
         async with (
             RemoteMesh() as mesh,
@@ -229,6 +233,9 @@ def test_a_remote_name_is_read_changed_and_read_back(
                 with database.session() as session:
                     pacing = session.get_one(CommandRadioPacingRow, f"!{LOCAL:08x}")
                     assert pacing.last_send_at and pacing.last_send_at > mesh.changed_at
+            # The connected radio has no new settings, so BunnyUI does not read them again.
+            await asyncio.sleep(1)
+            assert mesh.probes == 1
             # The connected radio itself was never asked for anything.
             assert mesh.requests == [] and mesh.owner.long_name == "Meadow"
 

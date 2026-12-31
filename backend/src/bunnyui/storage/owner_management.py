@@ -507,6 +507,8 @@ class PostgresOwnerManagement:
                 ):
                     reason = "owner_connection_unavailable"
             except AuthError as error:
+                if error.code == "owner_connection_busy" and row.state == "owner_queued":
+                    return False  # The radio reports its state for a moment. The request waits.
                 reason = error.code
             except NodeNotFound:
                 reason = "owner_connection_unavailable"

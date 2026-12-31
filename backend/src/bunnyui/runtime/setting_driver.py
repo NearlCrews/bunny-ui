@@ -117,6 +117,7 @@ class SettingDriver[Frame](ABC):
 
     async def _send(self, writer: CommandWriter, body: bytes, stage: OwnerStage) -> None:
         assert self._profile is not None and self._job is not None
+        remote = self._job.remote is not None
         if (
             not await self._advance(stage)
             or self._profile != self._binding()
@@ -127,7 +128,8 @@ class SettingDriver[Frame](ABC):
         if stage == "writing":
             self._mutated = True
         await self._write(writer, body)
-        if stage == "writing":
+        # Only the connected radio's own settings have to be read again.
+        if stage == "writing" and not remote:
             self._changed()
 
     async def answer(self, writer: CommandWriter, frame: Frame) -> None:

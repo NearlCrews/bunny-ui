@@ -247,6 +247,24 @@ def test_substitution_stops_claim_or_write_and_offline_revocation_works(
     assert h.set_enrollment(True).json()["code"] == reason
 
 
+def test_a_queued_request_waits_while_the_radio_reports_its_state(owner: OwnerHarness) -> None:
+    h = owner
+    args = (h.profile, h.generation, h.epoch)
+
+    def probe(active: bool) -> None:
+        with h.api.database.session() as session:
+            health = session.get_one(SourceHealthRow, SOURCE)
+            health.payload = {**health.payload, "probe_active": active}
+
+    id = h.post(h.base + "/reads", {"source_id": SOURCE}).json()["id"]
+    probe(True)
+    assert h.store.claim(*args) is None
+    assert h.api.read("/management/operations/" + id)["state"] == "queued"
+    assert h.api.read(h.base + "/enrollment")["reason"] == "owner_connection_busy"
+    probe(False)
+    assert (job := h.store.claim(*args)) and job.id == id
+
+
 def test_a_request_without_permission_learns_nothing_about_the_connection(
     candidate: OwnerHarness,
 ) -> None:

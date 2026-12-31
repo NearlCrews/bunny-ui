@@ -93,7 +93,9 @@ original actor with `admin` can read the receipt. The same actor with both
 permissions can cancel a queued operation by posting to its `cancel` subresource
 with an idempotency key. Readiness and receipt queries transmit nothing.
 The service permits one active operation per target and six recent operations
-per source per minute. Operations have a deadline of at most 60 seconds, or 150 seconds over the mesh. A
+per source per minute. Operations have a deadline of at most 60 seconds, or 150 seconds over the mesh. While
+BunnyUI reads the state of the connected radio, a new request is refused with
+`owner_connection_busy`, and a queued one waits. A
 queued edit also expires with its reviewed reading. Canceling an edit before
 dispatch preserves the last verified reading. Receipts follow the shared
 command queue's 90-day history retention. Schema revision 30 refuses a

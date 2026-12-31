@@ -22,6 +22,9 @@ REASONS = {
     "radio_refused": "The radio refused this request.",
     "installation_restored": "This request was made before BunnyUI restored a backup.",
     "owner_connection_unavailable": "The verified local connection is unavailable.",
+    "owner_connection_busy": (
+        "BunnyUI is reading the state of the connected radio. Try again in a few seconds."
+    ),
     # Only receipts that version 0.1.4 saved can still hold this code.
     "owner_connection_in_use": "A phone endpoint or MQTT integration is using this connection.",
     "owner_changed": (

@@ -209,8 +209,10 @@ def _connected(
     refusal = None
     if local is None:
         refusal = AuthError("owner_profile_unqualified", 409)
-    elif source.state not in {"connected", "limited"} or data.get("probe_active"):
+    elif source.state not in {"connected", "limited"}:
         refusal = AuthError("owner_connection_unavailable", 409)
+    elif data.get("probe_active"):
+        refusal = AuthError("owner_connection_busy", 409)
     elif state.transmissions_paused:
         refusal = AuthError("transmissions_paused", 409)
     elif state.fixture_mode:
