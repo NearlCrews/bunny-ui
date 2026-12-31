@@ -121,7 +121,7 @@ test("explains the lines of the map, and keeps the choice to show all of them", 
     "A radio you open",
     "Other radios",
     "Over MQTT",
-    "Traceroute",
+    "Traceroute in progress",
   ]);
   await expect(popover(page).locator(".line-sample")).toHaveCount(5);
   await expect(all(page)).not.toBeChecked();
@@ -261,7 +261,7 @@ test("hides the lines of other radios in a small mesh, and says what to do witho
     "A radio you open",
     "Other radios",
     "Over MQTT",
-    "Traceroute",
+    "Traceroute in progress",
   ]);
   // Two dots for each kind of radio, and none for a radio of their own.
   await expect(key(page).nth(2).locator("path")).toHaveCount(2);

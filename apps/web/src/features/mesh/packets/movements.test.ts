@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   flightOf,
+  hopOwners,
   type Movement,
   movementDetail,
   movementTitle,
@@ -320,6 +321,16 @@ it.each<[string, (string | null)[], (number | null)[], boolean[]]>([
       (hop) => hop.unnamed,
     ),
   ).toEqual(unnamed);
+});
+
+it("gives each hop of a route the color of its named ends", () => {
+  const route = way("forward", ["own", "hill", null, "lake", "seal"]);
+  expect(hopOwners(route, radios.own, "seal")).toEqual([
+    "own",
+    "other",
+    "other",
+    "opened",
+  ]);
 });
 
 it("marks only the hops over MQTT, and not a hop past an unknown radio", () => {

@@ -16,6 +16,7 @@ import {
   type TimedLeg,
   type Timeline,
 } from "./flight";
+import { lineOwner, OWNER_COLORS } from "./line-look";
 import {
   LINK_CASING_WIDTH,
   lineStrength,
@@ -36,8 +37,22 @@ export const WAITING = 5;
 const GAP_MS = 1_000;
 /** BunnyUI waits this long for an answer. */
 const ASK_MS = 60_000;
+/** A waiting request fades out and in again. This is slow enough to be calm. */
+const BREATH_MS = 2_800;
+const BREATH_DEPTH = 0.6;
+/** A slow fade looks smooth with fewer frames than movement needs. */
+const BREATH_FRAME_MS = 50;
+/** How long a line takes to show how its request ended. */
+const CHANGE_MS = RING_MS;
 const TAIL_PX = 90;
 const SAMPLES = 32;
+/** What the middle of a line says: the way is not known, or no answer came. */
+type Mark = "?" | "×";
+/** A font draws a cross small and high, so it needs its own size and place. */
+const MARKS = {
+  "?": { size: 13, down: 1 },
+  "×": { size: 20, down: 3 },
+} as const satisfies Record<Mark, { size: number; down: number }>;
 const SOLID: number[] = [];
 const spacedDashes = (mark: number, width: number): number[] => [
   mark,
@@ -50,6 +65,10 @@ export interface TracedRoute {
   to: string;
   /** Unset while nobody knows the way. */
   legs: Leg[] | null;
+  /** How the request ended. Unset while an answer can still come. */
+  end?: "answered" | "lost";
+  /** The line fades out and in, to say that BunnyUI still waits. */
+  breathing?: boolean;
   /** The request was just sent, so rings start at the sender. */
   sending: boolean;
   /** Plays the way once. Otherwise all of it appears at the same time. */
@@ -99,11 +118,17 @@ export function createPacketPlayer(
     string,
     { flight: Flight; from: string; to: string; until: number }
   >();
-  let traced: { route: TracedRoute; start: number; timeline: Timeline } | null =
-    null;
+  let traced: {
+    route: TracedRoute;
+    start: number;
+    timeline: Timeline;
+    /** The line of this request still moved, so it fades to how it ended. */
+    changes: boolean;
+  } | null = null;
+  let breathStart = 0;
   let places: Places = new Map();
   let colors = rendererColors();
-  let questionFont = "";
+  let fontFamily = "";
   let frame = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let turn: ReturnType<typeof setTimeout> | undefined;
@@ -150,6 +175,8 @@ export function createPacketPlayer(
     if (traced && traced.start < 0) {
       traced.start = now;
       traced.timeline = beginRoute(traced.route, now);
+      if (traced.changes)
+        traced.timeline.end = Math.max(traced.timeline.end, CHANGE_MS);
     }
     describe();
     request();
@@ -227,7 +254,7 @@ export function createPacketPlayer(
       ? ""
       : traced.route.legs
         ? "answered"
-        : "asked";
+        : (traced.route.end ?? "asked");
   }
 
   /** Starts the next packet if one waits, a place is free, and its turn came. */
@@ -285,6 +312,7 @@ export function createPacketPlayer(
       const until = Math.min(
         ...active.map(endOf),
         ...[...asked.values()].map((question) => question.until),
+        breathes() ? now + BREATH_FRAME_MS : Number.POSITIVE_INFINITY,
       );
       if (Number.isFinite(until))
         timer = setTimeout(request, Math.max(0, until - now) + 1);
@@ -296,6 +324,19 @@ export function createPacketPlayer(
     traced.start >= 0 &&
     !lessMotion.matches &&
     now < traced.start + traced.timeline.end;
+
+  const breathes = (): boolean =>
+    Boolean(traced?.route.breathing) &&
+    !lessMotion.matches &&
+    places.has(traced?.route.from ?? "") &&
+    places.has(traced?.route.to ?? "");
+
+  /** How much of a waiting line shows now. */
+  const breath = (now: number): number =>
+    1 -
+    (BREATH_DEPTH *
+      (1 - Math.cos((2 * Math.PI * (now - breathStart)) / BREATH_MS))) /
+      2;
 
   function request(): void {
     if (!frame && !disposed) frame = requestAnimationFrame(draw);
@@ -320,7 +361,13 @@ export function createPacketPlayer(
       const end = pointOf(to);
       if (!start || !end) continue;
       if (flight.traced || bothVisible())
-        paintQuestion(start, end, weight, flight.traced);
+        paintQuestion(
+          start,
+          end,
+          weight,
+          flight.traced ? colors.lineTrace : colors.line,
+          flight.traced ? "?" : "",
+        );
       drawn = flight;
     }
     if (traced) paintTrace(now, weight);
@@ -344,7 +391,7 @@ export function createPacketPlayer(
         )
           drawn = flight;
       } else {
-        for (const leg of legs) paintLeg(leg, now - start, false, hopWidth);
+        for (const leg of legs) paintLeg(leg, now - start, null, hopWidth);
         if (showRings) paintRings(timeline, now - start, ringColor(flight));
         if (timeline.legs.length || timeline.rings.length) drawn = flight;
       }
@@ -360,12 +407,18 @@ export function createPacketPlayer(
     from: Point,
     to: Point,
     weight: number,
-    traced?: boolean,
+    color: string,
+    mark: Mark | "",
+    alpha = 1,
   ): void {
-    const color = traced ? colors.lineTrace : colors.line;
-    stroke([from, to], 0.85, spacedDashes(2, weight), weight, color);
-    if (traced)
-      question({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, color);
+    stroke([from, to], 0.85 * alpha, spacedDashes(2, weight), weight, color);
+    if (mark)
+      question(
+        { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
+        color,
+        mark,
+        alpha,
+      );
   }
 
   const ringColor = ({ traced, origin }: Flight): string =>
@@ -374,25 +427,68 @@ export function createPacketPlayer(
   const sideColor = (own: boolean): string =>
     own ? colors.line : colors.lineOther;
 
+  /** A hop of a route that arrived has the color of any other line of its owner. */
+  const settledColor = (leg: Pick<Leg, "from" | "to">, opened: string) =>
+    colors[OWNER_COLORS[lineOwner([leg.from, leg.to], isOwn, opened)]];
+
   function paintTrace(now: number, weight: number): void {
     if (!traced) return;
     const { route, start, timeline } = traced;
+    const elapsed = now - start;
+    const from = pointOf(route.from);
+    const to = pointOf(route.to);
+    // Until the places are here, the line stays as it was.
+    const changed =
+      !traced.changes || lessMotion.matches
+        ? 1
+        : start < 0
+          ? 0
+          : Math.min(1, Math.max(0, elapsed) / CHANGE_MS);
+    if (from && to) {
+      if (!route.end && !route.legs)
+        paintQuestion(
+          from,
+          to,
+          weight,
+          colors.lineTrace,
+          "?",
+          breathes() ? breath(now) : 1,
+        );
+      else if (changed < 1)
+        paintQuestion(
+          from,
+          to,
+          weight,
+          colors.lineTrace,
+          "?",
+          breath(now) * (1 - changed),
+        );
+      if (route.end && !route.legs && changed > 0)
+        paintQuestion(
+          from,
+          to,
+          weight,
+          route.end === "lost"
+            ? colors.lineLost
+            : settledColor({ from: route.from ?? "", to: route.to }, route.to),
+          route.end === "lost" ? "×" : "?",
+          changed,
+        );
+    }
     if (!route.legs) {
-      const from = pointOf(route.from);
-      const to = pointOf(route.to);
-      if (from && to) paintQuestion(from, to, weight, true);
       if (lessMotion.matches) {
         if (from && start >= 0 && route.sending)
           circle(from, 30, 1, 3, colors.lineTrace);
-      } else if (start >= 0)
-        paintRings(timeline, now - start, colors.lineTrace);
+      } else if (start >= 0) paintRings(timeline, elapsed, colors.lineTrace);
       return;
     }
     if (tracing(now)) {
-      for (const leg of timeline.legs) paintLeg(leg, now - start, true, weight);
-      paintRings(timeline, now - start, colors.lineTrace);
-    } else {
-      for (const leg of route.legs) paintWhole(leg, weight);
+      for (const leg of timeline.legs)
+        paintLeg(leg, elapsed, settledColor(leg, route.to), weight);
+      paintRings(timeline, elapsed, colors.lineTrace);
+    } else if (changed === 1) {
+      for (const leg of route.legs)
+        paintWhole(leg, weight, settledColor(leg, route.to));
     }
   }
 
@@ -422,14 +518,17 @@ export function createPacketPlayer(
   function paintLeg(
     leg: TimedLeg,
     elapsed: number,
-    stays: boolean,
+    /** The hop stays on the map, and fades to this color when it ends. */
+    settled: string | null,
     weight?: number,
   ): void {
     const part = (elapsed - leg.start) / leg.duration;
     if (part < 0) return;
     if (part >= 1) {
-      if (stays) {
-        paintWhole(leg, weight);
+      if (settled) {
+        const change = (elapsed - leg.start - leg.duration) / CHANGE_MS;
+        if (change < 1) paintWhole(leg, weight);
+        paintWhole(leg, weight, settled, Math.min(1, change));
         return;
       }
       const fade = 1 - (elapsed - leg.start - leg.duration) / FADE_MS;
@@ -449,7 +548,7 @@ export function createPacketPlayer(
     const along = ease(part);
     const head = curve(along);
     if (leg.known) {
-      const from = stays ? 0 : Math.max(0, along - tailFraction(curve));
+      const from = settled ? 0 : Math.max(0, along - tailFraction(curve));
       strokeLeg(leg, sample(curve, from, along), 1, weight);
       disc(head, 7, colorOf(leg, weight), colors.backplate, 2);
     } else {
@@ -482,11 +581,16 @@ export function createPacketPlayer(
   }
 
   /** An arrow shows the direction of a traced or unknown hop. */
-  function paintWhole(leg: Leg, weight?: number): void {
+  function paintWhole(
+    leg: Leg,
+    weight?: number,
+    color = colorOf(leg, weight),
+    alpha = 1,
+  ): void {
     const curve = curveOf(leg);
     if (!curve || !context) return;
-    strokeLeg(leg, sample(curve, 0, 1), 1, weight);
-    if (!leg.known) question(curve(0.5), colorOf(leg, weight));
+    strokeLeg(leg, sample(curve, 0, 1), alpha, weight, color);
+    if (!leg.known) question(curve(0.5), color, "?", alpha);
     if (weight === undefined && leg.known) return;
     const part = leg.known ? 0.5 : 0.7;
     const at = curve(part);
@@ -500,10 +604,10 @@ export function createPacketPlayer(
         { x: 4, y: 0 },
         { x: -5, y: 6 },
       ],
-      1,
+      alpha,
       SOLID,
       3,
-      colorOf(leg, weight),
+      color,
     );
     context.restore();
   }
@@ -539,17 +643,11 @@ export function createPacketPlayer(
     points: readonly Point[],
     alpha: number,
     weight?: number,
+    color = colorOf(leg, weight),
   ): void {
     if (leg.mqtt) {
       const width = weight ?? 4;
-      stroke(
-        points,
-        alpha,
-        spacedDashes(0, width),
-        width,
-        colorOf(leg, weight),
-        SOLID,
-      );
+      stroke(points, alpha, spacedDashes(0, width), width, color, SOLID);
       return;
     }
     const width =
@@ -564,7 +662,7 @@ export function createPacketPlayer(
       alpha,
       leg.known ? SOLID : spacedDashes(2, width),
       width,
-      colorOf(leg, weight),
+      color,
     );
   }
 
@@ -631,15 +729,23 @@ export function createPacketPlayer(
   }
 
   /** Radios between the ends are not known, so the dot is hollow and asks. */
-  function question(point: Point, color: string): void {
+  function question(
+    point: Point,
+    color: string,
+    mark: Mark = "?",
+    alpha = 1,
+  ): void {
     if (!context) return;
+    context.globalAlpha = alpha;
     disc(point, 9, colors.backplate, color, 2.5);
     context.fillStyle = color;
-    questionFont ||= `800 13px ${getComputedStyle(canvas).fontFamily}`;
-    context.font = questionFont;
+    fontFamily ||= getComputedStyle(canvas).fontFamily;
+    const { size, down } = MARKS[mark];
+    context.font = `800 ${size}px ${fontFamily}`;
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.fillText("?", point.x, point.y + 1);
+    context.fillText(mark, point.x, point.y + down);
+    context.globalAlpha = 1;
   }
 
   const shows = (): boolean =>
@@ -651,7 +757,7 @@ export function createPacketPlayer(
   });
   const recolor = (): void => {
     colors = rendererColors();
-    questionFont = "";
+    fontFamily = "";
     if (shows()) request();
   };
   const stopTheme = onThemeChange(recolor);
@@ -677,11 +783,20 @@ export function createPacketPlayer(
       return true;
     },
     trace(route) {
+      const before = traced?.route;
+      const waited =
+        Boolean(before?.breathing) &&
+        before?.from === route?.from &&
+        before?.to === route?.to;
+      if (route?.breathing && !before?.breathing)
+        breathStart = performance.now();
       traced = route
         ? {
             route,
             start: -1,
             timeline: { legs: [], rings: [], end: 0 },
+            // A route that does not play is there at once.
+            changes: waited && (route.legs ? route.moving : Boolean(route.end)),
           }
         : null;
       if (route) {
@@ -713,6 +828,7 @@ export function createPacketPlayer(
       if (traced) {
         traced.start = performance.now();
         traced.timeline = { legs: [], rings: [], end: 0 };
+        traced.changes = false;
         traced.route = { ...traced.route, moving: false, sending: false };
       }
       describe();

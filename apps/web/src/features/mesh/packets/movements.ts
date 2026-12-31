@@ -2,7 +2,9 @@ import type {
   Movement,
   RoutePath,
 } from "../../../../../../contracts/foundation-client/types.gen";
+import type { LineOwner } from "../../../rendering/contracts";
 import type { Flight, Leg } from "../../../rendering/flight";
+import { lineOwner } from "../../../rendering/line-look";
 import { requested } from "../../../shared/command-labels";
 import { sentenceCase } from "../../../shared/format";
 import {
@@ -194,6 +196,18 @@ export interface HopSignal {
   /** A radio at one end is not named, so the map draws a question there. */
   unnamed: boolean;
 }
+
+/** Whose line each hop is on the map. Unnamed radios are inside a hop, and own nothing. */
+export const hopOwners = (
+  { nodes }: RoutePath,
+  isOwn: (id: string) => boolean,
+  opened: string,
+): LineOwner[] =>
+  nodes.slice(1).map((_, index) => {
+    const from = nodes.slice(0, index + 1).findLast((id) => id !== null);
+    const to = nodes.slice(index + 1).find((id) => id !== null);
+    return lineOwner([from ?? null, to ?? null], isOwn, opened);
+  });
 
 /** The signal of each hop of one direction. One hop needs no names. */
 export function routeSignals(

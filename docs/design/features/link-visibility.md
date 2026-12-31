@@ -14,7 +14,7 @@ The two ends of a line decide its owner. The radio that reported it does not.
 
 Opening one of the person's own radios changes no color. An opened radio keeps its lines while one of them is selected. A dash has the same length on the screen at every width, so a strong line does not look like a line of another owner. A link over MQTT has round dots in the color of its owner.
 
-Only a traceroute that waits, plays, or is open has `map.lineTrace`. A saved hop on the map has the color of its owner. In forced colors every line is `CanvasText`. The patterns stay, and the markers and the line's details name the owner of an MQTT link.
+Only a traceroute that waits or plays has `map.lineTrace`. A hop that arrived, and a saved one, has the color of its owner, with dots over MQTT. A hop by radio stays solid here, because its arrow already sets it apart from a saved line. A request without an answer has `map.lineLost` and a cross, also when the radio refused it or it expired. In forced colors every line is `CanvasText`. The patterns stay, and the markers and the line's details name the owner of an MQTT link.
 
 ## Contrast and strength
 
@@ -45,4 +45,4 @@ Age the directional evidence that determines the line. Use the report that suppl
 
 Use full opacity until halfway through the freshness window, then reduce it linearly to 72% at the existing stale threshold. For example, a neighbor reporting every four hours starts fading at four and a half hours and reaches the floor at nine hours. At that floor, the least contrasting of the measured theme pairings is 3.65:1 against the opaque casing. Leave the stroke at the floor while its evidence remains in the chosen time range. During packet playback, cap the stroke at the playback opacity and use the same floor. Width continues to represent signal throughout the fade.
 
-Anchor age to the current view's cutoff. Reevaluate opacity once a minute in a live view. A paused or historical view uses its fixed cutoff. Use the existing time label to show recency, including an unknown timestamp. Preserve full contrast for active traces, pending requests, and forced colors. MQTT dots never fade, because color is their only sign of the owner. Their time label shows their age.
+Anchor age to the current view's cutoff. Reevaluate opacity once a minute in a live view. A paused or historical view uses its fixed cutoff. Use the existing time label to show recency, including an unknown timestamp. Preserve full contrast for active traces and forced colors. A pending request reaches full contrast once in 2.8 seconds and drops to a third in between, because the pulse says that BunnyUI still waits. The panel says the same in words, and the pulse stops with `Pause live updates` or less motion. MQTT dots never fade, because color is their only sign of the owner. Their time label shows their age.

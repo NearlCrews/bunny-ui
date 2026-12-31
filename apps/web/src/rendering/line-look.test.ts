@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { mqttDash, radioDash } from "./line-look";
+import { lineOwner, mqttDash, radioDash } from "./line-look";
 
 /** Round ends add one width to a dash and take it from the gap. */
 const seen = (dash: number[], width: number) => ({
@@ -28,4 +28,18 @@ it("ends a dash at a dot when the line is wider than the dash", () => {
 
 it("draws round dots over MQTT that are as far apart as they are wide", () => {
   expect(seen(mqttDash(3.8), 3.8)).toEqual({ painted: 3.8, clear: 3.8 });
+});
+
+it.each([
+  [["mine", "seal"], "own"],
+  [["seal", "mine"], "own"],
+  [["hill", "seal"], "opened"],
+  [["hill", "lake"], "other"],
+  [[null, "lake"], "other"],
+] as const)("lets the ends %j decide that a line is %s", (ends, owner) => {
+  expect(lineOwner(ends, (id) => id === "mine", "seal")).toBe(owner);
+});
+
+it("opens no line while no radio is open", () => {
+  expect(lineOwner([null, "lake"], () => false, null)).toBe("other");
 });

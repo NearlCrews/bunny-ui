@@ -327,6 +327,7 @@ const dark: RendererColors = {
   lineOpened: "#5fe6c4",
   lineOther: "#6aa0c6",
   lineTrace: "#fb8a35",
+  lineLost: "#ff6b76",
   clusterBorder: "#72b6a8",
   clusterText: "#e7ece9",
   cluster: "#252d2e",

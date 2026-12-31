@@ -7,6 +7,18 @@ export const OWNER_COLORS = {
   other: "lineOther",
 } as const satisfies Record<LineOwner, string>;
 
+/** The two ends of a line decide whose it is. The radio that reported it does not. */
+export const lineOwner = (
+  ends: readonly (string | null)[],
+  isOwn: (id: string) => boolean,
+  opened: string | null | undefined,
+): LineOwner =>
+  ends.some((id) => id !== null && isOwn(id))
+    ? "own"
+    : ends.some((id) => id !== null && id === opened)
+      ? "opened"
+      : "other";
+
 /** The width of each owner's lines in the graph, where a dash has another meaning. */
 export const GRAPH_WIDTHS = {
   own: 2.5,

@@ -144,6 +144,7 @@
       "lineOpened": "{palette.leaf.600}",
       "lineOther": "{palette.cobalt.700}",
       "lineTrace": "{palette.copper.600}",
+      "lineLost": "{palette.wine.700}",
       "place": "{palette.terrain.place}",
       "waterName": "{palette.terrain.waterName}",
       "labelHalo": "{palette.terrain.land}"

@@ -4,8 +4,8 @@
 
 ## The legend
 
-1. The key has a sample of each line: `Your radios`, `A radio you open`, `Other radios`, `Over MQTT`, and `Traceroute`. The graph leaves out the last two. Without a radio of the person's own, `Your radios` and its dots are absent.
-2. One paragraph explains the width, the color of the dots, and the question mark, or the broken lines of the graph.
+1. The key has a sample of each line: `Your radios`, `A radio you open`, `Other radios`, `Over MQTT`, and `Traceroute in progress`. The graph leaves out the last two. Without a radio of the person's own, `Your radios` and its dots are absent.
+2. One paragraph explains the width, the color of the dots, the question mark, and the cross, or the broken lines of the graph.
 3. `Lines to show` has the switches `All known connections`, `Radio lines`, and `MQTT lines`. The last two are only on the map.
 4. A status says how many of the known lines are drawn, also when a switch hides some, what to do when there are none, and whether the server sent only a part of the reports. A screen reader hears it after a choice and not after each update.
 5. `Reset` returns every switch to its default, and `Done` closes the legend.

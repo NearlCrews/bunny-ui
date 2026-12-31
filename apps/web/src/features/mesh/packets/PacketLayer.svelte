@@ -141,13 +141,21 @@
     const plays = trace?.plays ?? 0;
     const phase = trace?.phase;
     const paused = mesh.paused;
+    // While the status of a request is unknown, an answer can still come.
+    const lost =
+      phase === "silent" || (phase === "failed" && !trace?.retryStatus);
+    const legs = routes?.flatMap(routeLegs) ?? [];
     player?.trace(
-      !trace || phase === "failed"
+      // A request that never got an ID did not go out, so it has no line.
+      !trace || (phase === "failed" && !trace.id)
         ? null
         : {
             from: trace.sender,
             to: trace.target,
-            legs: routes?.flatMap(routeLegs) ?? null,
+            // A route that names no two radios leaves the way unknown.
+            legs: legs.length ? legs : null,
+            end: lost ? "lost" : phase === "answered" ? "answered" : undefined,
+            breathing: (phase === "waiting" || phase === "asking") && !paused,
             // Rings start when the radio sends, and not while the request waits.
             sending:
               phase === "asking" &&

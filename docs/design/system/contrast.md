@@ -28,6 +28,7 @@ Each value is the lowest one over all backgrounds of its pair. The generator ref
 | Line of the radio that is open | 4.23:1 on `map.water` | 5.59:1 on `map.road` | 3:1 |
 | Line between other radios | 6.97:1 on `map.water` | 3.06:1 on `map.road` | 3:1 |
 | Line of a traceroute | 3.32:1 on `map.water` | 3.61:1 on `map.road` | 3:1 |
+| Line of a traceroute without an answer | 5.14:1 on `map.water` | 3.13:1 on `map.road` | 3:1 |
 | Old radio marker | 3.05:1 on `map.water` | 3.67:1 on `map.water` | 3:1 |
 | Border of a cluster | 4.23:1 on `map.water` | 7.64:1 on `map.water` | 3:1 |
 | Inferred link line | 5.28:1 on `map.water` | 5.44:1 on `map.water` | 3:1 |

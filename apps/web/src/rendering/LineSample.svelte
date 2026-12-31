@@ -6,6 +6,7 @@
   let {
     lines,
     mqtt = false,
+    traced = false,
     unnamed = false,
     solid = false,
     width = mqtt && !unnamed ? 3.8 : 4,
@@ -14,6 +15,8 @@
     /** One kind of line, or for dots over MQTT, each owner with equal dots. */
     lines: readonly Line[];
     mqtt?: boolean;
+    /** A hop of a route that arrived: whole, with an arrow, in the color of its owner. */
+    traced?: boolean;
     /** A traced hop past a radio without a name: broken, with a question mark. */
     unnamed?: boolean;
     /** In the graph a dash says how a line is known, and not whose it is. */
@@ -27,6 +30,7 @@
     other: "var(--color-map-lineOther)",
     trace: "var(--color-map-lineTrace)",
   };
+  const arrow = (line: Line): boolean => traced || line === "trace";
   const dots = $derived(mqttDash(width));
   const step = $derived(dots[1] ?? 0);
   /** The dots of each owner. Together they fill the sample. */
@@ -36,7 +40,7 @@
   const dashOf = (line: Line): string =>
     (mqtt && !unnamed
       ? dots
-      : solid || line === "trace"
+      : solid || traced || line === "trace"
         ? []
         : radioDash(line, width)
     ).join(" ");
@@ -45,8 +49,7 @@
     if (lines.length > 1) return `M${start} 8H${start + (each - 0.75) * step}`;
     // The question mark and the arrow each keep their place clear.
     if (unnamed) return `M${start} 8h3M${end} 8h-3`;
-    if (mqtt && line === "trace")
-      return `M${start} 8H${middle - 4}M${end} 8h0.01`;
+    if (mqtt && arrow(line)) return `M${start} 8H${middle - 4}M${end} 8h0.01`;
     return `M${start} 8H${end}`;
   }
 </script>
@@ -68,7 +71,7 @@
       {#if unnamed}<path
           d={`M${middle - 3} 5.5a3 3 0 1 1 4.6 2.5q-1.6 1-1.6 2.2M${middle} 13.6v0.01`}
           stroke-width="2.2"
-        />{:else if line === "trace"}<path
+        />{:else if arrow(line)}<path
           d={`M${middle - 4} 2.5l8 5.5-8 5.5`}
           stroke-width="3"
         />{/if}

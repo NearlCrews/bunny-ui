@@ -7,7 +7,9 @@ vi.mock("./colors", () => ({
   rendererColors: () => ({
     line: "line",
     lineOther: "other line",
+    lineOpened: "opened line",
     lineTrace: "trace line",
+    lineLost: "lost line",
     backplate: "edge",
   }),
 }));
@@ -20,11 +22,13 @@ let canvas: {
   dataset: Record<string, string>;
   remove: ReturnType<typeof vi.fn>;
   drawn: number;
+  /** How much of each line color was painted, in the order of the strokes. */
+  alphas: Record<string, number[]>;
   /** The color and the dashes of every stroke. */
   strokes: Set<string>;
   widths: Set<number>;
   mqttWidths: Set<number>;
-  /** The color and the place of every question mark. */
+  /** The color, the mark, and the place of every question. */
   questions: Set<string>;
   /** The color and the width of every stroke around a circle. */
   rings: string[];
@@ -89,6 +93,7 @@ beforeEach(() => {
       let width = 0;
       let fill = "";
       let round = false;
+      let alpha = 1;
       const context = new Proxy(
         {},
         {
@@ -96,12 +101,14 @@ beforeEach(() => {
             if (name === "setLineDash") dashes = value as number[];
             if (name === "beginPath") round = false;
             if (name === "arc") round = true;
-            if (name === "fillText") canvas.questions.add(`${fill} ${x}`);
+            if (name === "fillText")
+              canvas.questions.add(`${fill} ${value} ${x}`);
             if (name !== "stroke") return;
             if (round) canvas.rings.push(`${color} ${width}`);
             canvas.drawn += 1;
             canvas.strokes.add(`${color} ${dashes.join(" ")}`.trim());
             if (color !== "edge") {
+              canvas.alphas[color] = [...(canvas.alphas[color] ?? []), alpha];
               if (dashes[0] === 0) canvas.mqttWidths.add(width);
               else canvas.widths.add(width);
             }
@@ -109,6 +116,7 @@ beforeEach(() => {
           set: (_target, name, value: string | number) => {
             if (name === "strokeStyle") color = String(value);
             if (name === "fillStyle") fill = String(value);
+            if (name === "globalAlpha") alpha = Number(value);
             if (name === "lineWidth") width = Number(value);
             return true;
           },
@@ -118,6 +126,7 @@ beforeEach(() => {
         {
           dataset: {},
           drawn: 0,
+          alphas: {},
           strokes: new Set<string>(),
           widths: new Set<number>(),
           mqttWidths: new Set<number>(),
@@ -317,7 +326,12 @@ it.each([true, false])(
       player.trace({ from: "a", to: "c", legs, sending: false, moving });
     trace([{ from: "a", to: "b", known: true, snr_db: -1 }]);
     await run(5_000);
-    expect(canvas.strokes).toEqual(new Set(["edge", "trace line"]));
+    // The orange of a request in progress ends with the hop.
+    const settled = (): string[] => [...canvas.strokes].sort();
+    canvas.strokes.clear();
+    rest?.(false);
+    await run(100);
+    expect(settled()).toEqual(["edge", "line"]);
     canvas.strokes.clear();
     trace([
       { from: "a", to: "b", known: true, snr_db: -1 },
@@ -326,21 +340,25 @@ it.each([true, false])(
     ]);
     await run(10_000);
     expect(canvas.dataset.paths).toBe("a to b, b mqtt c, c unknown a");
+    expect(lineColors().includes("trace line")).toBe(moving);
+    canvas.strokes.clear();
+    rest?.(false);
+    await run(100);
     // Only the edge of the dots over MQTT is one whole line.
-    expect(canvas.strokes).toEqual(
-      new Set([
-        "edge",
-        "trace line",
-        "trace line 0 8",
-        "edge 2 8",
-        "trace line 2 8",
-      ]),
-    );
+    expect(settled()).toEqual([
+      "edge",
+      "edge 2 8",
+      "line",
+      "line 2 8",
+      // The arrow of a hop over MQTT is whole.
+      "opened line",
+      "opened line 0 8",
+    ]);
     player.dispose();
   },
 );
 
-it("keeps the color of a settled trace with no measured signal, and widens it when zooming out", async () => {
+it("keeps the pattern of a settled trace with no measured signal, and widens it when zooming out", async () => {
   const player = createPacketPlayer(overlay(), isOwn, () => {});
   player.trace({
     from: "a",
@@ -350,7 +368,7 @@ it("keeps the color of a settled trace with no measured signal, and widens it wh
     moving: false,
   });
   await run(100);
-  expect(canvas.strokes).toEqual(new Set(["edge", "trace line"]));
+  expect(canvas.strokes).toEqual(new Set(["edge", "line"]));
   expect(Math.max(...canvas.widths)).toBe(3);
   canvas.widths.clear();
   zoom = 10.15;
@@ -423,8 +441,9 @@ it("keeps a requested route visible during and after playback with either traffi
   expect(await run(100)).toBeGreaterThan(1);
   expect(canvas.dataset.paths).toBe("a to b, b mqtt c, c unknown a");
   await run(10_000);
-  expect(canvas.strokes.has("trace line 0 8")).toBe(true);
-  expect(canvas.strokes.has("trace line")).toBe(true);
+  // The route goes back to its start here, so nothing on it is an opened radio.
+  expect(canvas.strokes.has("other line 0 8")).toBe(true);
+  expect(canvas.strokes.has("line")).toBe(true);
   for (const flags of [
     { radio: true, mqtt: false },
     { radio: false, mqtt: true },
@@ -434,8 +453,8 @@ it("keeps a requested route visible during and after playback with either traffi
     canvas.strokes.clear();
     await run(100);
     expect(canvas.dataset.paths).toBe("a to b, b mqtt c, c unknown a");
-    expect(canvas.strokes.has("trace line 0 8")).toBe(true);
-    expect(canvas.strokes.has("trace line")).toBe(true);
+    expect(canvas.strokes.has("other line 0 8")).toBe(true);
+    expect(canvas.strokes.has("line")).toBe(true);
   }
   expect(mapOverlay.reveal).toHaveBeenCalledTimes(1);
   player.dispose();
@@ -563,7 +582,7 @@ it("asks about the way halfway to a traced radio, and not for other requests", a
     moving: false,
   });
   await run(100);
-  expect(canvas.questions).toEqual(new Set(["trace line 100"]));
+  expect(canvas.questions).toEqual(new Set(["trace line ? 100"]));
   player.dispose();
 });
 
@@ -573,5 +592,153 @@ it("draws a casing under every ring", async () => {
   player.play({ id: "packet", origin: "a", steps: [] });
   await run(100);
   expect(canvas.rings).toEqual(["edge 7", "line 3"]);
+  player.dispose();
+});
+
+const request = { from: "a", to: "c", legs: null, sending: false } as const;
+
+/** What each color painted since the last look. */
+function painted(): Record<string, number[]> {
+  const { alphas } = canvas;
+  canvas.alphas = {};
+  canvas.questions.clear();
+  return alphas;
+}
+
+it("fades a waiting request slowly out and in, and rests when it is paused", async () => {
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
+  player.trace({ ...request, moving: false, breathing: true });
+  const drawn = await run(2_800);
+  // A slow fade needs no more than twenty pictures in a second.
+  expect(drawn).toBeGreaterThan(30);
+  expect(drawn).toBeLessThan(60);
+  const alphas = painted()["trace line"] ?? [];
+  expect(Math.max(...alphas)).toBeGreaterThan(0.84);
+  expect(Math.min(...alphas)).toBeCloseTo(0.34, 1);
+  // No step is large enough to look like a flash.
+  const lines = alphas.filter((_, index) => index % 2 === 0);
+  for (const [index, alpha] of lines.slice(1).entries())
+    expect(Math.abs(alpha - (lines[index] ?? 0))).toBeLessThan(0.1);
+  player.trace({ ...request, moving: false });
+  await run(100);
+  expect(await run(5_000)).toBe(0);
+  player.dispose();
+});
+
+it("fades to red with a cross when nobody answers", async () => {
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
+  player.trace({ ...request, moving: false, breathing: true });
+  await run(1_000);
+  painted();
+  player.trace({ ...request, moving: false, end: "lost" });
+  await run(450);
+  const { "trace line": before = [], "lost line": after = [] } = painted();
+  expect(before.length).toBeGreaterThan(5);
+  expect(after[0]).toBeLessThan(0.1);
+  expect(after.at(-1)).toBeGreaterThan(0.3);
+  await run(1_000);
+  painted();
+  rest?.(false);
+  await run(100);
+  expect(canvas.questions).toEqual(new Set(["lost line × 100"]));
+  expect(canvas.dataset.trace).toBe("lost");
+  expect(Object.keys(painted())).toEqual(["lost line"]);
+  expect(await run(5_000)).toBe(0);
+  player.dispose();
+});
+
+it("keeps the question in the color of its owner when the answer names no way", async () => {
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
+  player.trace({ ...request, moving: false, breathing: true });
+  await run(100);
+  player.trace({ ...request, moving: false, end: "answered" });
+  await run(2_000);
+  painted();
+  rest?.(false);
+  await run(100);
+  expect(canvas.questions).toEqual(new Set(["line ? 100"]));
+  expect(Object.keys(painted())).toEqual(["line"]);
+  player.dispose();
+});
+
+it("turns each hop from orange to the color of its owner as it arrives", async () => {
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
+  player.trace({ ...request, moving: false, breathing: true });
+  await run(500);
+  player.trace({
+    from: "a",
+    to: "c",
+    legs: [{ from: "a", to: "c", known: true, mqtt: true }],
+    end: "answered",
+    sending: false,
+    moving: true,
+  });
+  await run(800);
+  expect(painted().line).toBeUndefined();
+  await run(700);
+  const { line = [] } = painted();
+  expect(line[0]).toBeLessThan(0.2);
+  expect(line.at(-1)).toBeGreaterThan(0.2);
+  await run(5_000);
+  painted();
+  rest?.(false);
+  await run(100);
+  expect(Object.keys(painted())).toEqual(["line"]);
+  expect(await run(5_000)).toBe(0);
+  player.dispose();
+});
+
+it("shows how a request ended at once when the device asks for less motion", async () => {
+  lessMotion = true;
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
+  player.trace({ ...request, moving: false, breathing: true });
+  await run(100);
+  expect(await run(5_000)).toBe(0);
+  painted();
+  player.trace({ ...request, moving: false, end: "lost" });
+  await run(100);
+  expect(painted()).toEqual({ "lost line": [0.85, 1] });
+  player.dispose();
+});
+
+it.each(["lost", "answered"] as const)(
+  "shows an %s end at once while the updates are paused",
+  async (end) => {
+    const player = createPacketPlayer(overlay(), isOwn, () => {});
+    player.trace({ ...request, moving: false, breathing: true });
+    await run(1_000);
+    player.trace({ ...request, moving: false });
+    await run(100);
+    painted();
+    player.trace({ ...request, moving: false, end });
+    await run(100);
+    expect(painted()).toEqual({
+      [end === "lost" ? "lost line" : "line"]: [0.85, 1],
+    });
+    expect(await run(5_000)).toBe(0);
+    player.dispose();
+  },
+);
+
+it("starts to wait again in orange after a request without an answer", async () => {
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
+  player.trace({ ...request, moving: false, end: "lost" });
+  await run(100);
+  painted();
+  player.trace({ ...request, moving: false, breathing: true });
+  await run(100);
+  expect(canvas.dataset.trace).toBe("asked");
+  expect(Object.keys(painted())).toEqual(["trace line"]);
+  player.dispose();
+});
+
+it("does not fade the line of one request into the end of another", async () => {
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
+  player.trace({ ...request, moving: false, breathing: true });
+  await run(100);
+  painted();
+  player.trace({ ...request, to: "b", moving: false, end: "lost" });
+  await run(100);
+  expect(Object.keys(painted())).toEqual(["lost line"]);
   player.dispose();
 });

@@ -167,7 +167,7 @@ BunnyUI reports what radios heard. A simple sentence must be as true as the deta
 | Red | It failed, or it will delete something | A weak signal |
 | White, or black in the light theme | Your own radio | Anything else on the map |
 | Blue | A line between other radios. On the map also: water | A protocol |
-| Orange | A traceroute | This needs a look |
+| Orange | A traceroute in progress | This needs a look |
 | Gray | Supporting text, or old information | Switched off, without a word that says so |
 
 - One color has one meaning in the whole application. `Guidance` [A-COLOR](sources.md#a-color)

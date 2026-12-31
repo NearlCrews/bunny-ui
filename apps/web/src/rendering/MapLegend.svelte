@@ -134,11 +134,11 @@
         />{/if}{NAMES[owner]}
     </li>{/each}
   {#if map}<li><LineSample lines={owners} mqtt />Over MQTT</li>
-    <li><LineSample lines={["trace"]} />Traceroute</li>{/if}
+    <li><LineSample lines={["trace"]} />Traceroute in progress</li>{/if}
 </ul>
 <p class="metadata">
   {map
-    ? "Thicker means a stronger signal. Dots have the color of the radio they belong to. A question mark means the way is not known yet. Select a line for details."
+    ? "Thicker means a stronger signal. Dots have the color of the radio they belong to. A question mark means the way is not known yet, and a cross means no answer came. Select a line for details."
     : "Broken lines are neighbor reports, route hops, or guesses. Select a line for details."}
 </p>
 {#if switches.length}<fieldset class="legend-switches" disabled={fixed}>

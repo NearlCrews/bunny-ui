@@ -793,6 +793,8 @@ for (const [state, words] of [
     await expect(selectionPanel(page)).toContainText(words, {
       timeout: 20_000,
     });
+    // The question on the map ends as a lost one, and not as a route.
+    await expect(canvas(page)).toHaveAttribute("data-trace", "lost");
     expect(await seenPaths(page)).toEqual([]);
     await expect(
       selectionPanel(page).getByRole("button", {
@@ -962,6 +964,59 @@ test("names MQTT for a radio and a route that came over MQTT", async ({
   await expectAccessible(page);
 });
 
+/** The colors of the person's lines, those of the open radio, and the others. */
+const ownerColors = (page: Page) =>
+  page.evaluate(() => {
+    const colorOf = (token: string): string => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(${token})`;
+      document.body.append(probe);
+      const { color } = getComputedStyle(probe);
+      probe.remove();
+      return color;
+    };
+    return {
+      own: colorOf("--color-map-line"),
+      opened: colorOf("--color-map-lineOpened"),
+      other: colorOf("--color-map-lineOther"),
+    };
+  });
+
+test("shows each kind of line beside one sentence for a whole direction", async ({
+  page,
+}) => {
+  await serve(page, { nodes });
+  const packets = await servePackets(page);
+  const request = await serveTrace(page);
+  packets.movements = [
+    {
+      ...answer,
+      routes: [
+        {
+          direction: "forward",
+          complete: true,
+          nodes: ["own", "mill", "creek", "dune"],
+          snr_db: [null, null, null],
+        },
+      ],
+    },
+  ];
+  request.state = "completed";
+  await openDune(page);
+  await ask(page).click();
+  await confirmTrace(page);
+  const row = selectionPanel(page).locator(".trace-route p");
+  await expect(row).toHaveText(["Signal unknown"]);
+  const { own, opened, other } = await ownerColors(page);
+  const samples = row.locator(".line-sample");
+  await expect(samples).toHaveCount(3);
+  for (const [index, color] of [own, other, opened].entries())
+    await expect(samples.nth(index).locator("path").first()).toHaveCSS(
+      "stroke",
+      color,
+    );
+});
+
 test("draws radio and MQTT traceroute hops with both traffic lines off", async ({
   page,
 }) => {
@@ -1006,20 +1061,21 @@ test("draws radio and MQTT traceroute hops with both traffic lines off", async (
     /^Creek to Attic: signal -3 dB/,
   ]);
   const samples = route.locator("p > .line-sample");
-  const trace = await page.evaluate(() => {
-    const probe = document.createElement("span");
-    probe.style.color = "var(--color-map-lineTrace)";
-    document.body.append(probe);
-    const { color } = getComputedStyle(probe);
-    probe.remove();
-    return color;
-  });
+  const { own, opened } = await ownerColors(page);
+  expect(own).not.toBe(opened);
   await expect(samples).toHaveCount(4);
-  for (const [index, mqtt] of [false, true, true, false].entries()) {
+  for (const [index, [mqtt, color]] of (
+    [
+      [false, own],
+      [true, opened],
+      [true, opened],
+      [false, own],
+    ] as const
+  ).entries()) {
     await expect(samples.nth(index)).toHaveAttribute("aria-hidden", "true");
     const line = samples.nth(index).locator("path").first();
     await expect(line).toHaveCSS("stroke-dasharray", mqtt ? /^0/ : "none");
-    await expect(line).toHaveCSS("stroke", trace);
+    await expect(line).toHaveCSS("stroke", color);
   }
   await expectAccessible(page);
 });
@@ -1066,6 +1122,8 @@ test("checks a pending traceroute again after status reads fail without sending 
   await confirmTrace(page);
   const check = page.getByRole("button", { name: "Check request again" });
   await expect(check).toBeVisible();
+  // An answer can still come, so the question stays on the map.
+  await expect(canvas(page)).toHaveAttribute("data-trace", "asked");
   await page.route(`**/api/v1/commands/${COMMAND}`, (route) =>
     route.fulfill({
       json: {

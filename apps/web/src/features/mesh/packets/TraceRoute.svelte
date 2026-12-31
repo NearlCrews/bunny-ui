@@ -7,7 +7,12 @@
   import Button from "../../../ui/Button.svelte";
   import SendingPaused from "../../../ui/SendingPaused.svelte";
   import { signalWords } from "../radio-words";
-  import { type RoutePath, routeSignals, routeWords } from "./movements";
+  import {
+    hopOwners,
+    type RoutePath,
+    routeSignals,
+    routeWords,
+  } from "./movements";
   import type { TraceRouteProps } from "./trace.svelte";
 
   let {
@@ -26,6 +31,8 @@
     trace.names.get(id) ??
     "a radio without a name";
   const done = $derived(trace.phase !== "waiting" && trace.phase !== "asking");
+  const isOwn = (id: string): boolean =>
+    Boolean(mesh.data?.nodes.find((node) => node.id === id)?.own_source_id);
   const line = (route: RoutePath): string =>
     `${route.direction === "forward" ? "There" : "Back"}: ${routeWords(route, nameOf)}`;
   const radioName = (id: string | null | undefined): string =>
@@ -96,14 +103,22 @@
     <ul class="trace-route">
       {#each trace.routes as route (route.direction)}
         {const signals = $derived(routeSignals(route, nameOf))}
+        {const owners = $derived(hopOwners(route, isOwn, trace.target))}
         <li>
           {#if !signals.length}<LineSample
-              lines={["trace"]}
+              lines={owners}
+              traced
               mqtt
               length={28}
             />{/if}{line(route)}
           {#each signals as { text, ...way }, index (index)}<p class="metadata">
-              <LineSample lines={["trace"]} {...way} length={28} />{text}
+              <!-- One sentence for all hops shows each kind of line that they have. -->
+              {#each signals.length > 1 ? owners.slice(index, index + 1) : new Set(owners) as owner (owner)}<LineSample
+                  lines={[owner]}
+                  traced
+                  {...way}
+                  length={28}
+                />{/each}{text}
             </p>{/each}
         </li>
       {/each}

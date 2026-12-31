@@ -177,7 +177,7 @@ BunnyUI has a dark and a light theme, by decision of the owner. More themes can 
 - Each theme has its own contrast checks for every listed pair. A theme that fails one is not offered.
 - The attention marker is amber with an exclamation mark in both themes. In the light theme it also has a dark amber ring, because amber alone is too pale on a light map.
 - The map has natural colors in both themes: blue water, green parks, and warm gray land and roads. The owner chose them from ten schemes on December 27, 2026, because the radios, their names, and the map had almost one color before.
-- The color of a line says whose it is: jade for the person's own radios, a second jade for the opened one, and blue for the others. Orange is only for a traceroute. The pattern also differs, because color never says it alone. Dots mean MQTT and take the color of the line's owner. [Map link visibility](../features/link-visibility.md#whose-line-it-is) has the rules.
+- The color of a line says whose it is: jade for the person's own radios, a second jade for the opened one, and blue for the others. Orange is only for a traceroute in progress, and red for one without an answer. The pattern also differs, because color never says it alone. Dots mean MQTT and take the color of the line's owner. [Map link visibility](../features/link-visibility.md#whose-line-it-is) has the rules.
 - Radios, their groups, and the selection use a brighter jade than the buttons. A fine border separates the name of a radio from the land.
 
 ### Light theme

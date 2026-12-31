@@ -6,6 +6,7 @@ import type {
   SceneLink,
   SceneNode,
 } from "./contracts";
+import { lineOwner } from "./line-look";
 import { spreadNodes } from "./spread";
 import { isLinkTypeVisible } from "./traffic-visibility";
 
@@ -234,11 +235,11 @@ export function prepareScene(scene: Scene, mode: RenderMode) {
   const isOpen = openLine(scene);
   // The ends decide, so the report that wins cannot change whose line it is.
   const ownerOf = ({ transmitter, receiver }: SceneLink): LineOwner =>
-    index.get(transmitter)?.own || index.get(receiver)?.own
-      ? "own"
-      : transmitter === scene.selected || receiver === scene.selected
-        ? "opened"
-        : "other";
+    lineOwner(
+      [transmitter, receiver],
+      (id) => Boolean(index.get(id)?.own),
+      scene.selected,
+    );
   /** The person's own lines first, because a limit cuts the end. */
   const own: DrawnLink[] = [];
   const near: DrawnLink[] = [];

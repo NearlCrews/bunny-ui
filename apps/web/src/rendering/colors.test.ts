@@ -20,6 +20,7 @@ describe("renderer colors", () => {
       lineOpened: "dark --color-map-lineOpened",
       lineOther: "dark --color-map-lineOther",
       lineTrace: "dark --color-map-lineTrace",
+      lineLost: "dark --color-map-lineLost",
     });
     theme = "light";
     expect(rendererColors()).toMatchObject({
@@ -31,6 +32,7 @@ describe("renderer colors", () => {
       lineOpened: "light --color-map-lineOpened",
       lineOther: "light --color-map-lineOther",
       lineTrace: "light --color-map-lineTrace",
+      lineLost: "light --color-map-lineLost",
     });
   });
 
@@ -65,6 +67,7 @@ describe("renderer colors", () => {
       lineOpened: "system CanvasText",
       lineOther: "system CanvasText",
       lineTrace: "system CanvasText",
+      lineLost: "system CanvasText",
       selected: "system Highlight",
     });
     expect(remove).toHaveBeenCalledTimes(3);

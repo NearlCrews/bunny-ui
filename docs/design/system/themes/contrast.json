@@ -21,6 +21,7 @@
   {"name": "Line of the radio that is open", "foreground": "map.lineOpened", "backgrounds": ["marker.backplate", "map.land", "map.green", "map.water", "map.building", "map.road", "background.surface", "background.canvas"], "minimum": 3},
   {"name": "Line between other radios", "foreground": "map.lineOther", "backgrounds": ["marker.backplate", "map.land", "map.green", "map.water", "map.building", "map.road", "background.surface", "background.canvas"], "minimum": 3},
   {"name": "Line of a traceroute", "foreground": "map.lineTrace", "backgrounds": ["marker.backplate", "map.land", "map.green", "map.water", "map.building", "map.road", "background.surface", "background.canvas"], "minimum": 3},
+  {"name": "Line of a traceroute without an answer", "foreground": "map.lineLost", "backgrounds": ["marker.backplate", "map.land", "map.green", "map.water", "map.building", "map.road", "background.surface", "background.canvas"], "minimum": 3},
   {"name": "Old radio marker", "foreground": "marker.stale", "backgrounds": ["marker.backplate", "map.land", "map.green", "map.water"], "minimum": 3},
   {"name": "Border of a cluster", "foreground": "cluster.border", "backgrounds": ["cluster.fill", "map.land", "map.green", "map.water"], "minimum": 3},
   {"name": "Inferred link line", "foreground": "evidence.inferred", "backgrounds": ["marker.backplate", "map.land", "map.green", "map.water"], "minimum": 3},
