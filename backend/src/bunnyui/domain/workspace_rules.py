@@ -141,15 +141,25 @@ class NodeBudget:
     limit: int
     included: set[str] = field(default_factory=set[str])
 
+    def fill(self, nodes: Iterable[str]) -> None:
+        """Add nodes in order until the response is full."""
+        for node in nodes:
+            if len(self.included) >= self.limit:
+                return
+            self.included.add(node)
+
+    def fit(self, endpoints: Iterable[str]) -> bool:
+        """Add a link's missing endpoints when they all fit."""
+        missing = set(endpoints) - self.included
+        if len(self.included) + len(missing) > self.limit:
+            return False
+        self.included.update(missing)
+        return True
+
     def admit(self, endpoints: Iterable[str]) -> bool:
         """Add a link's missing endpoints when it touches this response and they all fit."""
         needed = set(endpoints)
-        if needed.isdisjoint(self.included):
-            return False
-        if len(self.included) + len(needed - self.included) > self.limit:
-            return False
-        self.included.update(needed)
-        return True
+        return not needed.isdisjoint(self.included) and self.fit(needed)
 
 
 def workspace_limitations(fixture: bool) -> tuple[str, ...]:

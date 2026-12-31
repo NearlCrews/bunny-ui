@@ -1,16 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { createServer, type ViteDevServer } from "vite";
+import type { ViteDevServer } from "vite";
+import { openFixture, serveFixture } from "./fixture-page";
 import type {} from "./map-camera-fixture";
 
 let server: ViteDevServer;
 test.beforeAll(async () => {
-  server = await createServer({
-    configFile: false,
-    cacheDir: ".cache/bunny-ui/camera-vite",
-    optimizeDeps: { entries: ["tests/browser/map-camera-fixture.ts"] },
-    server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
-  });
-  await server.listen();
+  server = await serveFixture("map-camera");
 });
 test.afterAll(async () => server?.close());
 
@@ -18,18 +13,7 @@ test("fractional wheel zoom keeps both line ends on their markers above a phone 
   page,
 }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const origin = server.resolvedUrls?.local[0];
-  if (!origin) throw new Error("The isolated Vite server has no local URL");
-  await page.route("**/*", (route) =>
-    route.request().url().startsWith(origin) ? route.continue() : route.abort(),
-  );
-  await page.route("**/map-camera.html", (route) =>
-    route.fulfill({
-      contentType: "text/html",
-      body: `<!doctype html><html data-theme="light"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}#map{position:absolute;inset:0}#sheet{position:absolute;inset:auto 0 0;background:white}</style></head><body><script type="module" src="/tests/browser/map-camera-fixture.ts"></script></body></html>`,
-    }),
-  );
-  await page.goto(new URL("/map-camera.html", origin).href);
+  await openFixture(page, server, "map-camera");
   await expect
     .poll(() => page.evaluate(() => Boolean(window.cameraFixture?.sample())))
     .toBe(true);

@@ -421,6 +421,7 @@ export function linkData(
         id: link.id,
         properties: {
           id: link.id,
+          owner: link.owner,
           strength: mqtt ? "mqtt" : lineStrength(link.snr_db),
           traced: evidenceKind(link.evidence) === "route",
           selected: isOpen(link),

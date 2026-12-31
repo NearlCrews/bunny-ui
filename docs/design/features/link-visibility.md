@@ -1,22 +1,36 @@
 # Map link visibility
 
-The shape of a link shows its evidence, its width shows signal strength, and its time label shows when it was observed. The [map principles](../system/principles.md#6-a-map-that-explains-itself) describe the link details available in the existing panel.
+The color and pattern of a link show whose it is, its width shows signal strength, its opacity shows its age, and its time label shows when it was observed. Round dots show a link over MQTT. The [map principles](../system/principles.md#6-a-map-that-explains-itself) describe the link details available in the existing panel.
+
+## Whose line it is
+
+The two ends of a line decide its owner. The radio that reported it does not.
+
+| Owner  | Meaning                                                                                                                        | Color            | Radio line                           |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------ | ---------------- | ------------------------------------ |
+| Own    | At least one end is a radio of the person's own, which is set up as a direct source. It stays own while that source is offline | `map.line`       | Solid                                |
+| Opened | Not own, and one end is the radio that the person opened                                                                       | `map.lineOpened` | Long dashes, 20 px and 7 px between  |
+| Other  | Every other line                                                                                                               | `map.lineOther`  | Short dashes, 10 px and 6 px between |
+
+Opening one of the person's own radios changes no color. An opened radio keeps its lines while one of them is selected. A dash has the same length on the screen at every width, so a strong line does not look like a line of another owner. A link over MQTT has round dots in the color of its owner.
+
+Only a traceroute that waits, plays, or is open has `map.lineTrace`. A saved hop on the map has the color of its owner. In forced colors every line is `CanvasText`. The patterns stay, and the markers and the line's details name the owner of an MQTT link.
 
 ## Contrast and strength
 
-| Evidence or signal                            | Base map line                |
-| --------------------------------------------- | ---------------------------- |
-| Strong radio signal, at least 0 dB SNR        | 5 px solid                   |
-| Middle radio signal, -15 dB to below 0 dB SNR | 3.75 px solid                |
-| Weak radio signal, below -15 dB SNR           | 2.5 px solid                 |
-| Reported RF link with no measured SNR         | 3 px in neutral gray         |
-| MQTT hop                                      | Violet dots, 3.8 px at neighborhood zoom           |
+| Evidence or signal                            | Base map line                               |
+| --------------------------------------------- | ------------------------------------------- |
+| Strong radio signal, at least 0 dB SNR        | 5 px                                        |
+| Middle radio signal, -15 dB to below 0 dB SNR | 3.75 px                                     |
+| Weak radio signal, below -15 dB SNR           | 2.5 px                                      |
+| Reported RF link with no measured SNR         | 3 px, and the details say that it is unknown |
+| MQTT hop                                      | Dots, 3.8 px at neighborhood zoom           |
 
 The combined map line uses the weaker of the latest available directional signals. Its details state which direction the measurement describes. A traced route uses each reported hop's own SNR as it plays and once it settles. The route's zoom-dependent base adjusts all its widths. A pending request and a hop through an unnamed radio use the existing broken pattern. [Meshtastic traceroute](https://meshtastic.org/docs/configuration/module/traceroute/)
 
-A settled MQTT link uses 30% of its calculated stroke width at zoom 9.3 and below, 50% at zoom 10.15, and full width at zoom 10.86 and above. The map interpolates between those sizes and adds the same 2 px of casing on each side. Active traceroute playback uses the standard route widths for both transports.
+A settled MQTT link uses 65% of its calculated stroke width at zoom 9.3 and below, 75% at zoom 10.15, and full width at zoom 10.86 and above, so its smallest dots of 2.5 px still show a color. The map interpolates between those sizes, and its casing shrinks by the same factor. Active traceroute playback uses the standard route widths for both transports.
 
-The casing adds 2 px on either side of a full-width stroke and stays opaque in both themes. Packet playback can reduce the main stroke to 82% opacity. The selected link stays at full opacity. Compositing the current theme colors at 82% gave a lowest contrast of 4.80:1 against the casing across the radio, neutral, and MQTT lines in both themes. That calculation covers the color pairing inside the stroke. The rendered map check covers the shape and backing over a fixture with variable map tiles. [W3C non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)
+The casing adds 2 px on either side of a full-width stroke and stays opaque in both themes. It is solid under a dashed line, so the line still reads as one. Packet playback can reduce the main stroke of a radio line to 82% opacity. The selected link and MQTT dots stay at full opacity. Compositing the current theme colors at 82% gave a lowest contrast of 4.52:1 against the casing across the three owner colors in both themes. That calculation covers the color pairing inside the stroke. The rendered map check covers the shape and backing over a fixture with variable map tiles. [W3C non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)
 
 ## Fade by age
 
@@ -29,6 +43,6 @@ Age the directional evidence that determines the line. Use the report that suppl
 | Reported neighbor, interval unknown | 6½ hours                              | 13 hours                           |
 | Traceroute hop, including MQTT      | 12 hours                              | 24 hours                           |
 
-Use full opacity until halfway through the freshness window, then reduce it linearly to 72% at the existing stale threshold. For example, a neighbor reporting every four hours starts fading at four and a half hours and reaches the floor at nine hours. At that floor, the least contrasting of the measured theme pairings is 3.85:1 against the opaque casing. Leave the stroke at the floor while its evidence remains in the chosen time range. During packet playback, cap the stroke at the playback opacity and use the same floor. Width continues to represent signal throughout the fade.
+Use full opacity until halfway through the freshness window, then reduce it linearly to 72% at the existing stale threshold. For example, a neighbor reporting every four hours starts fading at four and a half hours and reaches the floor at nine hours. At that floor, the least contrasting of the measured theme pairings is 3.65:1 against the opaque casing. Leave the stroke at the floor while its evidence remains in the chosen time range. During packet playback, cap the stroke at the playback opacity and use the same floor. Width continues to represent signal throughout the fade.
 
-Anchor age to the current view's cutoff. Reevaluate opacity once a minute in a live view. A paused or historical view uses its fixed cutoff. Use the existing time label to show recency, including an unknown timestamp. Preserve full contrast for active traces, pending requests, and forced colors.
+Anchor age to the current view's cutoff. Reevaluate opacity once a minute in a live view. A paused or historical view uses its fixed cutoff. Use the existing time label to show recency, including an unknown timestamp. Preserve full contrast for active traces, pending requests, and forced colors. MQTT dots never fade, because color is their only sign of the owner. Their time label shows their age.

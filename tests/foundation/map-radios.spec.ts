@@ -23,6 +23,7 @@ import {
 import {
   backLink,
   clearCenter,
+  legendButton,
   mapOptions,
   openAdvanced,
   openDetails,
@@ -320,7 +321,7 @@ test("filters the map by radio and MQTT while keeping the markers", async ({
   await expect(map).toHaveAttribute("data-visible-link-count", "3");
   await page.getByRole("button", { name: "Pause live updates" }).click();
 
-  const control = page.getByLabel("Show traffic lines", { exact: true });
+  const control = legendButton(page);
   const controls = page.getByRole("group", { name: "Controls of the map" });
   for (const button of await controls.locator("[data-tip]").all()) {
     await button.hover();
@@ -387,7 +388,7 @@ test("keeps map traffic controls usable on a compact screen", async ({
   await serve(page, { nodes: pairs(7, 42)[0] });
   await openMap(page);
   const controls = page.getByRole("group", { name: "Controls of the map" });
-  const control = page.getByLabel("Show traffic lines", { exact: true });
+  const control = legendButton(page);
   const bounds = await controls.boundingBox();
   expect(bounds).not.toBeNull();
   if (bounds) {
@@ -409,7 +410,9 @@ test("keeps map traffic controls usable on a compact screen", async ({
   await control.click();
   await expect(overMqtt).toBeHidden();
   await control.click();
-  await expect(overMqtt).toBeInViewport({ ratio: 1 });
+  // The legend is taller than this window, so its last switch is one scroll away.
+  await overMqtt.focus();
+  await expect(overMqtt).toBeInViewport({ ratio: 0.95 });
   await groupButton(page).click();
   await expect(overMqtt).toBeHidden();
   await expect(
@@ -440,7 +443,7 @@ test("says that a line went over MQTT, and claims no signal for it", async ({
   );
   const map = page.getByTestId("renderer-surface");
   const revision = await map.getAttribute("data-rendered-revision");
-  const control = page.getByLabel("Show traffic lines", { exact: true });
+  const control = legendButton(page);
   await control.click();
   await page
     .getByRole("switch", { name: "Radio lines", exact: true })

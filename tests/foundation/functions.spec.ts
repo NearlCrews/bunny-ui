@@ -9,7 +9,7 @@ import { fixtureMetadata, signInFixture } from "./fixture-auth";
 import { CHANNEL, MessageService } from "./messages-mock";
 import { expectReflow, expectTidy, settled } from "./page-checks";
 import { at, node, PublicationMock, published } from "./publications-mock";
-import { backLink, openDetails } from "./workspace-controls";
+import { backLink, legendButton, openDetails } from "./workspace-controls";
 
 let session: Awaited<ReturnType<APIRequestContext["storageState"]>>;
 
@@ -44,7 +44,7 @@ const places: Record<string, [what: string, ...names: (string | RegExp)[]][]> =
       ["pause", "Pause live updates"],
       ["filters", "Radio", "How the link is known", "Watched", "Clear filters"],
       ["the time range", "From (EST)", "Until (EST)"],
-      ["show all links", "Show every line"],
+      ["show all links", "All known connections"],
       ["refresh", "Refresh now"],
     ],
     [`/nodes${mesh}`]: [
@@ -77,7 +77,9 @@ const places: Record<string, [what: string, ...names: (string | RegExp)[]][]> =
       ["telemetry", "Newest readings"],
       ["evidence of links", "Who hears whom"],
     ],
-    [`/topology${mesh}`]: [["the graph", "Show as a table", "Show every line"]],
+    [`/topology${mesh}`]: [
+      ["the graph", "Show as a table", "All known connections"],
+    ],
     [`/traffic${mesh}`]: [
       ["statistics", "Who sent the most", "Packets over time"],
       ["the packet list", "Single packets"],
@@ -236,7 +238,9 @@ test("keeps a place for every function of the first interface", async ({
         page.locator("#main").getByRole("heading", { level: 1 }),
       ).toBeVisible();
       await settled(page);
-      const advanced = page.locator("#main details.advanced:visible");
+      const advanced = page
+        .locator("#main details.advanced:visible")
+        .or(page.locator("details").filter({ has: legendButton(page) }));
       for (const [what, ...names] of functions)
         for (const name of names)
           await expect(async () => {

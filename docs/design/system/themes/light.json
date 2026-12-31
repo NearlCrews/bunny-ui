@@ -39,8 +39,11 @@
       "800": "#063e6f",
       "900": "#062f54"
     },
-    "violet": {
-      "700": "#6a35c9"
+    "cobalt": {
+      "700": "#0b2f9c"
+    },
+    "copper": {
+      "600": "#a3590a"
     },
     "terrain": {
       "land": "#f7f5f0",
@@ -137,8 +140,10 @@
       "building": "{palette.terrain.building}",
       "road": "{palette.terrain.road}",
       "border": "{palette.terrain.border}",
-      "line": "{palette.leaf.800}",
-      "lineMqtt": "{palette.violet.700}",
+      "line": "{palette.ink.900}",
+      "lineOpened": "{palette.leaf.600}",
+      "lineOther": "{palette.cobalt.700}",
+      "lineTrace": "{palette.copper.600}",
       "place": "{palette.terrain.place}",
       "waterName": "{palette.terrain.waterName}",
       "labelHalo": "{palette.terrain.land}"

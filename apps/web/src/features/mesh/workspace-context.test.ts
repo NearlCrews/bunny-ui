@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "../../shared/types";
+import { heardWithin } from "./heard-within";
 import { emptyFilters } from "./query";
+import type { Workspace } from "./types";
 import {
+  buildWorkspaceScene,
   emptyWorkspaceContext,
   parseWorkspaceUrl,
   serializeWorkspaceSearch,
@@ -346,5 +349,86 @@ describe("a page of one radio", () => {
     expect(parsed.sanitized).toBe(true);
     expect(parsed.context.selection).not.toHaveProperty("tool");
     expect(href(search)).not.toContain("selected_page");
+  });
+});
+
+describe("the scene of a workspace answer", () => {
+  const answer = (links_truncated: boolean) =>
+    ({
+      nodes: ["a", "b"].map((id) => ({
+        id,
+        name: id,
+        protocol: "meshtastic",
+        own_source_id: id === "a" ? "source" : null,
+        last_heard:
+          id === "a" ? "2026-12-29T11:59:00Z" : "2026-12-29T01:00:00Z",
+      })),
+      links: [
+        {
+          id: "ab",
+          transmitter: "b",
+          receiver: "a",
+          reporter: "a",
+          evidence: "reported_neighbor",
+          observed_at: "2026-12-29T01:00:00Z",
+        },
+      ],
+      range: { since: "2026-12-28T12:00:00Z", until: "2026-12-29T12:00:00Z" },
+      statistics: {},
+      bounds: { nodes_truncated: false, links_truncated, total_links: 12_000 },
+    }) as unknown as Workspace;
+  const build = (
+    data: Workspace | null,
+    reporter: string | null = null,
+    loaded?: number,
+  ) =>
+    buildWorkspaceScene(
+      data,
+      null,
+      null,
+      undefined,
+      null,
+      reporter,
+      false,
+      undefined,
+      loaded,
+    );
+
+  it("counts the reports only when the server left some out", () => {
+    expect(build(null).reports).toBeUndefined();
+    expect(build(answer(false)).reports).toBeUndefined();
+    expect(build(answer(true)).reports).toEqual({ loaded: 1, total: 12_000 });
+  });
+
+  it("counts what the server sent, whatever this browser hides", () => {
+    const quiet = heardWithin(answer(true), 1);
+    expect(quiet.links).toEqual([]);
+    expect(build(quiet, null, 10_000).reports).toEqual({
+      loaded: 10_000,
+      total: 12_000,
+    });
+  });
+
+  it("does not count on the page of what one radio reported", () => {
+    const scene = build(answer(true), "a", 10_000);
+    expect(scene.focusedReporter).toBe("a");
+    expect(scene.links).toHaveLength(1);
+    expect(scene.reports).toBeUndefined();
+  });
+
+  it("hands on the choice for all lines, which the address never holds", () => {
+    for (const choice of [null, true, false])
+      expect(buildWorkspaceScene(answer(false), "b", choice).showAllLinks).toBe(
+        choice,
+      );
+    expect(
+      parseWorkspaceUrl("?lines=all&selected_kind=node&selected=b"),
+    ).toMatchObject({ sanitized: true });
+    expect(
+      serializeWorkspaceSearch({
+        filters: emptyFilters(),
+        selection: { kind: "node", id: "b" },
+      }),
+    ).toBe("?selected_kind=node&selected=b");
   });
 });

@@ -62,4 +62,31 @@ describe("production frame acknowledgment", () => {
     progress.fail("After disposal");
     expect(report).toHaveBeenCalledOnce();
   });
+  it("reports what the legend says about the lines, and each change of it", () => {
+    expect(initialState).toMatchObject({
+      showsAll: false,
+      drawableLinkCount: 0,
+      hasOwn: false,
+    });
+    const report = vi.fn();
+    const progress = new FrameProgress(report);
+    const context = new Context();
+    const counts = { showsAll: true, drawableLinkCount: 4, hasOwn: false };
+    const frame = (next: typeof counts) =>
+      progress.frame(1, 4, 10, context, "Same frame", undefined, next);
+    frame(counts);
+    frame({ ...counts });
+    expect(report).toHaveBeenCalledOnce();
+    expect(report).toHaveBeenLastCalledWith(expect.objectContaining(counts));
+    for (const change of [
+      { showsAll: false },
+      { drawableLinkCount: 9 },
+      { hasOwn: true },
+    ]) {
+      Object.assign(counts, change);
+      frame({ ...counts });
+      expect(report).toHaveBeenLastCalledWith(expect.objectContaining(counts));
+    }
+    expect(report).toHaveBeenCalledTimes(4);
+  });
 });

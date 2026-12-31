@@ -66,6 +66,7 @@
   onMount(() => {
     const own = createPacketPlayer(
       overlay,
+      (id) => radios.own(id),
       (id) => {
         const movement = started.get(id);
         started.delete(id);

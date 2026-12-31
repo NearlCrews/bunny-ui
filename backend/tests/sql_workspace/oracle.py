@@ -19,6 +19,7 @@ from bunnyui.storage.source_tables import (
     SourceConfigurationRow,
     SourceHealthRow,
 )
+from bunnyui.storage.workspace_details import connected_radios
 from sqlalchemy import select
 
 
@@ -77,6 +78,8 @@ def expected_workspace(database: Database, query: WorkspaceQuery, now: datetime)
             removals=removals,
             fixture=state.fixture_mode,
             configured_networks=tuple(session.scalars(select(NetworkRow.id))),
+            # Settings and authored receptions name these radios. The domain only uses them.
+            own=frozenset(connected_radios(session, state.fixture_mode)),
         )
 
 

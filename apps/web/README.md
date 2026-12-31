@@ -95,7 +95,7 @@ Server expiry and explicit logout notify every attached tab. Expiry keeps the vi
 - Setup and sign-in: `Setup token`, `Username`, and `Password` labels; `Create owner account` and `Sign in` actions.
 - Workspace: `[data-testid="foundation-workspace"]` exposes `data-stream-state` and the non-secret `data-snapshot-cursor`.
 - Places: `nav[aria-label="Main"]` holds `Map`, `Messages`, `Ask`, and `Settings`. A page below a place shows one link back instead. Settings lists `Connections`, `Alerts`, `Phone app`, `Appearance`, and `Account`, and its section `Advanced: expert views, rules, and sharing` lists the rest. The permissions of the account govern which pages it can open.
-- Map options: the section `Filters, lines, and time` at the end of Map and Topology. All radios, Traffic, and Links show the filters above the list.
+- Map options: the section `Filters and time` at the end of Map and Topology. `Map legend` or `Graph legend` in the toolbar holds `All known connections`, and on the map `Radio lines` and `MQTT lines`. All radios, Traffic, and Links show the filters above the list.
 - Radio selection: native row buttons with `aria-pressed`; `Watch` or `Stop watching` queues metadata work.
 - Access: `New key` opens `/settings/access/new`. Its form has `Name of the program`, permission checkboxes, `Stops working at (UTC)`, and `Make key`. The new key then appears once in `#issued-token`, with `Copy` and `I saved this key`. `Remove` opens a native modal dialog.
 - Catalog: `/catalog`, `Run local example`, `Reset example`, and `Open confirmation` are genuinely local interactions.

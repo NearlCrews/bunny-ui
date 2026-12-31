@@ -6,9 +6,9 @@ import { createPacketPlayer } from "./packet-player";
 vi.mock("./colors", () => ({
   rendererColors: () => ({
     line: "line",
-    lineMqtt: "mqtt line",
+    lineOther: "other line",
+    lineTrace: "trace line",
     backplate: "edge",
-    muted: "muted",
   }),
 }));
 vi.mock("../shared/theme", () => ({ onThemeChange: () => () => {} }));
@@ -24,6 +24,10 @@ let canvas: {
   strokes: Set<string>;
   widths: Set<number>;
   mqttWidths: Set<number>;
+  /** The color and the place of every question mark. */
+  questions: Set<string>;
+  /** The color and the width of every stroke around a circle. */
+  rings: string[];
 };
 let rest: ((resting: boolean) => void) | null = null;
 
@@ -47,6 +51,7 @@ const overlay = (): MapOverlay => ({
   calm: () => {},
   reveal: vi.fn(),
 });
+const isOwn = (id: string): boolean => id === "a";
 const flight = (id: string, to = "b", known = true): Flight => ({
   id,
   origin: "a",
@@ -82,20 +87,28 @@ beforeEach(() => {
       let color = "";
       let dashes: number[] = [];
       let width = 0;
+      let fill = "";
+      let round = false;
       const context = new Proxy(
         {},
         {
-          get: (_target, name) => (value: unknown) => {
+          get: (_target, name) => (value: unknown, x: unknown) => {
             if (name === "setLineDash") dashes = value as number[];
+            if (name === "beginPath") round = false;
+            if (name === "arc") round = true;
+            if (name === "fillText") canvas.questions.add(`${fill} ${x}`);
             if (name !== "stroke") return;
+            if (round) canvas.rings.push(`${color} ${width}`);
             canvas.drawn += 1;
             canvas.strokes.add(`${color} ${dashes.join(" ")}`.trim());
-            if (color === "line" || color === "muted") canvas.widths.add(width);
-            if (color === "mqtt line" && dashes[0] === 0)
-              canvas.mqttWidths.add(width);
+            if (color !== "edge") {
+              if (dashes[0] === 0) canvas.mqttWidths.add(width);
+              else canvas.widths.add(width);
+            }
           },
           set: (_target, name, value: string | number) => {
             if (name === "strokeStyle") color = String(value);
+            if (name === "fillStyle") fill = String(value);
             if (name === "lineWidth") width = Number(value);
             return true;
           },
@@ -108,6 +121,8 @@ beforeEach(() => {
           strokes: new Set<string>(),
           widths: new Set<number>(),
           mqttWidths: new Set<number>(),
+          questions: new Set<string>(),
+          rings: [] as string[],
           clientWidth: 400,
           clientHeight: 300,
           setAttribute: () => {},
@@ -133,7 +148,7 @@ async function run(milliseconds: number): Promise<number> {
 
 it("draws a packet with its record, and then stops completely", async () => {
   const started: string[] = [];
-  const player = createPacketPlayer(overlay(), (id) => started.push(id));
+  const player = createPacketPlayer(overlay(), isOwn, (id) => started.push(id));
   expect(await run(500)).toBe(0);
   player.play(flight("one", "b", false));
   await run(500);
@@ -149,7 +164,7 @@ it("draws a packet with its record, and then stops completely", async () => {
 
 it("moves at most three packets, and lets at most five wait", async () => {
   const started: string[] = [];
-  const player = createPacketPlayer(overlay(), (id) => started.push(id));
+  const player = createPacketPlayer(overlay(), isOwn, (id) => started.push(id));
   const taken = Array.from({ length: 12 }, (_, index) =>
     player.play({
       id: String(index),
@@ -176,7 +191,7 @@ it("moves at most three packets, and lets at most five wait", async () => {
 
 it("shows the whole path without movement when the device asks for less", async () => {
   lessMotion = true;
-  const player = createPacketPlayer(overlay(), () => {});
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
   player.play(flight("one"));
   expect(await run(1_000)).toBeLessThanOrEqual(2);
   expect(canvas.dataset.paths).toBe("a to b");
@@ -186,7 +201,7 @@ it("shows the whole path without movement when the device asks for less", async 
 });
 
 it("points to an asked radio until it answers, or for a minute", async () => {
-  const player = createPacketPlayer(overlay(), () => {});
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
   const ask = (id: string): Flight => ({
     id,
     origin: "a",
@@ -216,7 +231,7 @@ it("points to an asked radio until it answers, or for a minute", async () => {
 
 it("names the drawn request until the answer finishes or the request expires", async () => {
   const visible = vi.fn();
-  const player = createPacketPlayer(overlay(), () => {}, visible);
+  const player = createPacketPlayer(overlay(), isOwn, () => {}, visible);
   const request = { id: "request", origin: "a", asks: "c", steps: [] };
   player.play(request);
   await run(5_000);
@@ -234,7 +249,7 @@ it("names the drawn request until the answer finishes or the request expires", a
 });
 
 it("keeps a traced route on the map, and draws it again only with the map", async () => {
-  const player = createPacketPlayer(overlay(), () => {});
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
   player.trace({
     from: "a",
     to: "c",
@@ -275,7 +290,7 @@ it("keeps a traced route on the map, and draws it again only with the map", asyn
 });
 
 it("settles a moving traceroute when live playback stops", async () => {
-  const player = createPacketPlayer(overlay(), () => {});
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
   player.trace({
     from: "a",
     to: "c",
@@ -297,12 +312,12 @@ it("settles a moving traceroute when live playback stops", async () => {
 it.each([true, false])(
   "draws each hop of a route by its own way, moving: %s",
   async (moving) => {
-    const player = createPacketPlayer(overlay(), () => {});
+    const player = createPacketPlayer(overlay(), isOwn, () => {});
     const trace = (legs: Leg[]) =>
       player.trace({ from: "a", to: "c", legs, sending: false, moving });
     trace([{ from: "a", to: "b", known: true, snr_db: -1 }]);
     await run(5_000);
-    expect(canvas.strokes).toEqual(new Set(["edge", "line"]));
+    expect(canvas.strokes).toEqual(new Set(["edge", "trace line"]));
     canvas.strokes.clear();
     trace([
       { from: "a", to: "b", known: true, snr_db: -1 },
@@ -315,19 +330,18 @@ it.each([true, false])(
     expect(canvas.strokes).toEqual(
       new Set([
         "edge",
-        "line",
-        "mqtt line",
-        "mqtt line 0 8",
+        "trace line",
+        "trace line 0 8",
         "edge 2 8",
-        "line 2 8",
+        "trace line 2 8",
       ]),
     );
     player.dispose();
   },
 );
 
-it("widens a settled trace with no measured signal when zooming out", async () => {
-  const player = createPacketPlayer(overlay(), () => {});
+it("keeps the color of a settled trace with no measured signal, and widens it when zooming out", async () => {
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
   player.trace({
     from: "a",
     to: "b",
@@ -336,7 +350,7 @@ it("widens a settled trace with no measured signal when zooming out", async () =
     moving: false,
   });
   await run(100);
-  expect(canvas.strokes.has("muted")).toBe(true);
+  expect(canvas.strokes).toEqual(new Set(["edge", "trace line"]));
   expect(Math.max(...canvas.widths)).toBe(3);
   canvas.widths.clear();
   zoom = 10.15;
@@ -358,7 +372,7 @@ it("widens a settled trace with no measured signal when zooming out", async () =
 
 it("keeps the MQTT playback stroke at the route width when zoomed out", async () => {
   zoom = 9;
-  const player = createPacketPlayer(overlay(), () => {});
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
   player.trace({
     from: "a",
     to: "b",
@@ -372,7 +386,7 @@ it("keeps the MQTT playback stroke at the route width when zoomed out", async ()
 });
 
 it("uses the reported signal of each hop to size a settled trace", async () => {
-  const player = createPacketPlayer(overlay(), () => {});
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
   player.trace({
     from: "a",
     to: "c",
@@ -393,7 +407,7 @@ it("uses the reported signal of each hop to size a settled trace", async () => {
 
 it("keeps a requested route visible during and after playback with either traffic line hidden", async () => {
   const mapOverlay = overlay();
-  const player = createPacketPlayer(mapOverlay, () => {});
+  const player = createPacketPlayer(mapOverlay, isOwn, () => {});
   player.setVisibility({ radio: false, mqtt: false });
   player.trace({
     from: "a",
@@ -409,8 +423,8 @@ it("keeps a requested route visible during and after playback with either traffi
   expect(await run(100)).toBeGreaterThan(1);
   expect(canvas.dataset.paths).toBe("a to b, b mqtt c, c unknown a");
   await run(10_000);
-  expect(canvas.strokes.has("mqtt line 0 8")).toBe(true);
-  expect(canvas.strokes.has("line")).toBe(true);
+  expect(canvas.strokes.has("trace line 0 8")).toBe(true);
+  expect(canvas.strokes.has("trace line")).toBe(true);
   for (const flags of [
     { radio: true, mqtt: false },
     { radio: false, mqtt: true },
@@ -420,8 +434,8 @@ it("keeps a requested route visible during and after playback with either traffi
     canvas.strokes.clear();
     await run(100);
     expect(canvas.dataset.paths).toBe("a to b, b mqtt c, c unknown a");
-    expect(canvas.strokes.has("mqtt line 0 8")).toBe(true);
-    expect(canvas.strokes.has("line")).toBe(true);
+    expect(canvas.strokes.has("trace line 0 8")).toBe(true);
+    expect(canvas.strokes.has("trace line")).toBe(true);
   }
   expect(mapOverlay.reveal).toHaveBeenCalledTimes(1);
   player.dispose();
@@ -429,7 +443,7 @@ it("keeps a requested route visible during and after playback with either traffi
 
 it("keeps observations of traceroutes visible while filtering ordinary packets", async () => {
   lessMotion = true;
-  const player = createPacketPlayer(overlay(), () => {});
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
   player.setVisibility({ radio: false, mqtt: false });
   player.play(flight("ordinary"));
   await run(100);
@@ -446,13 +460,13 @@ it("keeps observations of traceroutes visible while filtering ordinary packets",
   });
   await run(1_100);
   expect(canvas.dataset.paths).toBe("a to b, b mqtt c");
-  expect(canvas.strokes.has("mqtt line 0 8")).toBe(true);
+  expect(canvas.strokes.has("trace line 0 8")).toBe(true);
   player.dispose();
 });
 
 it("hides an unclassified question line without dismissing its request caption", async () => {
   const visible = vi.fn();
-  const player = createPacketPlayer(overlay(), () => {}, visible);
+  const player = createPacketPlayer(overlay(), isOwn, () => {}, visible);
   const request = { id: "ask", origin: "a", steps: [], asks: "c" };
   player.setVisibility({ radio: false, mqtt: false });
   player.play(request);
@@ -468,5 +482,96 @@ it("hides an unclassified question line without dismissing its request caption",
   await run(100);
   expect(canvas.dataset.asked).toBe("a to c");
   expect(canvas.strokes.has("line 2 8")).toBe(true);
+  player.dispose();
+});
+
+/** The colors of all strokes but the casing. */
+const lineColors = (): string[] =>
+  [
+    ...new Set(
+      [...canvas.strokes].map((stroke) => stroke.replace(/ [\d. ]+$/, "")),
+    ),
+  ]
+    .filter((color) => color !== "edge")
+    .sort();
+
+it.each([false, true])(
+  "colors an ordinary packet by whether a hop touches an own radio, over MQTT: %s",
+  async (mqtt) => {
+    lessMotion = true;
+    const way = mqtt ? { mqtt: true as const } : {};
+    for (const [origin, from, to, colors] of [
+      ["a", "a", "b", ["line"]],
+      // The ring belongs to the sender, and the hop to both of its ends.
+      ["b", "b", "a", ["line", "other line"]],
+      ["b", "b", "c", ["other line"]],
+      [null, "b", "c", ["other line"]],
+    ] as const) {
+      const player = createPacketPlayer(overlay(), isOwn, () => {});
+      player.play({
+        id: "packet",
+        origin,
+        steps: [[{ from, to, known: true, ...way }]],
+      });
+      await run(100);
+      expect(lineColors()).toEqual(colors);
+      player.dispose();
+    }
+  },
+);
+
+it("uses one color for all of a traceroute, whoever sent it", async () => {
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
+  player.play({
+    id: "trace",
+    traced: true,
+    origin: "b",
+    asks: "a",
+    steps: [
+      [{ from: "b", to: "c", known: true, mqtt: true }],
+      [{ from: "c", to: "a", known: false }],
+    ],
+  });
+  await run(10_000);
+  expect(lineColors()).toEqual(["trace line"]);
+  player.stop();
+  canvas.strokes.clear();
+  player.trace({
+    from: "a",
+    to: "c",
+    legs: null,
+    sending: true,
+    moving: false,
+  });
+  await run(5_000);
+  expect(lineColors()).toEqual(["trace line"]);
+  player.dispose();
+});
+
+it("asks about the way halfway to a traced radio, and not for other requests", async () => {
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
+  player.play({ id: "position", origin: "a", asks: "c", steps: [] });
+  await run(5_000);
+  expect(canvas.questions).toEqual(new Set());
+  expect(lineColors()).toEqual(["line"]);
+  player.stop();
+  player.trace({
+    from: "a",
+    to: "c",
+    legs: null,
+    sending: false,
+    moving: false,
+  });
+  await run(100);
+  expect(canvas.questions).toEqual(new Set(["trace line 100"]));
+  player.dispose();
+});
+
+it("draws a casing under every ring", async () => {
+  lessMotion = true;
+  const player = createPacketPlayer(overlay(), isOwn, () => {});
+  player.play({ id: "packet", origin: "a", steps: [] });
+  await run(100);
+  expect(canvas.rings).toEqual(["edge 7", "line 3"]);
   player.dispose();
 });

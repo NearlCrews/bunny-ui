@@ -1,4 +1,8 @@
-import { createExpression } from "@maplibre/maplibre-gl-style-spec";
+import {
+  createExpression,
+  latest,
+  type StylePropertySpecification,
+} from "@maplibre/maplibre-gl-style-spec";
 import type { FeatureCollection } from "geojson";
 import type {
   LayerSpecification,
@@ -319,8 +323,10 @@ const dark: RendererColors = {
   mark: "#0e1315",
   ring: "#e7ece9",
   fresh: "#72b6a8",
-  line: "#b9c6c0",
-  lineMqtt: "#bda2ff",
+  line: "#ffffff",
+  lineOpened: "#5fe6c4",
+  lineOther: "#6aa0c6",
+  lineTrace: "#fb8a35",
   clusterBorder: "#72b6a8",
   clusterText: "#e7ece9",
   cluster: "#252d2e",
@@ -346,7 +352,10 @@ const light: RendererColors = {
   selected: "#237568",
   inferred: "#555e5a",
   backplate: "#ffffff",
-  line: "#5d6b66",
+  line: "#171c1b",
+  lineOpened: "#00685a",
+  lineOther: "#0b2f9c",
+  stale: "#6d7372",
   cluster: "#e4e9e7",
   text: "#202624",
 };
@@ -629,14 +638,29 @@ describe("map theme changes", () => {
         light.waterName,
       );
       expect(map.setPaintProperty).toHaveBeenCalledWith(
-        "ht-line-good",
+        "ht-line-own",
         "line-color",
         light.line,
       );
       expect(map.setPaintProperty).toHaveBeenCalledWith(
-        "ht-line-mqtt",
+        "ht-line-opened",
         "line-color",
-        light.lineMqtt,
+        light.lineOpened,
+      );
+      expect(map.setPaintProperty).toHaveBeenCalledWith(
+        "ht-line-other",
+        "line-color",
+        light.lineOther,
+      );
+      expect(map.setPaintProperty).toHaveBeenCalledWith(
+        "ht-edge-other",
+        "line-color",
+        light.backplate,
+      );
+      expect(map.setPaintProperty).toHaveBeenCalledWith(
+        "ht-precision-outline",
+        "line-color",
+        light.stale,
       );
       expect(map.setPaintProperty).toHaveBeenCalledWith(
         "ht-precision-fill",
@@ -907,7 +931,7 @@ describe("map interaction, framing, clusters, and labels", () => {
       map.emit("style.load");
       await settle();
       map.queryHandler = (_geometry, options) => {
-        if (options?.layers?.includes("ht-line-strong"))
+        if (options?.layers?.includes("ht-line-other"))
           return [
             {
               properties: { id: "synthetic-link", strength: "strong" },
@@ -921,7 +945,7 @@ describe("map interaction, framing, clusters, and labels", () => {
       expect(selectLink).toHaveBeenCalledWith("synthetic-link");
       expect(select).not.toHaveBeenCalled();
       const edgeQuery = map.queryCalls.find((call) =>
-        call.options?.layers?.includes("ht-line-strong"),
+        call.options?.layers?.includes("ht-line-other"),
       );
       expect(edgeQuery?.geometry).toEqual([
         [92, 192],
@@ -1499,125 +1523,243 @@ describe("groups on the map", () => {
     }
   });
 
-  it("draws a line over MQTT as round dots below the lines by radio", async () => {
-    const { renderer, map } = await open(scene);
-    try {
-      const ids = [...map.layers.keys()];
-      expect(ids.indexOf("ht-line-mqtt")).toBeGreaterThan(
-        ids.indexOf("ht-line-edge"),
-      );
-      expect(ids.indexOf("ht-line-mqtt")).toBeLessThan(
-        ids.indexOf("ht-line-strong"),
-      );
-      expect(map.layers.get("ht-line-mqtt")).toMatchObject({
-        filter: ["==", ["get", "strength"], "mqtt"],
-        layout: { "line-cap": "round" },
-        paint: { "line-color": dark.lineMqtt, "line-dasharray": [0, 1.9] },
-      });
-      expect(map.layers.get("ht-line-good")).toMatchObject({
-        paint: { "line-color": dark.line },
-      });
-    } finally {
-      renderer.dispose();
-    }
-  });
+  type Line = { strength: string; traced?: boolean; selected?: boolean };
+  /** What a layer gives one line, as the library evaluates it. */
+  function lineValue(
+    map: InstanceType<typeof mocks.MockMap>,
+    layer: string,
+    property: string,
+    zoom: number,
+    { traced = false, selected = false, ...line }: Line & object,
+  ): unknown {
+    const { paint, layout } = map.layers.get(layer) ?? {};
+    const value = Object.assign({}, layout, paint) as Record<string, unknown>;
+    const types = Object.assign(
+      {},
+      latest.paint_line,
+      latest.layout_line,
+    ) as unknown as Record<string, StylePropertySpecification>;
+    const parsed = createExpression(value[property], property, types[property]);
+    if (parsed.result === "error")
+      throw new Error(JSON.stringify(parsed.value));
+    return parsed.value.evaluateWithoutErrorHandling(
+      { zoom },
+      { type: 2, properties: { traced, selected, ...line } },
+    );
+  }
 
-  it("narrows settled MQTT strokes and their casing at wide zooms", async () => {
+  it("draws the lines of each owner above their own casing, own lines last", async () => {
     const { renderer, map } = await open(scene);
     try {
-      function width(layer: string, zoom: number, strength: string): number {
-        const paint = map.layers.get(layer)?.paint as Record<string, unknown>;
-        const parsed = createExpression(paint["line-width"], "line-width");
-        if (parsed.result === "error")
-          throw new Error(JSON.stringify(parsed.value));
-        return parsed.value.evaluateWithoutErrorHandling(
-          { zoom },
-          { type: 2, properties: { strength, traced: true, selected: false } },
+      expect(
+        [...map.layers.keys()].filter((id) => /^ht-(edge|line)-/.test(id)),
+      ).toEqual([
+        "ht-edge-other",
+        "ht-line-other",
+        "ht-edge-opened",
+        "ht-line-opened",
+        "ht-edge-own",
+        "ht-line-own",
+      ]);
+      for (const [owner, color] of [
+        ["own", dark.line],
+        ["opened", dark.lineOpened],
+        ["other", dark.lineOther],
+      ] as const) {
+        const only = {
+          filter: ["==", ["get", "owner"], owner],
+          layout: { "line-cap": "round" },
+        };
+        expect(map.layers.get(`ht-edge-${owner}`)).toMatchObject({
+          ...only,
+          paint: { "line-color": dark.backplate },
+        });
+        expect(map.layers.get(`ht-edge-${owner}`)?.paint).not.toHaveProperty(
+          "line-dasharray",
+        );
+        expect(map.layers.get(`ht-line-${owner}`)).toMatchObject({
+          ...only,
+          paint: { "line-color": color },
+        });
+        const order = (line: Line) =>
+          Number(lineValue(map, `ht-line-${owner}`, "line-sort-key", 11, line));
+        const open = order({ strength: "mqtt", selected: true });
+        expect(open).toBeGreaterThan(order({ strength: "strong" }));
+        expect(order({ strength: "strong" })).toBeGreaterThan(
+          order({ strength: "faint" }),
+        );
+        expect(order({ strength: "faint" })).toBeGreaterThan(
+          order({ strength: "mqtt" }),
         );
       }
-      expect(width("ht-line-mqtt", 9, "mqtt")).toBeCloseTo(2.175);
-      expect(width("ht-line-edge", 9, "mqtt")).toBeCloseTo(6.175);
-      expect(width("ht-line-mqtt", 9.725, "mqtt")).toBeCloseTo(2.4);
-      expect(width("ht-line-mqtt", 10.15, "mqtt")).toBeCloseTo(2.625);
-      expect(width("ht-line-mqtt", 11, "mqtt")).toBe(3.8);
-      expect(width("ht-line-edge", 11, "mqtt")).toBe(7.8);
-      expect(width("ht-line-good", 9, "good")).toBe(7.2);
-      expect(width("ht-line-edge", 9, "good")).toBe(11.2);
+      expect(map.layers.get("ht-precision-outline")).toMatchObject({
+        paint: { "line-color": dark.stale },
+      });
     } finally {
       renderer.dispose();
     }
   });
 
-  it("lets the lines step back while the casing stays opaque after a background change", async () => {
+  it("keeps one length of dash on the screen at every width", async () => {
     const { renderer, map } = await open(scene);
     try {
-      const opacity = () =>
-        ["mqtt", "strong", "good", "faint", "unknown"].map(
-          (id) =>
-            (
-              map.layers.get(`ht-line-${id}`)?.paint as
-                | Record<string, unknown>
-                | undefined
-            )?.["line-opacity"],
-        );
-      const softened = Array.from({ length: 5 }, () => [
-        "case",
-        ["get", "selected"],
-        1,
-        0.82,
-      ]);
-      renderer.overlay?.calm(true);
-      expect(opacity()).toEqual(softened);
-      expect(map.layers.get("ht-line-edge")?.paint).not.toHaveProperty(
-        "line-opacity",
+      const lines = ["faint", "unknown", "good", "strong"].flatMap((strength) =>
+        [false, true].flatMap((selected) =>
+          [false, true].map((traced) => ({ strength, selected, traced })),
+        ),
       );
-      map.layers.clear();
-      map.emit("style.load");
-      expect(opacity()).toEqual(softened);
-      expect(map.layers.get("ht-line-edge")?.paint).not.toHaveProperty(
-        "line-opacity",
-      );
-      renderer.overlay?.calm(false);
-      expect(opacity()).toEqual([1, 1, 1, 1, 1]);
+      for (const zoom of [8, 9, 10, 11, 16])
+        for (const line of lines) {
+          const value = (layer: string, property: string) =>
+            lineValue(map, layer, property, zoom, line);
+          const seen = (owner: string) => {
+            const width = Number(value(`ht-line-${owner}`, "line-width"));
+            const [dash = 0, gap = 0] = value(
+              `ht-line-${owner}`,
+              "line-dasharray",
+            ) as number[];
+            // The library drops what is left of a whole number.
+            expect(Number.isInteger(dash + gap)).toBe(true);
+            expect(gap).toBeGreaterThan(1);
+            return {
+              painted: (dash + 1) * width,
+              period: (dash + gap) * width,
+              tolerance: line.selected || line.traced ? 0.37 : 0.09,
+            };
+          };
+          const other = seen("other");
+          const opened = seen("opened");
+          expect(Math.abs(other.period / 16 - 1)).toBeLessThan(other.tolerance);
+          expect(Math.abs(opened.period / 27 - 1)).toBeLessThan(
+            opened.tolerance,
+          );
+          // Whatever the widths, no line of another radio looks like an opened one.
+          expect(other.painted).toBeLessThan(14);
+          expect(opened.painted).toBeGreaterThan(16);
+          expect(value("ht-line-own", "line-dasharray")).toEqual([1_000]);
+        }
     } finally {
       renderer.dispose();
     }
   });
 
-  it("fades an unselected line between half and all of its freshness window", async () => {
+  it("draws round dots over MQTT, and keeps them large enough for their color", async () => {
+    const { renderer, map } = await open(scene);
+    try {
+      const value = (layer: string, zoom: number, traced = true) =>
+        lineValue(map, layer, "line-width", zoom, { strength: "mqtt", traced });
+      for (const owner of ["own", "opened", "other"]) {
+        const layer = `ht-line-${owner}`;
+        for (const zoom of [8, 10, 12])
+          expect(
+            lineValue(map, layer, "line-dasharray", zoom, { strength: "mqtt" }),
+          ).toEqual([0, 2]);
+        expect(value(layer, 11)).toBeCloseTo(3.8);
+        expect(value(layer, 10.15)).toBeCloseTo(2.85);
+        expect(value(layer, 9)).toBeCloseTo(2.47);
+        // The casing shrinks by the same factor.
+        expect(value(`ht-edge-${owner}`, 11)).toBeCloseTo(7.8);
+        expect(value(`ht-edge-${owner}`, 9)).toBeCloseTo(5.07);
+      }
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it("widens a saved hop by radio at wide zooms, and the open line at every zoom", async () => {
+    const { renderer, map } = await open(scene);
+    try {
+      const value = (layer: string, zoom: number, line: Line) =>
+        lineValue(map, layer, "line-width", zoom, line);
+      const hop = { strength: "good", traced: true };
+      expect(value("ht-line-other", 9, hop)).toBeCloseTo(7.2);
+      expect(value("ht-edge-other", 9, hop)).toBeCloseTo(11.2);
+      expect(value("ht-line-other", 11, hop)).toBeCloseTo(3.75);
+      const open = { strength: "faint", selected: true };
+      expect(value("ht-line-own", 9, open)).toBe(5);
+      expect(value("ht-line-own", 9, { strength: "faint" })).toBe(2.5);
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it("lets the lines by radio step back, but neither the casing nor the dots over MQTT", async () => {
+    const { renderer, map } = await open(scene);
+    const layers = ["ht-line-other", "ht-line-opened", "ht-line-own"];
+    const opacity = (line: Line) =>
+      layers.map((id) => lineValue(map, id, "line-opacity", 11, line));
+    const edges = () =>
+      ["other", "opened", "own"].map((owner) =>
+        Object.hasOwn(
+          map.layers.get(`ht-edge-${owner}`)?.paint ?? {},
+          "line-opacity",
+        ),
+      );
+    const stepsBack = () => {
+      expect(opacity({ strength: "good" })).toEqual([0.82, 0.82, 0.82]);
+      expect(opacity({ strength: "good", selected: true })).toEqual([1, 1, 1]);
+      expect(opacity({ strength: "mqtt" })).toEqual([1, 1, 1]);
+      expect(edges()).toEqual([false, false, false]);
+    };
+    try {
+      renderer.overlay?.calm(true);
+      stepsBack();
+      map.layers.clear();
+      map.emit("style.load");
+      stepsBack();
+      renderer.overlay?.calm(false);
+      for (const id of layers)
+        expect(map.layers.get(id)?.paint).toMatchObject({ "line-opacity": 1 });
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it("fades an unselected line by radio between half and all of its freshness window", async () => {
     const { renderer, map } = await open({
       ...scene,
       linkReferenceTime: Date.parse("2026-12-29T01:30:00Z"),
     });
     try {
-      const paint = map.layers.get("ht-line-good")?.paint as Record<
-        string,
-        unknown
-      >;
-      const parsed = createExpression(paint["line-opacity"], "line-opacity");
-      if (parsed.result === "error")
-        throw new Error(JSON.stringify(parsed.value));
-      const opacity = (properties: Record<string, unknown>) =>
-        parsed.value.evaluateWithoutErrorHandling(
-          { zoom: 10 },
-          { type: 2, properties },
-        );
-      expect(
-        opacity({ selected: false, fadeAfter: 0, fadeSeconds: 3600 }),
-      ).toBe(1);
-      expect(
-        opacity({ selected: false, fadeAfter: -1800, fadeSeconds: 3600 }),
-      ).toBeCloseTo(0.86);
-      expect(
-        opacity({ selected: false, fadeAfter: -3600, fadeSeconds: 3600 }),
-      ).toBe(0.72);
-      expect(
-        opacity({ selected: false, fadeAfter: -7200, fadeSeconds: 3600 }),
-      ).toBe(0.72);
-      expect(
-        opacity({ selected: true, fadeAfter: -7200, fadeSeconds: 3600 }),
-      ).toBe(1);
-      expect(opacity({ selected: false })).toBe(1);
+      const opacity = (line: object) =>
+        lineValue(map, "ht-line-own", "line-opacity", 10, {
+          strength: "good",
+          ...line,
+        });
+      expect(opacity({ fadeAfter: 0, fadeSeconds: 3600 })).toBe(1);
+      expect(opacity({ fadeAfter: -1800, fadeSeconds: 3600 })).toBeCloseTo(
+        0.86,
+      );
+      expect(opacity({ fadeAfter: -3600, fadeSeconds: 3600 })).toBe(0.72);
+      const old = { fadeAfter: -7200, fadeSeconds: 3600 };
+      expect(opacity(old)).toBe(0.72);
+      expect(opacity({ ...old, selected: true })).toBe(1);
+      expect(opacity({})).toBe(1);
+      expect(opacity({ ...old, strength: "mqtt" })).toBe(1);
+      renderer.overlay?.calm(true);
+      expect(opacity({ fadeAfter: 0, fadeSeconds: 3600 })).toBe(0.82);
+      expect(opacity({ ...old, strength: "mqtt" })).toBe(1);
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it("centers the open radio again when one of its lines closes", async () => {
+    const opened = { ...scene, selected: "synthetic-a", selectedLink: null };
+    const { renderer, map } = await open(opened);
+    try {
+      renderer.update({ ...opened, selectedLink: "synthetic-link" });
+      await settle();
+      map.jumpTo.mockClear();
+      renderer.update({ ...opened });
+      await settle();
+      expect(map.jumpTo).toHaveBeenCalledWith(
+        expect.objectContaining({ center: [11, 45] }),
+      );
+      map.jumpTo.mockClear();
+      renderer.update({ ...opened, links: [...opened.links] });
+      await settle();
+      expect(map.jumpTo).not.toHaveBeenCalled();
     } finally {
       renderer.dispose();
     }

@@ -74,6 +74,7 @@ describe("the sentence above the list", () => {
       receiver: "b",
       evidence: "neighbor_report",
       snr_db: null,
+      owner: "other" as const,
     },
   ];
   it("counts the radios that the graph leaves out", () => {

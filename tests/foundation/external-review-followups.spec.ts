@@ -10,6 +10,7 @@ import {
 import {
   mapOptions,
   openMapOptions,
+  panControls,
   selectionPanel,
 } from "./workspace-controls";
 
@@ -117,7 +118,7 @@ for (const { width, height } of [
       await tools.focus();
       await page.keyboard.press("Enter");
     }
-    const pan = page.locator(".renderer-controls details");
+    const pan = panControls(page);
     await openWithKeyboard(page, pan);
 
     await page.keyboard.press("Escape");
@@ -149,7 +150,7 @@ for (const { width, height } of [
   }) => {
     await page.setViewportSize({ width, height });
     await openCanvas(page, "/topology");
-    const pan = page.locator(".renderer-controls details");
+    const pan = panControls(page);
     const panSummary = pan.locator("summary");
     const panLeft = page.getByRole("button", {
       name: "Pan graph left",

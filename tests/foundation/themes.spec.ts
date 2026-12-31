@@ -28,6 +28,7 @@ import {
 import {
   openDetails,
   openSettings,
+  panControls,
   radioRow,
   selectionPanel,
 } from "./workspace-controls";
@@ -287,7 +288,7 @@ async function expectKeptView(
     await page.locator(".renderer-canvas canvas").focus();
     await page.keyboard.press("ArrowRight");
   } else {
-    await openDetails(page.locator(".renderer-controls > details"));
+    await openDetails(panControls(page));
     await page
       .getByRole("button", { name: "Pan graph down", exact: true })
       .click();

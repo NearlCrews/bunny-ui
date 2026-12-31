@@ -252,7 +252,7 @@
           <label>
             <input
               type="checkbox"
-              checked={exampleScene.showAllLinks}
+              checked={exampleScene.showAllLinks ?? false}
               onchange={(event) => {
                 if (exampleScene)
                   exampleScene = {

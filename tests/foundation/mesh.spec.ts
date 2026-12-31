@@ -33,6 +33,7 @@ import {
   radioRow,
   selectionHeading,
   selectionPanel,
+  showAllLines,
   showAllRadios,
 } from "./workspace-controls";
 
@@ -734,8 +735,7 @@ test("projects the database scale fixture through the supported API into both re
   const topologyStarted = performance.now();
   await openView(page, "Topology");
   await ready(page, "topology");
-  await openMapOptions(page);
-  await page.getByLabel("Show every line", { exact: true }).check();
+  await showAllLines(page);
   await ready(page, "topology");
   await expect(surface).toHaveAttribute("data-visible-link-count", "5000");
   await expect(page.getByTestId("renderer-status")).toContainText(

@@ -117,10 +117,15 @@ class Context {
 }
 const dark = {
   canvas: "#121719",
+  line: "own line",
+  lineOpened: "opened line",
+  lineOther: "other line",
+  inferred: "guess",
   text: "#e7ece9",
   stale: "#84938f",
 };
 const light = {
+  ...dark,
   canvas: "#ffffff",
   text: "#202624",
   stale: "#6d7372",
@@ -156,7 +161,7 @@ const scene: Scene = {
     },
   ],
   selected: null,
-  showAllLinks: false,
+  showAllLinks: null,
 };
 
 beforeEach(() => {
@@ -297,6 +302,76 @@ describe("topology theme changes", () => {
       renderer.dispose();
     }
   });
+});
+
+describe("lines in the topology", () => {
+  it.each([
+    [3, 2.5, 1.5],
+    [101, 2, 1],
+  ])(
+    "shows with %i lines whose they are, and marks only the selected one",
+    (count, own, others) => {
+      const { renderer, sigma, worker } = fixture();
+      const radios = ["own", "opened", "third", "fourth"];
+      const link = (
+        id: string,
+        from: string,
+        to: string,
+        evidence: string,
+      ) => ({
+        id,
+        transmitter: from,
+        receiver: to,
+        evidence,
+        snr_db: null,
+      });
+      try {
+        renderer.update({
+          ...scene,
+          selected: "opened",
+          selectedLink: "chosen",
+          showAllLinks: true,
+          nodes: radios.map((id) => ({ ...anchor, id, own: id === "own" })),
+          links: [
+            link("mine", "opened", "own", "local_reception"),
+            link("chosen", "opened", "third", "local_reception"),
+            link("guess", "own", "third", "inferred"),
+            ...Array.from({ length: count - 3 }, (_, index) =>
+              link(`extra-${index}`, "own", "fourth", "local_reception"),
+            ),
+            link("far", "third", "fourth", "neighbor_info"),
+            link("open", "fourth", "opened", "neighbor_info"),
+          ].slice(count === 3 ? 0 : 2),
+        });
+        worker.onmessage?.({
+          data: {
+            revision: 2,
+            positions: radios.map((id, x) => [
+              id,
+              { x, y: 0, protocol: "meshtastic" },
+            ]),
+          },
+        });
+        const style = sigma.styles?.edges as unknown as {
+          color: (attributes: object) => string;
+          size: (attributes: object) => number;
+        };
+        const look = (id: string) => {
+          const attributes = sigma.graph.getEdgeAttributes(id);
+          return [style.color(attributes), style.size(attributes)];
+        };
+        expect(look("far")).toEqual(["other line", others]);
+        expect(look("open")).toEqual(["opened line", others]);
+        expect(look("guess")[0]).toBe("guess");
+        if (count === 3) {
+          expect(look("mine")).toEqual(["own line", own]);
+          expect(look("chosen")).toEqual(["opened line", 3]);
+        } else expect(look("extra-0")).toEqual(["own line", own]);
+      } finally {
+        renderer.dispose();
+      }
+    },
+  );
 });
 
 describe("names in the topology", () => {

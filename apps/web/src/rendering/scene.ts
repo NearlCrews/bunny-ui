@@ -1,4 +1,11 @@
-import type { RenderMode, Scene, SceneLink, SceneNode } from "./contracts";
+import type {
+  DrawnLink,
+  LineOwner,
+  RenderMode,
+  Scene,
+  SceneLink,
+  SceneNode,
+} from "./contracts";
 import { spreadNodes } from "./spread";
 import { isLinkTypeVisible } from "./traffic-visibility";
 
@@ -170,8 +177,11 @@ export function prepareScene(scene: Scene, mode: RenderMode) {
   // The graph says who hears whom, and nobody heard a hop over MQTT.
   const eligible =
     mode === "map"
-      ? compatible.filter((link) =>
-          isLinkTypeVisible(isMqttHop(link), scene.trafficVisibility),
+      ? compatible.filter(
+          (link) =>
+            // This page is about these connections, so no choice hides them.
+            scene.focusedReporter ||
+            isLinkTypeVisible(isMqttHop(link), scene.trafficVisibility),
         )
       : settledLinks(compatible).filter((link) => !isMqttHop(link));
   const connected = new Set(
@@ -213,32 +223,41 @@ export function prepareScene(scene: Scene, mode: RenderMode) {
     candidates = [...ordinary.values()];
   }
   const showsAll =
-    scene.showAllLinks ||
+    scene.showAllLinks ??
     candidates.filter(drawable).length <=
       (mode === "map" ? automaticLineLimit : graphLineLimit);
   const isOpen = openLine(scene);
-  // In a large mesh too, a person sees whom their own radio hears.
-  const isOwn = (link: SceneLink): boolean =>
-    mode === "map" &&
-    Boolean(index.get(link.transmitter)?.own || index.get(link.receiver)?.own);
-  const selectedLinks = candidates.filter(
-    (link) =>
-      showsAll ||
-      (mode === "map" && link.requestedNeighbor) ||
-      isOpen(link) ||
-      isOwn(link) ||
-      link.transmitter === scene.selected ||
-      link.receiver === scene.selected,
+  // The ends decide, so the report that wins cannot change whose line it is.
+  const ownerOf = ({ transmitter, receiver }: SceneLink): LineOwner =>
+    index.get(transmitter)?.own || index.get(receiver)?.own
+      ? "own"
+      : transmitter === scene.selected || receiver === scene.selected
+        ? "opened"
+        : "other";
+  /** The person's own lines first, because a limit cuts the end. */
+  const own: DrawnLink[] = [];
+  const near: DrawnLink[] = [];
+  const rest: DrawnLink[] = [];
+  let unplaced = 0;
+  for (const link of candidates) {
+    const owner = ownerOf(link);
+    const isNear =
+      owner === "opened" || Boolean(link.requestedNeighbor) || isOpen(link);
+    if (!showsAll && !isNear && owner !== "own") continue;
+    if (!drawable(link)) unplaced += 1;
+    else
+      (owner === "own" ? own : isNear ? near : rest).push({ ...link, owner });
+  }
+  const available = [own, near, rest].flatMap((group) =>
+    group.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
   );
-  const available = selectedLinks.filter(drawable);
-  available.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const links = available.slice(0, edgeLimit);
   const missingPositions = [...index.values()].filter(
     (node) => !hasPosition(node),
   ).length;
   const isolated = index.size - connected.size;
   const messages = [
-    `Showing ${links.length.toLocaleString()} of ${count(available.length, "line", "lines")}${showsAll ? "" : mode === "map" ? " of your own radio and the one that you chose" : " of the radio or link that you chose"}, at most ${edgeLimit.toLocaleString()} at a time.`,
+    `Showing ${links.length.toLocaleString()} of ${count(available.length, "line", "lines")}${showsAll ? "" : " of your own radio and the one that you chose"}, at most ${edgeLimit.toLocaleString()} at a time.`,
   ];
   if (available.length > edgeLimit)
     messages.push("Filter the radios to see the other lines.");
@@ -246,9 +265,9 @@ export function prepareScene(scene: Scene, mode: RenderMode) {
     messages.push(
       `${count(missingPositions, "radio has", "radios have")} no place on the map. The list shows every radio.`,
     );
-  if (mode === "map" && selectedLinks.length > available.length)
+  if (mode === "map" && unplaced)
     messages.push(
-      `${count(selectedLinks.length - available.length, "link leads", "links lead")} to a radio that has no place on the map.`,
+      `${count(unplaced, "link leads", "links lead")} to a radio that has no place on the map.`,
     );
   if (mode === "topology" && isolated)
     messages.push(
@@ -276,6 +295,10 @@ export function prepareScene(scene: Scene, mode: RenderMode) {
     /** Radios that this mode does not draw. */
     leftOut: index.size - nodes.length,
     incompatible,
+    showsAll,
+    /** Before the limit of lines at a time. */
+    drawableLinkCount: available.length,
+    hasOwn: scene.nodes.some((node) => node.own),
     message: messages.join(" "),
   };
 }

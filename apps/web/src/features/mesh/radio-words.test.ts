@@ -302,10 +302,24 @@ describe("who hears whom", () => {
   it("claims only the directions that were heard", () => {
     expect(say(link(3))).toBe("Barn hears Attic well.");
     expect(say(link(-18))).toBe("Barn hears Attic only faintly.");
-    expect(say(link(null))).toBe("Barn hears Attic.");
     expect(say(link(3), back(1))).toBe("Attic and Barn hear each other well.");
     expect(say(link(3), back(-18))).toBe(
       "Barn hears Attic well. Attic hears Barn only faintly.",
+    );
+  });
+
+  it("says when no signal is known, and in which direction", () => {
+    expect(say(link(-4))).toBe("Barn hears Attic.");
+    expect(say(link(-4), back(-6))).toBe("Attic and Barn hear each other.");
+    expect(say(link(null))).toBe("Barn hears Attic. The signal is unknown.");
+    expect(say(link(null), back(null))).toBe(
+      "Attic and Barn hear each other. The signal is unknown.",
+    );
+    expect(say(link(null), back(-6))).toBe(
+      "Attic and Barn hear each other. The signal from Attic to Barn is unknown.",
+    );
+    expect(say(link(3), back(null))).toBe(
+      "Barn hears Attic well. Attic hears Barn. The signal from Barn to Attic is unknown.",
     );
   });
 

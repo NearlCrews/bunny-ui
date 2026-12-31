@@ -102,14 +102,7 @@ function point(position?: Position) {
 function sample() {
   if (!map.getLayer("ht-clusters")) return null;
   const line = map
-    .queryRenderedFeatures(undefined, {
-      layers: [
-        "ht-line-strong",
-        "ht-line-good",
-        "ht-line-unknown",
-        "ht-line-faint",
-      ],
-    })
+    .queryRenderedFeatures(undefined, { layers: ["ht-line-opened"] })
     .find((feature) => feature.geometry.type === "LineString");
   if (
     line?.geometry.type !== "LineString" ||

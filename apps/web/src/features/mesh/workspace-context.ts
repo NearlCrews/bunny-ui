@@ -331,12 +331,14 @@ export function workspaceHref(
 export function buildWorkspaceScene(
   data: Workspace | null,
   selected: string | null,
-  showAllLinks: boolean,
+  showAllLinks: boolean | null,
   looks: ReadonlyMap<string, unknown> = new Map(),
   selectedLink: string | null = null,
   reporter: string | null = null,
   liveLinkAges = false,
   requestedNeighbors: ReadonlyMap<string, RequestedNeighbors> = new Map(),
+  /** What the server sent. A filter here or the opened radio changes `data`. */
+  loadedReports = data?.links.length ?? 0,
 ): Scene {
   const nodes: Scene["nodes"] =
     data?.nodes.flatMap((item) =>
@@ -407,6 +409,10 @@ export function buildWorkspaceScene(
     selectedLink,
     showAllLinks,
     ...(data ? { linkReferenceTime: until, liveLinkAges } : {}),
+    // Every connection that one radio reported is here, also in a cut answer.
+    ...(data?.bounds.links_truncated && !reporter
+      ? { reports: { loaded: loadedReports, total: data.bounds.total_links } }
+      : {}),
     ...(reporter ? { focusedReporter: reporter } : {}),
   };
 }

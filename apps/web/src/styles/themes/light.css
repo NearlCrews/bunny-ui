@@ -57,8 +57,10 @@
   --color-map-building: #ebe7df;
   --color-map-road: #dcd6ca;
   --color-map-border: #c3bcae;
-  --color-map-line: #03483e;
-  --color-map-lineMqtt: #6a35c9;
+  --color-map-line: #171c1b;
+  --color-map-lineOpened: #00685a;
+  --color-map-lineOther: #0b2f9c;
+  --color-map-lineTrace: #a3590a;
   --color-map-place: #55524a;
   --color-map-waterName: #1f527a;
   --color-map-labelHalo: #f7f5f0;

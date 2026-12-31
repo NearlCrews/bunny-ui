@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import LineSample from "../../../rendering/LineSample.svelte";
   import { dateTime } from "../../../shared/format";
   import { turnOnSending } from "../../../shared/sending";
   import Advanced from "../../../ui/Advanced.svelte";
@@ -88,17 +89,6 @@
   }
 </script>
 
-<!-- The words say it too, so this only shows which line on the map it is. -->
-{#snippet lineSample(mqtt: boolean)}
-  <svg
-    class={["line-sample", { "over-mqtt": mqtt }]}
-    viewBox="0 0 28 16"
-    aria-hidden="true"
-  >
-    <path d="M3.5 8H24.5" />
-  </svg>
-{/snippet}
-
 <h2 tabindex="-1" bind:this={heading}>Route</h2>
 <div role="status">
   {#if text && !trace.sendingPaused}<p class="metadata">{text}</p>{/if}
@@ -107,9 +97,13 @@
       {#each trace.routes as route (route.direction)}
         {const signals = $derived(routeSignals(route, nameOf))}
         <li>
-          {#if !signals.length}{@render lineSample(true)}{/if}{line(route)}
+          {#if !signals.length}<LineSample
+              lines={["trace"]}
+              mqtt
+              length={28}
+            />{/if}{line(route)}
           {#each signals as { text, mqtt }, index (index)}<p class="metadata">
-              {@render lineSample(mqtt)}{text}
+              <LineSample lines={["trace"]} {mqtt} length={28} />{text}
             </p>{/each}
         </li>
       {/each}

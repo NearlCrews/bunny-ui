@@ -67,19 +67,15 @@ a.packet-note:hover {
   margin: 0;
 }
 .line-sample {
-  inline-size: 1.75rem;
+  flex: none;
   block-size: 1rem;
   margin-inline-end: var(--space-3);
   fill: none;
-  stroke: var(--color-map-line);
   stroke-linecap: round;
-  stroke-width: 4;
   vertical-align: -0.1875rem;
 }
-.line-sample.over-mqtt {
-  stroke: var(--color-map-lineMqtt);
-  stroke-dasharray: 0 7;
-  stroke-width: 4.5;
+.line-sample path {
+  stroke: var(--line, currentcolor);
 }
 @media (max-width: 47.999rem) {
   .renderer-notifications {
@@ -140,8 +136,7 @@ a.packet-note:hover {
   }
 }
 @media (forced-colors: active) {
-  .line-sample,
-  .line-sample.over-mqtt {
+  .line-sample path {
     stroke: CanvasText;
   }
   .packet-note {

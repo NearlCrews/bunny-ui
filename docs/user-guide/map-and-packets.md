@@ -4,7 +4,7 @@ Open **Map** to see radios with reported positions. Select a marker for the last
 
 On a phone, tapping a radio opens its details and centers it in the visible map above the sheet. Tap open map space to collapse the sheet. The menu button brings back the same page, including any edits. On a wider screen, clicking open map space clears a selected radio or link. Right-click the map, touch and hold it, or focus it and press Enter, for **Center here** and **Show all radios**. To place a radio, open its **Place on the map** page, then click or tap where it belongs.
 
-Use **Hide menu** at the top of the panel to see more of the map. Use the menu icon in the upper corner to restore the page you were on. Selecting a radio or link opens the panel again. When you inspect a radio or link, or expand the sheet, open **Tools** for zoom, traffic lines, and playback. Tap the map credit button to read the map sources. When alerts need a look, the **Alerts** shortcut shows how many and opens the list directly.
+Use **Hide menu** at the top of the panel to see more of the map. Use the menu icon in the upper corner to restore the page you were on. Selecting a radio or link opens the panel again. When you inspect a radio or link, or expand the sheet, open **Tools** for zoom, the legend, and playback. Tap the map credit button to read the map sources. When alerts need a look, the **Alerts** shortcut shows how many and opens the list directly.
 
 A **Public key needs review** alert names the radio. **Open radio** takes you to its **Public key** page. Compare the keys with the one the radio's owner sees in their app before choosing which to trust.
 
@@ -12,35 +12,47 @@ A **Public key needs review** alert names the radio. **Open radio** takes you to
 
 Select a line to see the two radios and the evidence behind it. A local reception records which receiver heard the packet. A neighbor report describes a link as one radio reported it. Check the direction, report time, and signal before drawing a conclusion about how the radios can hear each other.
 
-Thicker radio lines show a stronger reported signal. For a link with measurements in both directions, the map uses the weaker of the two latest directional readings. Select a line for its summary and observation time. Open **Advanced connection details** for signal readings in dB. A neutral gray line indicates a radio link with no reported signal. A violet dotted hop went over MQTT. Zoom out and the dotted network lines get thinner, with a dark outline to keep them legible.
+Open **Map legend** in the map toolbar to see what each line looks like:
 
-Older links fade after half their freshness window. Direct links start fading after one hour and reach their faintest at two hours. Traceroute hops fade from 12 to 24 hours. Neighbor reports use the reporting interval when it is available and fade from 6½ to 13 hours otherwise. Open a line to see it at full contrast.
+- A solid black line, or a white one in the dark theme, belongs to one of your own radios. These are the radios you connected to BunnyUI.
+- Long green dashes belong to a radio you open. They stay while you look at one of its lines.
+- Short blue dashes are lines between other radios.
+- Round dots are a hop over MQTT, in the color of the radio they belong to.
+- An orange line with arrows is a traceroute.
 
-Open **Filters, lines, and time** to change the radios or time period. These filters also apply to the lists of radios and links and to **Traffic**. On a large mesh, **Show every line** expands the view beyond the links of your own radio and the one you opened.
+A line between your radio and any other one always counts as yours. **Graph legend** explains the lines under **Topology**. There, a broken line is a neighbor report, a route hop, or a guess.
 
-## Choose which traffic lines to show
+Thicker radio lines show a stronger reported signal. For a link with measurements in both directions, the map uses the weaker of the two latest directional readings. Select a line for its summary and observation time. Open **Advanced connection details** for signal readings in dB. When no signal was reported, the summary says that it is unknown. Zoom out and the dotted lines get thinner, with an outline to keep them legible.
 
-Open **Show traffic lines** in the map toolbar. Switch **Radio lines** and **MQTT lines** on or off independently. The choices apply to network links and ordinary packet paths. Radio markers and traceroute playback stay visible with both switches off. A route you opened stays on the map after its animation while you inspect it. BunnyUI remembers your choice in this browser. Select **Reset** to show both again. Move your pointer over a toolbar button or focus it with the keyboard for a short description.
+Older radio links fade after half their freshness window. Direct links start fading after one hour and reach their faintest at two hours. Traceroute hops fade from 12 to 24 hours. Neighbor reports use the reporting interval when it is available and fade from 6½ to 13 hours otherwise. Dots do not fade. Open a line to see it at full contrast and to read its age.
 
-![The Show traffic lines control on a fictional map, with Radio lines and MQTT lines both switched on](media/traffic-controls.webp)
+Open **Filters and time** to change the radios or time period. These filters also apply to the lists of radios and links and to **Traffic**.
+
+## Choose which lines to show
+
+Open **Map legend** and turn on **All known connections** to see the lines between other radios too. They cover the time period and filters you chose. Turn it off to see only the lines of your own radios, the radio you open, and reports you asked for. Until you use the switch, a map of up to 25 lines shows all of them, and a larger one shows only the near ones. **Graph legend** has the same switch, and there the limit is 500 lines. BunnyUI draws at most 5,000 lines, with yours first.
+
+Switch **Radio lines** and **MQTT lines** on or off independently. The choices apply to network links and ordinary packet paths. Radio markers and traceroute playback stay visible with both switches off. A route you opened stays on the map after its animation while you inspect it. BunnyUI remembers your choices in this browser. Select **Reset** to return to the first settings. Move your pointer over a toolbar button or focus it with the keyboard for a short description.
+
+![The Map legend on a fictional map, with a sample of each line and the switches for the lines to show](media/traffic-controls.webp)
 
 ## Watch recent packets
 
 Use **Show packets** in the map controls, just above **Pause live updates**. A short note describes the packet as it moves. Select the note to open **Latest packets**, which lists recent notable traffic with its times. For a longer view, open **Traffic** under **Settings → Advanced: expert views, rules, and sharing**. **Pause live updates** holds the map in place. BunnyUI follows your device's reduced-motion setting and shows the whole reported path together.
 
-The animation shows the order of observations and hops. A solid path shows a reported radio hop. Violet dots show a hop over MQTT. A dotted path with a question mark indicates unnamed relays. When BunnyUI cannot tell which transport a path used, the path appears with both switches on. Open the packet or radio details to read that evidence as text.
+The animation shows the order of observations and hops. A solid path shows a reported radio hop. Round dots show a hop over MQTT. A path that touches your radio has the color of your own lines, and any other path has the color of other radios. A dotted path with a question mark indicates unnamed relays. When BunnyUI cannot tell which transport a path used, the path appears with both switches on. Open the packet or radio details to read that evidence as text.
 
 ## Trace a route
 
 1. Open the destination radio on the map. Choose **Send traceroute over radio** or **Send traceroute over MQTT** to review the sending radio and channel. Confirm with **Send traceroute**. This uses airtime.
-2. While BunnyUI waits for an answer, the dotted line points to the radio you asked. When a reply includes a route, **There** and **Back** list the directions and any available signal readings. A reading can be negative, as in the example below. **Signal unknown** means no measurement was reported for that hop. Open **Hop evidence** for the receiver, observation time, and connection that provided each direction. A relay without a display name appears by its `!xxxxxxxx` ID, which you can search for in **All radios**. A hop that did not report an ID appears as unknown. Missing positions can leave gaps in the drawn route. The route lines grow thicker as you zoom out.
+2. While BunnyUI waits for an answer, a dotted orange line with a question mark points to the radio you asked. When a reply includes a route, **There** and **Back** list the directions and any available signal readings. A reading can be negative, as in the example below. **Signal unknown** means no measurement was reported for that hop. Open **Hop evidence** for the receiver, observation time, and connection that provided each direction. A relay without a display name appears by its `!xxxxxxxx` ID, which you can search for in **All radios**. A hop that did not report an ID appears as unknown. Missing positions can leave gaps in the drawn route. The route lines grow thicker as you zoom out.
 3. Use **Show it again** to replay the saved route, **Send it again** to review a new request, or **More about this radio → Compare routes** to compare saved replies. Comparing and replaying use only records BunnyUI already has.
 
 Choose a Meshtastic channel the destination radio shares. The channel is part of the request whether it travels by radio or through MQTT. It leaves your radio's LoRa frequency and modem preset as configured. An MQTT path also needs gateways that forward the chosen channel. [Meshtastic channel settings](https://meshtastic.org/docs/configuration/radio/channels/) · [MQTT channel forwarding](https://meshtastic.org/docs/software/integrations/mqtt/)
 
 ![A traceroute from Hilltop Base to Lake Station. The panel lists the outbound and return hops and labels the MQTT hop.](media/packet-movement.webp)
 
-The route from Hilltop Base passes through Pine Ridge and Mill Relay. The final hop to Lake Station uses MQTT and appears as violet dots. The panel lists the return path through Creek Gate.
+The route from Hilltop Base passes through Pine Ridge and Mill Relay. The final hop to Lake Station uses MQTT and appears as dots. The panel lists the return path through Creek Gate.
 
 <details>
 <summary>Show the traceroute animation</summary>

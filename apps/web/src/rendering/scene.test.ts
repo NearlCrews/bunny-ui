@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Scene, SceneNode } from "./contracts";
+import type { Scene, SceneLink, SceneNode } from "./contracts";
 import { rendererFixture } from "./fixtures";
 import { lineStrength } from "./link-signal";
 import {
@@ -55,13 +55,14 @@ describe("renderer evidence admission", () => {
         },
       ],
       selected: "a",
-      showAllLinks: false,
+      showAllLinks: null,
     };
     const map = prepareScene(scene, "map");
-    expect(map.links).toEqual(scene.links);
+    const drawn = scene.links.map((link) => ({ ...link, owner: "opened" }));
+    expect(map.links).toEqual(drawn);
     const [a, b] = map.nodes.map((item) => item.position);
     expect(a).not.toEqual(b);
-    expect(prepareScene(scene, "topology").links).toEqual(scene.links);
+    expect(prepareScene(scene, "topology").links).toEqual(drawn);
     expect(scene.links[0]?.snr_db).toBe(0);
   });
 
@@ -71,7 +72,7 @@ describe("renderer evidence admission", () => {
         nodes: [{ ...node("a", "meshcore"), ...extra }],
         links: [],
         selected: selected ? "a" : null,
-        showAllLinks: false,
+        showAllLinks: null,
       };
       const prepared = prepareScene(scene, "map");
       return [false, true].flatMap((fixed) =>
@@ -180,7 +181,7 @@ describe("renderer evidence admission", () => {
       links,
       selected: null,
       selectedLink: "there",
-      showAllLinks: false,
+      showAllLinks: null,
     };
     const drawn = (shown: Scene) =>
       linkData(shown, prepareScene(shown, "map")).features.map(
@@ -188,8 +189,20 @@ describe("renderer evidence admission", () => {
       );
     // To open the hop over MQTT marks the line that stands for both radios.
     expect(drawn(scene)).toEqual([
-      { id: "alone", strength: "mqtt", traced: true, selected: false },
-      { id: "old radio", strength: "unknown", traced: false, selected: true },
+      {
+        id: "old radio",
+        owner: "other",
+        strength: "unknown",
+        traced: false,
+        selected: true,
+      },
+      {
+        id: "alone",
+        owner: "other",
+        strength: "mqtt",
+        traced: true,
+        selected: false,
+      },
     ]);
   });
 
@@ -282,7 +295,7 @@ describe("renderer evidence admission", () => {
         snr_db: 0,
       })),
       selected: null,
-      showAllLinks: false,
+      showAllLinks: null,
     });
     expect(automaticLineLimit).toBe(25);
     expect(prepareScene(star(25), "map").links).toHaveLength(25);
@@ -309,7 +322,7 @@ describe("renderer evidence admission", () => {
       evidence: "reported_neighbor",
       snr_db: 0,
     }));
-    const scene = { nodes, links, selected: null, showAllLinks: false };
+    const scene = { nodes, links, selected: null, showAllLinks: null };
     expect(prepareScene(scene, "map").links.map(({ id }) => id)).toEqual([
       "l0",
       "l1",
@@ -358,7 +371,7 @@ describe("renderer evidence admission", () => {
     // Both directions, so that each side of the crossing is checked.
     const features = linkData(scene, {
       ...prepared,
-      links: scene.links,
+      links: scene.links.map((link) => ({ ...link, owner: "other" as const })),
     }).features;
     expect(features).toHaveLength(2);
     const eastbound = features.find(
@@ -366,6 +379,7 @@ describe("renderer evidence admission", () => {
     );
     expect(eastbound?.properties).toEqual({
       id: "eastbound",
+      owner: "other",
       strength: "strong",
       traced: false,
       selected: true,
@@ -396,6 +410,7 @@ describe("renderer evidence admission", () => {
     );
     expect(westbound?.properties).toEqual({
       id: "westbound",
+      owner: "other",
       strength: "unknown",
       traced: false,
       selected: true,
@@ -493,7 +508,7 @@ describe("renderer evidence admission", () => {
       nodes,
       links: [],
       selected: "node-35",
-      showAllLinks: false,
+      showAllLinks: null,
     };
     const prepared = prepareScene(scene, "map");
     const ranked = rankMapLabels(scene, prepared);
@@ -543,14 +558,15 @@ describe("renderer evidence admission", () => {
         snr_db: 2,
       })),
       selected: null,
-      showAllLinks: false,
+      showAllLinks: null,
     });
     const small = graph(graphLineLimit);
     expect(prepareScene(small, "topology").links).toHaveLength(500);
     const large = graph(graphLineLimit + 1);
     const hidden = prepareScene(large, "topology");
     expect(hidden.links).toEqual([]);
-    expect(hidden.message).toContain("of the radio or link that you chose");
+    expect(hidden).toMatchObject({ showsAll: false, drawableLinkCount: 0 });
+    expect(hidden.message).toContain("of your own radio and the one that");
     const shown = prepareScene({ ...large, showAllLinks: true }, "topology");
     expect(shown.links).toHaveLength(501);
     const chosen = prepareScene({ ...large, selected: "a" }, "topology");
@@ -599,7 +615,7 @@ describe("renderer evidence admission", () => {
     };
     const map = prepareScene(scene, "map");
     expect(map.nodes.map(({ id }) => id)).toEqual(["a", "c", "d"]);
-    expect(map.links).toEqual([scene.links[0]]);
+    expect(map.links).toEqual([{ ...scene.links[0], owner: "opened" }]);
     expect(map.links[0]?.snr_db).toBe(0);
     expect(map.incompatible).toBe(1);
     expect(map.missingPositions).toBe(1);
@@ -632,7 +648,7 @@ describe("renderer evidence admission", () => {
         },
       ],
       selected: "c",
-      showAllLinks: false,
+      showAllLinks: null,
     };
     const some = prepareScene(scene, "topology");
     expect(some.nodes.map(({ id }) => id)).toEqual(["a", "b", "c", "o"]);
@@ -924,6 +940,17 @@ describe("geographic map traffic visibility", () => {
     expect(shown.selected).toBe("a");
   });
 
+  it("hides no line of a page that shows what one radio reported", () => {
+    const shown = {
+      ...baseScene,
+      focusedReporter: "a",
+      trafficVisibility: { radio: false, mqtt: false },
+    };
+    expect(prepareScene(shown, "map").links.map(({ id }) => id)).toEqual(
+      prepareScene(baseScene, "map").links.map(({ id }) => id),
+    );
+  });
+
   it("does not alter topology mode when trafficVisibility is set", () => {
     const shown = {
       ...baseScene,
@@ -935,4 +962,217 @@ describe("geographic map traffic visibility", () => {
       "cd-unknown-radio",
     ]);
   });
+});
+
+describe("whose line it is", () => {
+  const radio = (id: string, own = false): SceneNode => ({
+    ...node(id, "meshtastic"),
+    own,
+    position: { longitude: id.charCodeAt(0) - 97, latitude: 0 },
+  });
+  const line = (
+    transmitter: string,
+    receiver: string,
+    extra: Partial<SceneLink> = {},
+  ): SceneLink => ({
+    id: `${transmitter}-${receiver}`,
+    transmitter,
+    receiver,
+    evidence: "local_reception",
+    snr_db: 0,
+    ...extra,
+  });
+  const mesh = (extra: Partial<Scene> = {}): Scene => ({
+    nodes: [radio("a", true), radio("b", true), radio("c"), radio("d")],
+    links: [
+      line("a", "b"),
+      line("a", "c"),
+      line("d", "b", { evidence: "reported_neighbor" }),
+      line("c", "d"),
+    ],
+    selected: null,
+    showAllLinks: true,
+    ...extra,
+  });
+  const owners = (scene: Scene, mode: "map" | "topology" = "map") =>
+    Object.fromEntries(
+      prepareScene(scene, mode).links.map(({ id, owner }) => [id, owner]),
+    );
+
+  it("is own with an own radio at one end or both, whoever reported it", () => {
+    const expected = { "a-b": "own", "a-c": "own", "d-b": "own" };
+    expect(owners(mesh())).toEqual({ ...expected, "c-d": "other" });
+    expect(owners(mesh(), "topology")).toEqual({
+      ...expected,
+      "c-d": "other",
+    });
+  });
+
+  it("is own for a hop over MQTT too", () => {
+    const evidence = "traceroute_mqtt";
+    expect(
+      owners(
+        mesh({
+          links: [line("c", "a", { evidence }), line("c", "d", { evidence })],
+        }),
+      ),
+    ).toEqual({ "c-a": "own", "c-d": "other" });
+  });
+
+  it("is never own without an own radio", () => {
+    const nodes = ["a", "b", "c", "d"].map((id) => radio(id));
+    const prepared = prepareScene(mesh({ nodes, selected: "c" }), "map");
+    expect(prepared.hasOwn).toBe(false);
+    expect(prepareScene(mesh(), "map").hasOwn).toBe(true);
+    expect(owners(mesh({ nodes, selected: "c" }))).toEqual({
+      "a-c": "opened",
+      "c-d": "opened",
+      "a-b": "other",
+      "d-b": "other",
+    });
+  });
+
+  it("does not change when another report of the same two radios wins", () => {
+    for (const [first, second] of [
+      ["local_reception", "reported_neighbor"],
+      ["reported_neighbor", "traceroute"],
+      ["traceroute", "local_reception"],
+    ] as const)
+      for (const [far, owner] of [
+        ["a", "own"],
+        ["d", "other"],
+      ] as const) {
+        const links = [
+          line("c", far, {
+            id: "one",
+            evidence: first,
+            observed_at: "2026-12-29T10:00:00Z",
+          }),
+          line("c", far, {
+            id: "two",
+            evidence: second,
+            observed_at: "2026-12-29T11:00:00Z",
+          }),
+        ];
+        expect(owners(mesh({ links }))).toEqual({ two: owner });
+      }
+  });
+
+  it("is opened only for lines of the opened radio that are not own", () => {
+    for (const mode of ["map", "topology"] as const) {
+      expect(owners(mesh({ selected: "c" }), mode)).toEqual({
+        "a-b": "own",
+        "a-c": "own",
+        "d-b": "own",
+        "c-d": "opened",
+      });
+      // Opening an own radio recolors nothing.
+      expect(owners(mesh({ selected: "a" }), mode)).toEqual(
+        owners(mesh(), mode),
+      );
+    }
+  });
+
+  it("keeps the opened radio's lines while one of them is selected", () => {
+    const selected = mesh({
+      selected: "c",
+      selectedLink: "c-d",
+      showAllLinks: false,
+      links: [line("c", "d"), line("c", "e"), line("d", "e")],
+      nodes: ["c", "d", "e"].map((id) => radio(id)),
+    });
+    expect(owners(selected)).toEqual({ "c-d": "opened", "c-e": "opened" });
+    // A line that was opened from a link is judged by its ends alone.
+    expect(owners({ ...selected, selected: null })).toEqual({ "c-d": "other" });
+  });
+});
+
+describe("all known connections", () => {
+  /** Lines between radios of others, and one line of the own radio. */
+  const mesh = (others: number, showAllLinks: boolean | null): Scene => ({
+    nodes: Array.from({ length: others + 2 }, (_, index) => ({
+      ...node(`n${index}`, "meshtastic"),
+      own: index === 0,
+      position: { longitude: (index % 1_000) / 10, latitude: index / 1_000 },
+    })),
+    links: Array.from({ length: others + 1 }, (_, index) => ({
+      id: `l${index}`,
+      transmitter: `n${index}`,
+      receiver: `n${index + 1}`,
+      evidence: "local_reception",
+      snr_db: 0,
+    })),
+    selected: null,
+    showAllLinks,
+  });
+
+  it.each([
+    ["map", automaticLineLimit],
+    ["topology", graphLineLimit],
+  ] as const)(
+    "on the %s, the size decides at %i lines until a person chooses",
+    (mode, limit) => {
+      const shown = (lines: number, choice: boolean | null) => {
+        const { links, showsAll, drawableLinkCount } = prepareScene(
+          mesh(lines - 1, choice),
+          mode,
+        );
+        expect(drawableLinkCount).toBe(links.length);
+        return [links.length, showsAll];
+      };
+      expect(shown(limit, null)).toEqual([limit, true]);
+      expect(shown(limit + 1, null)).toEqual([1, false]);
+      expect(shown(limit, false)).toEqual([1, false]);
+      expect(shown(limit + 1, false)).toEqual([1, false]);
+      expect(shown(limit, true)).toEqual([limit, true]);
+      expect(shown(limit + 1, true)).toEqual([limit + 1, true]);
+    },
+  );
+
+  it.each(["map", "topology"] as const)(
+    "draws a report that the person asked for on the %s while they are off",
+    (mode) => {
+      const scene = mesh(5, false);
+      scene.links = scene.links.map((link) => ({
+        ...link,
+        requestedNeighbor: link.id === "l3",
+      }));
+      expect(prepareScene(scene, mode).links.map(({ id }) => id)).toEqual([
+        "l0",
+        "l3",
+      ]);
+    },
+  );
+
+  it.each(["map", "topology"] as const)(
+    "keeps own lines, then near ones, at the drawing limit of the %s",
+    (mode) => {
+      const scene = mesh(edgeLimit + 100, true);
+      const last = scene.nodes.at(-1);
+      const first = scene.nodes[0];
+      if (!first || !last) throw new Error("Missing fixture node");
+      // The own radio has the last line in the order of the IDs.
+      first.own = false;
+      last.own = true;
+      scene.links = scene.links.map((link, index) => ({
+        ...link,
+        id: `l${String(index).padStart(5, "0")}`,
+        requestedNeighbor: index === edgeLimit + 20,
+      }));
+      scene.selected = `n${edgeLimit + 50}`;
+      scene.selectedLink = `l0${edgeLimit + 30}`;
+      const { links, drawableLinkCount, message } = prepareScene(scene, mode);
+      expect(links).toHaveLength(edgeLimit);
+      expect(drawableLinkCount).toBe(edgeLimit + 101);
+      expect(message).toContain("Showing 5,000 of 5,101 lines, at most");
+      expect(links.slice(0, 6).map(({ id, owner }) => [id, owner])).toEqual([
+        ["l05100", "own"],
+        ["l05020", "other"],
+        ["l05030", "other"],
+        ["l05049", "opened"],
+        ["l05050", "opened"],
+        ["l00000", "other"],
+      ]);
+    },
+  );
 });

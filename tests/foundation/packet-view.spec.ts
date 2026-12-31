@@ -20,6 +20,7 @@ import {
   backLink,
   emitEvent,
   moveTo,
+  openLegend,
   refreshObservations,
   selectionHeading,
   selectionPanel,
@@ -146,7 +147,7 @@ const note = (page: Page) => page.locator(".packet-note");
 const canvas = (page: Page) => page.locator(".packet-canvas");
 
 async function hideTrafficLines(page: Page): Promise<void> {
-  await page.getByLabel("Show traffic lines", { exact: true }).click();
+  await openLegend(page);
   for (const name of ["Radio lines", "MQTT lines"]) {
     await page.getByRole("switch", { name, exact: true }).uncheck();
   }
@@ -931,7 +932,13 @@ test("names MQTT for a radio and a route that came over MQTT", async ({
     "Back: Over MQTT",
   ]);
   await expect(panel).not.toContainText("Signal unknown");
-  await expect(panel.locator(".trace-route .over-mqtt")).toHaveCount(2);
+  const samples = panel.locator(".trace-route .line-sample");
+  await expect(samples).toHaveCount(2);
+  for (const sample of await samples.all())
+    await expect(sample.locator("path").first()).toHaveCSS(
+      "stroke-dasharray",
+      /^0/,
+    );
   await expectAccessible(page);
 });
 
@@ -979,13 +986,20 @@ test("draws radio and MQTT traceroute hops with both traffic lines off", async (
     /^Creek to Attic: signal -3 dB/,
   ]);
   const samples = route.locator("p > .line-sample");
+  const trace = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--color-map-lineTrace)";
+    document.body.append(probe);
+    const { color } = getComputedStyle(probe);
+    probe.remove();
+    return color;
+  });
   await expect(samples).toHaveCount(4);
   for (const [index, mqtt] of [false, true, true, false].entries()) {
     await expect(samples.nth(index)).toHaveAttribute("aria-hidden", "true");
-    await expect(samples.nth(index)).toHaveCSS(
-      "stroke-dasharray",
-      mqtt ? /^0/ : "none",
-    );
+    const line = samples.nth(index).locator("path").first();
+    await expect(line).toHaveCSS("stroke-dasharray", mqtt ? /^0/ : "none");
+    await expect(line).toHaveCSS("stroke", trace);
   }
   await expectAccessible(page);
 });

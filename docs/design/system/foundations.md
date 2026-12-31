@@ -78,7 +78,7 @@ The [principles](principles.md#12-works-for-everyone-on-every-screen) define one
 | Panel | 384px wide, 18px from the edges, as tall as its content, and scrolling inside. Use `Hide menu` to reveal the map and `Show menu` to restore the panel | A sheet at the bottom, 8px from the edges, with a half height of 56% and a full height that leaves 70px of the map. Use `Hide menu` to reveal the map and `Show menu` to restore the panel |
 | Wide panel, for traffic, links, topology, rules, and storage | At most 760px | The full-height sheet |
 | Main places | One row at the top of the panel, with a `Hide menu` button and a compact labeled `Alerts` indicator below it when alerts need a look or could not load | The same row at the top of the sheet |
-| Map buttons | A group at the lower trailing corner with controls for zoom, grouping radios, choosing traffic lines, showing packets, and pausing live updates. A mesh with at most 25 radios has no group button | The same group above the sheet |
+| Map buttons | A group at the lower trailing corner with controls for zoom, grouping radios, the legend with the switches for lines, showing packets, and pausing live updates. A mesh with at most 25 radios has no group button | The same group above the sheet |
 | Credit for the map data | Lower trailing corner | Directly above the sheet |
 
 In a window less than 512px tall, the sheet takes the full height, and `Map` brings the map back. Text and panels grow with the text size of the browser; no height may cut off text.
@@ -177,7 +177,7 @@ BunnyUI has a dark and a light theme, by decision of the owner. More themes can 
 - Each theme has its own contrast checks for every listed pair. A theme that fails one is not offered.
 - The attention marker is amber with an exclamation mark in both themes. In the light theme it also has a dark amber ring, because amber alone is too pale on a light map.
 - The map has natural colors in both themes: blue water, green parks, and warm gray land and roads. The owner chose them from ten schemes on December 27, 2026, because the radios, their names, and the map had almost one color before.
-- Violet has one meaning: a hop over MQTT. Lines by radio stay jade. The pattern also differs, because color never says it alone.
+- The color of a line says whose it is: white or black for the person's own radios, jade for the opened one, and blue for the others. Orange is only for a traceroute. The pattern also differs, because color never says it alone. Dots mean MQTT and take the color of the line's owner. [Map link visibility](../features/link-visibility.md#whose-line-it-is) has the rules.
 - Radios, their groups, and the selection use a brighter jade than the buttons. A fine border separates the name of a radio from the land.
 
 ### Light theme

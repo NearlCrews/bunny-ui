@@ -48,6 +48,7 @@
     onpause,
     packets = false,
     onpackets,
+    onshowall,
     placing = null,
     placeOnClick = false,
     onplace,
@@ -68,6 +69,8 @@
     /** Packets move over the map. */
     packets?: boolean;
     onpackets?: () => void;
+    /** Null lets the size of the mesh decide which lines are shown. */
+    onshowall?: (value: boolean | null) => void;
     /** A radio that the person can put where they press. */
     placing?: Placing | null;
     placeOnClick?: boolean;
@@ -96,7 +99,7 @@
   let search = $state("");
   let chosenPixels = $state(readGrouping());
   let grouping = $state.raw<Grouping | null>(null);
-  let openControl = $state<"group" | "traffic" | null>(null);
+  let openControl = $state<"group" | "legend" | null>(null);
   let traffic = $state<TrafficVisibility>(readTrafficVisibility());
   let choices = $state.raw<Point | null>(null);
   let MapChoices = $state.raw<typeof import("./MapChoices.svelte").default>();
@@ -389,11 +392,11 @@
     openControl = next ? "group" : openControl === "group" ? null : openControl;
   }
 
-  const isTrafficOpen = (): boolean => openControl === "traffic";
-  function setTrafficOpen(next: boolean): void {
+  const isLegendOpen = (): boolean => openControl === "legend";
+  function setLegendOpen(next: boolean): void {
     openControl = next
-      ? "traffic"
-      : openControl === "traffic"
+      ? "legend"
+      : openControl === "legend"
         ? null
         : openControl;
   }
@@ -477,10 +480,15 @@
       >
         <Icon name="minus" />
       </Button>{/if}
-    {#if mode === "map"}<TrafficControl
-        bind:open={isTrafficOpen, setTrafficOpen}
-        value={traffic}
-        onchange={setTraffic}
+    {#if !blank}<TrafficControl
+        bind:open={isLegendOpen, setLegendOpen}
+        {mode}
+        scene={effectiveScene}
+        drawing={renderState}
+        {traffic}
+        ontraffic={setTraffic}
+        {onshowall}
+        onannounce={(text) => (announcement = text)}
       />{/if}
     {#if onpackets && mode === "map"}<Button
         onclick={onpackets}

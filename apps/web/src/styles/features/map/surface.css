@@ -82,8 +82,9 @@
   font-size: var(--typography-role-bodySmall-size);
 }
 .renderer-controls {
+  --controls-end: 4.5rem;
   position: absolute;
-  inset-block-end: 4.5rem;
+  inset-block-end: var(--controls-end);
   inset-inline-end: var(--space-5);
   z-index: var(--layer-overlay);
   display: grid;

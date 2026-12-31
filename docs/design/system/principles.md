@@ -18,7 +18,7 @@ BunnyUI is for a person who has a radio and wants to know what their mesh is doi
 | 3 | [Defaults that work](#3-defaults-that-work) | A person who changes nothing gets a good result. |
 | 4 | [Plain words](#4-plain-words) | Say it as you would to a neighbor. |
 | 5 | [One home for each thing](#5-one-home-for-each-thing) | Four places, always in the same order. |
-| 6 | [A map that explains itself](#6-a-map-that-explains-itself) | Names and sentences, not a legend. |
+| 6 | [A map that explains itself](#6-a-map-that-explains-itself) | Names and sentences first. A legend only on request. |
 | 7 | [Say only what is known](#7-say-only-what-is-known) | Never sound more certain than the evidence. |
 | 8 | [One meaning for each color](#8-one-meaning-for-each-color) | And never color alone. |
 | 9 | [Always show where things stand](#9-always-show-where-things-stand) | Working, waiting, empty, or failed, with a way forward. |
@@ -73,8 +73,8 @@ Most people keep the settings that they are given, so a default is a decision th
 | Map | On, with streets and place names | A person recognizes where they are. `Owner` |
 | First view of the map | The person's own radios and the radios around them | It shows their mesh, not the world. |
 | Time | Now, with the last 24 hours | The question is nearly always about now. |
-| Lines on the map | On for a small mesh. In a large one, only for the person's own radio and the selected one | A few lines explain, and hundreds hide the map. |
-| Traffic line types | Radio and MQTT | The first view includes both kinds of known paths. The toolbar lets each person hide either kind. |
+| Lines on the map and in the graph | All of them for up to 25 lines on the map and 500 in the graph. Above that, only those of the person's own radios and of the opened one, and reports that the person asked for. `All known connections` in the legend changes it, the browser remembers the choice, and `Reset` returns to this | A few lines explain, and hundreds hide the map. |
+| Traffic line types | Radio and MQTT | The first view includes both kinds of known paths. The legend lets each person hide either kind. |
 | Alerts | On for a low battery, a radio that goes quiet, and a lost connection, and only for the person's own radio and the radios that they watch | Useful from the start, and quiet in a large mesh. |
 | Theme | The one that the device uses, light or dark | There is nothing to ask, and either theme is one press away. `Owner` |
 | Groups on the map | Radios within 48 pixels of each other. The control shows this as a distance, and it follows the scale of the map | A few clear groups at every zoom. The person can change it on the map. `Owner` |
@@ -129,7 +129,7 @@ Most people keep the settings that they are given, so a default is a decision th
 
 The map is the background of the whole application, and it carries information rather than decoration.
 
-- **There is no legend.** Put the explanation on the thing itself: a name on each marker, and a sentence for a line, such as `Harbor Light hears Otter Cove only faintly`. `Owner` `Guidance` [DW-TEXT](sources.md#dw-text) [DW-KEY](sources.md#dw-key)
+- **No legend covers the map by itself.** Put the explanation on the thing itself: a name on each marker, and a sentence for a line, such as `Harbor Light hears Otter Cove only faintly`. The color of a line says whose it is, so one map button opens a short key with the switches for the lines. It closes again, and nobody needs it to read a line. `Owner` `Guidance` [DW-TEXT](sources.md#dw-text) [DW-KEY](sources.md#dw-key)
 - Nothing permanent covers the map except the panel (or its minimized `Menu` button), the map buttons, and the credit for the map data. The note of the [packet view](../features/packet-view.md) may too, while the view is on. `Owner`
 - If a mark needs explaining before anyone can use it, choose a different mark. `Project`
 - The map underneath stays muted, so that radios and lines stand out. `Guidance` [A-MAPS](sources.md#a-maps)
@@ -162,10 +162,12 @@ BunnyUI reports what radios heard. A simple sentence must be as true as the deta
 
 | Color | It means | It never means |
 | --- | --- | --- |
-| Jade | You can select this, or it is selected | Healthy, or approved |
+| Jade | You can select this, or it is selected. On the map also: heard lately, or a line of the radio you opened | Healthy, or approved |
 | Amber | This needs a look | A kind of radio |
 | Red | It failed, or it will delete something | A weak signal |
-| White | Your own radio | Anything else on the map |
+| White, or black in the light theme | Your own radio and its lines | Anything else on the map |
+| Blue | A line between other radios. On the map also: water | A protocol |
+| Orange | A traceroute | This needs a look |
 | Gray | Supporting text, or old information | Switched off, without a word that says so |
 
 - One color has one meaning in the whole application. `Guidance` [A-COLOR](sources.md#a-color)
@@ -276,7 +278,7 @@ Setup       [ ] One question on each step, filled in, tested, and resumable
 Defaults    [ ] Works if nothing is changed, and the table of defaults is updated
 Words       [ ] Project words only, no paragraph of explanation, buttons are verbs
 Place       [ ] Inside Map, Messages, Ask, or Settings
-Map         [ ] No legend, nothing new covers it, and the list shows the same radios
+Map         [ ] Clear without the legend, nothing new covers it, and the list shows the same radios
 Truth       [ ] Each sentence has a stored fact behind it
 Color       [ ] Still clear in shades of gray
 States      [ ] Loading, empty, old, failed, not allowed, not connected, 5,000 radios

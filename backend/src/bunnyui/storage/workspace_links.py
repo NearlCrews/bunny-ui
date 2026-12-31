@@ -5,7 +5,7 @@ response is full, and streams only narrow neighbor signals, because deciding whe
 repeats a cached value depends on the independent sample before it.
 """
 
-from collections.abc import Collection, Generator
+from collections.abc import Callable, Collection, Generator, Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -26,9 +26,9 @@ from bunnyui.domain.workspace_rules import (
     link_freshness_seconds,
     link_identity,
 )
-from bunnyui.storage.sql_workspace import code_point, stream
+from bunnyui.storage.sql_workspace import among, code_point, stream
 from bunnyui.storage.workspace_selection import EvidenceSelection
-from sqlalchemy import ColumnElement, Subquery, and_, func, literal, select, tuple_
+from sqlalchemy import ColumnElement, Subquery, and_, func, literal, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 NEIGHBOR_SAMPLE_LIMIT = 2_000_000
@@ -75,27 +75,43 @@ class LinkPage:
     independent_samples: int
 
 
-def read_links(session: Session, selection: EvidenceSelection, nodes: NodeBudget) -> LinkPage:
-    """List the first links in key order, and add their endpoints to the node budget."""
-    totals = link_totals(session, selection)
+def read_links(
+    session: Session,
+    selection: EvidenceSelection,
+    totals: LinkTotals,
+    nodes: NodeBudget,
+    matching: Iterable[str],
+    own: Collection[str],
+) -> LinkPage:
+    """Choose links and nodes that complete each other, and list the links in key order.
+
+    Links with one of the `own` radios at an end come first, and need only room. A selector
+    may match just their other end. The matching nodes then fill the budget, and every other
+    link must touch a chosen node. Pass no own radios when the whole answer fits.
+    """
     if totals.neighbor_samples > NEIGHBOR_SAMPLE_LIMIT:
         raise WorkspaceQueryTooLarge("workspace links exceed the neighbor sample budget")
-    visible: list[LinkGroup] = []
+    chosen: dict[LinkKey, LinkGroup] = {}
+
+    def choose(groups: Generator[LinkGroup], admits: Callable[[Iterable[str]], bool]) -> None:
+        with closing(groups):
+            while len(chosen) < LINK_LIMIT and (group := next(groups, None)) is not None:
+                if group.key not in chosen and admits(group.endpoints):
+                    chosen[group.key] = group
+
+    if totals.links and own:
+        choose(link_groups(session, selection, ends=own), nodes.fit)
+    nodes.fill(matching)
     if totals.links:
-        with closing(link_groups(session, selection)) as groups:
-            for group in groups:
-                if nodes.admit(group.endpoints):
-                    visible.append(group)
-                    if len(visible) == LINK_LIMIT:
-                        break
+        choose(link_groups(session, selection), nodes.admit)
     neighbors = (
-        neighbor_samples(session, selection, {group.key for group in visible})
+        neighbor_samples(session, selection, chosen.keys())
         if totals.neighbor_samples
         else NeighborSamples(0, {})
     )
     period = selection.query.range
     return LinkPage(
-        tuple(link_view(group, neighbors.folds.get(group.key), period) for group in visible),
+        tuple(link_view(chosen[key], neighbors.folds.get(key), period) for key in sorted(chosen)),
         totals.links,
         totals.plain_samples + neighbors.independent,
     )
@@ -122,9 +138,15 @@ def link_totals(session: Session, selection: EvidenceSelection) -> LinkTotals:
 
 
 def link_groups(
-    session: Session, selection: EvidenceSelection, *, after: LinkKey | None = None
+    session: Session,
+    selection: EvidenceSelection,
+    *,
+    after: LinkKey | None = None,
+    ends: Collection[str] | None = None,
 ) -> Generator[LinkGroup]:
     """Stream aggregate links in key order, optionally after the last key of a page.
+
+    `ends` keeps only links that one of these nodes transmitted or received.
 
     A caller that stops early must close the generator. Radios report signals in
     quarter-decibel steps, which a double holds exactly, so the order in which
@@ -149,6 +171,8 @@ def link_groups(
     )
     if after is not None:
         ranked = ranked.where(tuple_(*key) > tuple_(*(literal(value) for value in after)))
+    if ends is not None:
+        ranked = ranked.where(or_(among(rows.c.transmitter, ends), among(rows.c.receiver, ends)))
     newest = ranked.subquery("ranked_link")
     statement = (
         select(newest)

@@ -3,7 +3,11 @@ import { POSITRON_STYLE } from "./browser-basemap";
 import { renewedSignIn } from "./fixture-auth";
 import { expectReflow } from "./page-checks";
 import { NOW, openMap, own, radio, serve } from "./radio-mesh";
-import { clearCenter, openMapOptions } from "./workspace-controls";
+import {
+  clearCenter,
+  legendButton,
+  openMapOptions,
+} from "./workspace-controls";
 
 test.use({ hasTouch: true });
 
@@ -151,7 +155,7 @@ test("opens tall-sheet tools by keyboard and returns focus through the disclosur
   await expect(page.locator(".maplibregl-ctrl-scale")).toBeVisible();
   await menu.focus();
   await page.keyboard.press("Enter");
-  const lines = toolbar.getByLabel("Show traffic lines");
+  const lines = legendButton(page);
   await lines.focus();
   await page.keyboard.press("Enter");
   const radios = page.getByRole("switch", { name: "Radio lines" });

@@ -16,7 +16,10 @@ describe("renderer colors", () => {
       waterName: "dark --color-map-waterName",
       labelHalo: "dark --color-map-labelHalo",
       stale: "dark --color-marker-stale",
-      lineMqtt: "dark --color-map-lineMqtt",
+      line: "dark --color-map-line",
+      lineOpened: "dark --color-map-lineOpened",
+      lineOther: "dark --color-map-lineOther",
+      lineTrace: "dark --color-map-lineTrace",
     });
     theme = "light";
     expect(rendererColors()).toMatchObject({
@@ -24,7 +27,10 @@ describe("renderer colors", () => {
       waterName: "light --color-map-waterName",
       labelHalo: "light --color-map-labelHalo",
       stale: "light --color-marker-stale",
-      lineMqtt: "light --color-map-lineMqtt",
+      line: "light --color-map-line",
+      lineOpened: "light --color-map-lineOpened",
+      lineOther: "light --color-map-lineOther",
+      lineTrace: "light --color-map-lineTrace",
     });
   });
 
@@ -55,7 +61,10 @@ describe("renderer colors", () => {
       waterName: "system CanvasText",
       labelHalo: "system Canvas",
       stale: "system CanvasText",
-      lineMqtt: "system CanvasText",
+      line: "system CanvasText",
+      lineOpened: "system CanvasText",
+      lineOther: "system CanvasText",
+      lineTrace: "system CanvasText",
       selected: "system Highlight",
     });
     expect(remove).toHaveBeenCalledTimes(3);

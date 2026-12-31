@@ -72,6 +72,7 @@
         onpause={mesh.pause}
         packets={packets.on}
         onpackets={packets.toggle}
+        onshowall={mesh.showAll}
         placing={choosing ? mesh.placing : null}
         placeOnClick={mesh.selection?.tool === "place"}
         {onplace}

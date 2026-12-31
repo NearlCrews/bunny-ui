@@ -38,6 +38,7 @@ import {
   fact,
   moveTo,
   openInspector,
+  openLegend,
   openRadioPage,
   radioRow,
   refreshExpiredSession,
@@ -541,7 +542,7 @@ test("draws reported neighbor links when the request page sees the answer", asyn
   const map = page.getByTestId("renderer-surface");
   await expect(map).toHaveAttribute("data-ready", "true");
   await expect(map).toHaveAttribute("data-visible-link-count", "0");
-  await page.getByLabel("Show traffic lines", { exact: true }).click();
+  await openLegend(page);
   await page
     .getByRole("switch", { name: "Radio lines", exact: true })
     .uncheck();
@@ -573,7 +574,9 @@ test("draws reported neighbor links when the request page sees the answer", asyn
   await expect(selectionPanel(page)).toContainText("Pine Ridge");
   await expect(selectionPanel(page)).toContainText("Creek Gate");
   await expect(selectionPanel(page)).toContainText("No position");
-  await expect(map).toHaveAttribute("data-visible-link-count", "1");
+  // This page shows each reported connection, also the older one, with Radio lines off.
+  await expect(selectionPanel(page)).toContainText("Old Station");
+  await expect(map).toHaveAttribute("data-visible-link-count", "2");
   await capture(page, "reported-connections.png");
 
   await page.goto(

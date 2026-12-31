@@ -2,6 +2,7 @@
 
 import { onDestroy, tick, untrack } from "svelte";
 import type { Place, Placing } from "../../rendering/contracts";
+import { readShowAll, storeShowAll } from "../../rendering/traffic-visibility";
 import type { WorkspaceSource } from "../../shared/analysis-session";
 import {
   api,
@@ -32,6 +33,7 @@ import { emptyIdentityReview } from "./identity-review";
 import { resolveNodeDisplay } from "./labels";
 import type { RequestedNeighbors } from "./neighbor-evidence";
 import { isCut, withRadio } from "./one-radio";
+import { openedRadio } from "./opened-radio";
 import {
   countActiveFilters,
   emptyFilters,
@@ -91,6 +93,8 @@ export function createMeshState(options: MeshOptions) {
   let draft = $state<WorkspaceFilters>(toFilterDraft(initialFilters));
   const heard = $derived(Number(appliedFilters.heard));
   let selection = $state<Selection>(initialContext.selection);
+  /** Only the drawing uses it. The panel and the address follow the selection. */
+  let opened = $state(openedRadio(null, initialContext.selection, null));
   /** Everything about one radio, for a mesh that is too large for one answer. */
   let about = $state.raw<{
     id: string;
@@ -104,8 +108,9 @@ export function createMeshState(options: MeshOptions) {
   let asking = $state("");
   /** The radio that the list of links is about. */
   let linksOf = $state("");
+  /** The list stays under the page of a line, so the opened radio comes first. */
   const wantedId = $derived(
-    selection?.kind === "node" ? selection.id : linksOf,
+    selection?.kind === "node" ? selection.id : (opened ?? linksOf),
   );
   let returnTool: {
     id: string;
@@ -147,7 +152,7 @@ export function createMeshState(options: MeshOptions) {
     packet: Traffic | null;
   }>({ node: null, link: null, packet: null });
   let selectionRange = $state.raw<Workspace["range"] | null>(null);
-  let showAllLinks = $state(false);
+  let showAllLinks = $state(readShowAll());
   let requestedNeighbors = $state.raw(new Map<string, RequestedNeighbors>());
   let actionStatus = $state("");
   let requesting = $state<string | null>(null);
@@ -219,13 +224,14 @@ export function createMeshState(options: MeshOptions) {
   const scene = $derived(
     buildWorkspaceScene(
       data,
-      node?.id ?? null,
+      selection?.kind === "link" ? opened : (node?.id ?? null),
       showAllLinks,
       looks,
       link?.id ?? null,
       selection?.tool === "connections" ? selection.id : null,
       !paused && !explicitRange,
       requestedNeighbors,
+      result?.links.length,
     ),
   );
   const emptyStates = $derived(
@@ -312,6 +318,18 @@ export function createMeshState(options: MeshOptions) {
     };
   }
 
+  /** The line is looked up first, because the opened radio can bring it along. */
+  function changeSelection(next: Selection): void {
+    opened = openedRadio(
+      opened,
+      next,
+      next?.kind === "link"
+        ? retained(data?.links, next.id, cached.link)
+        : null,
+    );
+    selection = next;
+  }
+
   function commitContext(
     nextFilters: WorkspaceFilters,
     nextSelection: Selection,
@@ -322,8 +340,8 @@ export function createMeshState(options: MeshOptions) {
       filters: cleanFilters,
       selection: nextSelection,
     };
+    changeSelection(nextSelection);
     appliedFilters = cleanFilters;
-    selection = nextSelection;
     lastSyncedContextKey = workspaceContextKey(nextContext);
     options.oncontextchange(nextContext, mode);
   }
@@ -492,9 +510,9 @@ export function createMeshState(options: MeshOptions) {
       const cleanFilters = sanitizeWorkspaceFilters(context.filters);
       const queryChanged =
         workspaceApiQuery(cleanFilters) !== workspaceApiQuery(appliedFilters);
+      changeSelection(context.selection);
       appliedFilters = cleanFilters;
       draft = toFilterDraft(cleanFilters);
-      selection = context.selection;
       filterError = "";
       actionStatus = "";
       if (context.selection && data) {
@@ -967,11 +985,10 @@ export function createMeshState(options: MeshOptions) {
     set linkDraft(next) {
       linkDraft = next;
     },
-    get showAllLinks() {
-      return showAllLinks;
-    },
-    set showAllLinks(next) {
+    /** Every known connection, only the near ones, or null to let the size decide. */
+    showAll(next: boolean | null): void {
       showAllLinks = next;
+      storeShowAll(next);
     },
     retry: () => {
       revision += 1;

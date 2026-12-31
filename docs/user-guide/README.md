@@ -3,7 +3,7 @@
 BunnyUI shows what your mesh has heard, where reports came from, and what they say about your radios and links. Pick a guide for the task you want to do.
 
 - [Install BunnyUI and connect your mesh](quick-start.md). Start BunnyUI with Docker Compose, create your account, and connect your first source.
-- [Read the map and follow packets](map-and-packets.md). Find a radio, choose which traffic lines to show, trace a route, or choose a channel for a remote request.
+- [Read the map and follow packets](map-and-packets.md). Find a radio, see what the lines mean, choose which to show, trace a route, or choose a channel for a remote request.
 - [Find a radio and check its settings](radio-management.md). Search the fleet and check which connection or report supplied a fact.
 - [Connect radios, servers, and phone apps](connections.md). Choose the right kind of connection and check that BunnyUI is listening.
 - [Use messages and rules](messages-and-rules.md). Send from a connected radio, manage saved text, and preview a rule before you turn it on.

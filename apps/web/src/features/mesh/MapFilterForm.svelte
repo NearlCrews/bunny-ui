@@ -7,7 +7,7 @@
   import { HEARD_HOURS, heardWords } from "./heard-within";
   import type { MeshState } from "./mesh-state.svelte";
 
-  let { mesh, lines }: { mesh: MeshState; lines: boolean } = $props();
+  let { mesh }: { mesh: MeshState } = $props();
   const id = $props.id();
   let form = $state<HTMLFormElement>();
   /** The slider ends with every radio, whenever it was heard. */
@@ -45,12 +45,6 @@
     }}
   />
 </div>
-{#if lines}<label class="mesh-check">
-    <input type="checkbox" bind:checked={mesh.showAllLinks} />Show every line
-  </label>
-  <p class="field-hint">
-    A big mesh shows only the lines of your radio and the one that you open.
-  </p>{/if}
 <form
   class="mesh-filter-form"
   data-text="kept"

@@ -87,6 +87,7 @@ def build_workspace(
     reference_time: datetime = REFERENCE_TIME,
     default_range: TimeRange = DEFAULT_RANGE,
     configured_networks: tuple[str, ...] = (),
+    own: frozenset[str] = frozenset(),
 ) -> Workspace:
     f, period = query.filters, query.range
     f.validate_catalog(
@@ -239,18 +240,29 @@ def build_workspace(
     needed_nodes = set(matching)
     for link in links:
         needed_nodes.update((link.transmitter, link.receiver, link.reporter))
-    included = set(sorted(matching)[:NODE_LIMIT])
-    visible_links: list[WorkspaceLink] = []
+    # The links of the person's own radios come first, whether or not a selector matches
+    # those radios. When everything fits, this order changes nothing.
+    included: set[str] = set()
+    chosen: set[str] = set()
+
+    def choose(link: WorkspaceLink) -> None:
+        missing = {link.transmitter, link.receiver, link.reporter} - included
+        if len(included) + len(missing) <= NODE_LIMIT and len(chosen) < LINK_LIMIT:
+            included.update(missing)
+            chosen.add(link.id)
+
     for link in links:
-        endpoints = {link.transmitter, link.receiver, link.reporter}
-        if not endpoints.intersection(included):
-            continue
-        if (
-            len(included) + len(endpoints - included) <= NODE_LIMIT
-            and len(visible_links) < LINK_LIMIT
+        if link.transmitter in own or link.receiver in own:
+            choose(link)
+    for node_id in sorted(matching):
+        if len(included) < NODE_LIMIT:
+            included.add(node_id)
+    for link in links:
+        if link.id not in chosen and not included.isdisjoint(
+            (link.transmitter, link.receiver, link.reporter)
         ):
-            included.update(endpoints)
-            visible_links.append(link)
+            choose(link)
+    visible_links = [link for link in links if link.id in chosen]
 
     positions: dict[str, list[PositionRecord]] = defaultdict(list)
     for row in replay.positions:

@@ -40,13 +40,28 @@ export interface SceneLink {
   requestedNeighbor?: boolean;
 }
 
+/**
+ * Own: at least one end is the person's own radio. Opened: not own, and one end
+ * is the radio that the person opened. Other: every other line.
+ */
+export type LineOwner = "own" | "opened" | "other";
+
+/** A line as it is drawn. */
+export interface DrawnLink extends SceneLink {
+  owner: LineOwner;
+}
+
 export interface Scene {
   nodes: SceneNode[];
   links: SceneLink[];
+  /** The opened radio. It stays while one of its lines is selected. */
   selected: string | null;
   /** The link whose page is open. */
   selectedLink?: string | null;
-  showAllLinks: boolean;
+  /** Null: every line in a small mesh, otherwise only the near ones. */
+  showAllLinks: boolean | null;
+  /** Set only when the server could not send every report. */
+  reports?: { loaded: number; total: number };
   linkReferenceTime?: number;
   liveLinkAges?: boolean;
   focusedReporter?: string;
@@ -60,6 +75,12 @@ export interface RenderState {
   webgl2: boolean;
   message: string;
   renderedRevision: number;
+  /** What is in effect, also when the person did not choose. */
+  showsAll: boolean;
+  /** How many lines there are to draw. At most 5,000 of them are visible. */
+  drawableLinkCount: number;
+  /** One of the radios is the person's own. */
+  hasOwn: boolean;
   visibleLinkCount: number;
   visibleNodeCount: number;
   renderedEvidencePatterns?: number[];

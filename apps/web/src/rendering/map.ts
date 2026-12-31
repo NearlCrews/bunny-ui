@@ -3,18 +3,26 @@ import {
   type ExpressionSpecification,
   type GeoJSONSource,
   type LayerSpecification,
+  type LineLayerSpecification,
   Map as MapLibre,
   Marker,
   ScaleControl,
 } from "maplibre-gl";
 import { onUnitsChange, readUnits } from "../shared/unit-choice";
 import { basemapPaint, themeBasemap } from "./basemap-colors";
-import { type RendererColors, rendererColors } from "./colors";
-import type { Place, Renderer, RendererCallbacks, Scene } from "./contracts";
+import { rendererColors } from "./colors";
+import type {
+  LineOwner,
+  Place,
+  Renderer,
+  RendererCallbacks,
+  Scene,
+} from "./contracts";
 import { clusterGlyph, clusterSize, nodeGlyph } from "./glyphs";
 import { coordinateGrid } from "./grid";
 import { groupMeters, screenPixels } from "./grouping";
 import { nameUnderPointer } from "./hover";
+import { mqttDash, OWNER_COLORS, radioDash } from "./line-look";
 import {
   LINK_CASING_WIDTH,
   RADIO_LINE_WIDTHS,
@@ -41,7 +49,7 @@ import {
   stopped,
 } from "./messages";
 import { FrameProgress } from "./progress";
-import { ROUTE_WIDTH_STOPS } from "./route-width";
+import { ROUTE_WIDTH_STOPS, routeWidth } from "./route-width";
 import {
   isPinned,
   MAX_LATITUDE,
@@ -85,69 +93,90 @@ interface Group extends ProjectedPoint {
   place: Place;
 }
 
-/** In the order that they are drawn, so a line by radio lies above. */
-const LINE_STRENGTHS = ["mqtt", "faint", "unknown", "good", "strong"] as const;
-const LINE_WIDTHS = { mqtt: 3.8, ...RADIO_LINE_WIDTHS };
-const [firstStrength, ...otherStrengths] = LINE_STRENGTHS;
-const WIDTH_BY_STRENGTH: ExpressionSpecification = [
-  "match",
-  ["get", "strength"],
-  firstStrength,
-  LINE_WIDTHS[firstStrength],
-  ...otherStrengths.flatMap((strength) => [strength, LINE_WIDTHS[strength]]),
-  LINE_WIDTHS.unknown,
+/** Bottom to top. The lines of each owner lie directly above their own casing. */
+const OWNERS: readonly LineOwner[] = ["other", "opened", "own"];
+const MQTT_WIDTH = 3.8;
+const overMqtt: ExpressionSpecification = ["==", ["get", "strength"], "mqtt"];
+/** The width before the zoom counts. The open line is wider. */
+const WIDTH: ExpressionSpecification = [
+  "+",
+  [
+    "match",
+    ["get", "strength"],
+    ...Object.entries({ mqtt: MQTT_WIDTH, ...RADIO_LINE_WIDTHS }).flat(),
+    RADIO_LINE_WIDTHS.unknown,
+  ] as unknown as ExpressionSpecification,
+  ["case", ["get", "selected"], 2.5, 0],
 ];
 /** How strong the lines stay while packets move above them. */
 const CALM_LINES = 0.82;
 const OLDEST_LINK_OPACITY = 0.72;
 const LINK_CLOCK_MS = 60_000;
-const lineLayers = LINE_STRENGTHS.map((name) => `ht-line-${name}`);
+const lineLayers = OWNERS.map((owner) => `ht-line-${owner}`);
 const markerLayers = ["ht-fixed-markers", "ht-nodes-markers", "ht-clusters"];
 const markerStates: readonly MarkerState[] = ["own", "look", "fresh", "old"];
 const clusterImage = "ht-cluster-";
 
-function mapLineWidth(
-  base: number | ExpressionSpecification,
-  casing = 0,
-): ExpressionSpecification {
-  const emphasize: ExpressionSpecification = [
-    "case",
-    ["get", "selected"],
-    2.5,
-    0,
-  ];
-  return [
-    "interpolate",
-    ["linear"],
-    ["zoom"],
-    ...ROUTE_WIDTH_STOPS.flatMap<number | ExpressionSpecification>(
-      ({ zoom, width, mqttScale }) => [
-        zoom,
-        [
-          "+",
-          [
-            "*",
-            [
-              "+",
-              base,
-              emphasize,
-              ["case", ["get", "traced"], routeWidthDelta(width), 0],
-            ],
-            ["case", ["==", ["get", "strength"], "mqtt"], mqttScale, 1],
-          ],
-          casing,
-        ],
+/** A saved hop of a traced route is wider while more of the map is in view. */
+const radioWidth = (routeWidth: number): ExpressionSpecification => [
+  "+",
+  WIDTH,
+  ["case", ["get", "traced"], routeWidthDelta(routeWidth), 0],
+];
+
+const mapLineWidth = (casing = 0): ExpressionSpecification => [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  ...ROUTE_WIDTH_STOPS.flatMap<number | ExpressionSpecification>(
+    ({ zoom, width, mqttScale }) => [
+      zoom,
+      [
+        "case",
+        overMqtt,
+        ["*", mqttScale, ["+", WIDTH, casing]],
+        ["+", radioWidth(width), casing],
       ],
-    ),
-  ];
+    ],
+  ),
+];
+
+/**
+ * The dashes of a radio line at a width, in line widths, which is how MapLibre
+ * measures them. A pattern that each line chooses for itself has to add up to a
+ * whole number, because MapLibre drops the rest. This also keeps the number of
+ * patterns low: it stores each one that it has drawn, and has room for 34.
+ */
+function radioDashes(
+  owner: LineOwner,
+  width: ExpressionSpecification,
+): ExpressionSpecification {
+  const [painted = 0, clear = 0] = radioDash(owner, 0);
+  const period = painted + clear;
+  const most = Math.round(period / RADIO_LINE_WIDTHS.faint);
+  const steps = Array.from({ length: most - 1 }, (_, step) => {
+    const whole = most - step;
+    const [dash = 0] = radioDash(owner, period / whole);
+    // Sixty-fourths add up exactly.
+    const mark = Math.round((dash * whole * 64) / period) / 64;
+    return [period / (whole + 0.5), ["literal", [mark, whole - mark]]];
+  });
+  return ["step", width, ...steps.flat().slice(1)] as ExpressionSpecification;
 }
 
-function lineColor(
-  strength: (typeof LINE_STRENGTHS)[number],
-  colors: RendererColors,
-): string {
-  if (strength === "mqtt") return colors.lineMqtt;
-  return strength === "unknown" ? colors.muted : colors.line;
+/** The width and the dashes of a line both follow the last whole zoom, so they agree. */
+function mapLineDash(owner: LineOwner): ExpressionSpecification {
+  const dash = (radio: ExpressionSpecification): ExpressionSpecification => [
+    "case",
+    overMqtt,
+    ["literal", mqttDash(1)],
+    radio,
+  ];
+  // One dash that never ends on the screen. A short one would show its seams.
+  if (owner === "own") return dash(["literal", [1_000]]);
+  const at = (zoom: number): ExpressionSpecification =>
+    dash(radioDashes(owner, radioWidth(routeWidth(zoom))));
+  return ["step", ["zoom"], at(9), 10, at(10), 11, at(11)];
 }
 
 export function createMap(
@@ -173,8 +202,6 @@ export function createMap(
   let styleGeneration = 0;
   let appliedRevision = 0;
   let renderedRevision = 0;
-  let appliedNodes = 0;
-  let appliedLinks = 0;
   let appliedMessage = "";
   /** How many radios the first frame had. Null before it. */
   let framed: number | null = null;
@@ -695,20 +722,23 @@ export function createMap(
     const forced =
       typeof matchMedia === "function" &&
       matchMedia("(forced-colors: active)").matches;
-    const opacity: ExpressionSpecification | number = forced
-      ? 1
-      : Number.isFinite(scene.linkReferenceTime)
-        ? [
+    const aged = Number.isFinite(scene.linkReferenceTime);
+    const opacity: ExpressionSpecification | number =
+      forced || !(aged || calm)
+        ? 1
+        : ([
             "case",
-            ["get", "selected"],
+            // Color is the only sign of whose dots over MQTT these are.
+            ["any", ["get", "selected"], overMqtt],
             1,
-            ["has", "fadeAfter"],
-            ["min", maximum, ageOpacity],
+            ...(aged
+              ? [
+                  ["has", "fadeAfter"],
+                  ["min", maximum, ageOpacity],
+                ]
+              : []),
             maximum,
-          ]
-        : calm
-          ? ["case", ["get", "selected"], 1, maximum]
-          : 1;
+          ] as unknown as ExpressionSpecification);
     for (const id of lineLayers)
       map.setPaintProperty(id, "line-opacity", opacity);
   }
@@ -819,8 +849,6 @@ export function createMap(
         if (revision !== progress.revision) continue;
         prepared = next;
         appliedRevision = revision;
-        appliedLinks = next.links.length;
-        appliedNodes = next.nodes.length;
         appliedMessage = [
           ...(fallback ? [BACKGROUND_FAILED] : []),
           external ? BACKGROUND_SHOWN : NO_BACKGROUND,
@@ -901,35 +929,42 @@ export function createMap(
         type: "line",
         source: "ht-precision",
         paint: {
-          "line-color": colors.selected,
+          // Neutral, because the dashed lines of the open radio have the selection color.
+          "line-color": colors.stale,
           "line-width": 1.5,
           "line-dasharray": [3, 2],
         },
       });
-      // The dark edge keeps a line visible over any tile.
-      map.addLayer({
-        id: "ht-line-edge",
-        type: "line",
-        source: "ht-links",
-        filter: ["has", "strength"],
-        layout: { "line-cap": "round" },
-        paint: {
+      for (const owner of OWNERS) {
+        const line = (id: string, paint: LineLayerSpecification["paint"]) =>
+          map.addLayer({
+            id,
+            type: "line",
+            source: "ht-links",
+            filter: ["==", ["get", "owner"], owner],
+            layout: {
+              "line-cap": "round",
+              // Dots lie below the lines by radio, and the open line above all.
+              "line-sort-key": [
+                "case",
+                ["get", "selected"],
+                99,
+                overMqtt,
+                0,
+                WIDTH,
+              ],
+            },
+            paint,
+          });
+        // The solid edge keeps a line visible, and whole, over any tile.
+        line(`ht-edge-${owner}`, {
           "line-color": colors.backplate,
-          "line-width": mapLineWidth(WIDTH_BY_STRENGTH, LINK_CASING_WIDTH),
-        },
-      });
-      for (const strength of LINE_STRENGTHS) {
-        map.addLayer({
-          id: `ht-line-${strength}`,
-          type: "line",
-          source: "ht-links",
-          filter: ["==", ["get", "strength"], strength],
-          layout: { "line-cap": "round" },
-          paint: {
-            "line-color": lineColor(strength, colors),
-            "line-width": mapLineWidth(LINE_WIDTHS[strength]),
-            ...(strength === "mqtt" ? { "line-dasharray": [0, 1.9] } : {}),
-          },
+          "line-width": mapLineWidth(LINK_CASING_WIDTH),
+        });
+        line(`ht-line-${owner}`, {
+          "line-color": colors[OWNER_COLORS[owner]],
+          "line-width": mapLineWidth(),
+          "line-dasharray": mapLineDash(owner),
         });
       }
       map.addLayer({
@@ -1017,10 +1052,12 @@ export function createMap(
     tellFollowers(true);
     progress.frame(
       renderedRevision,
-      appliedLinks,
-      appliedNodes,
+      prepared.links.length,
+      prepared.nodes.length,
       map.getCanvas().getContext("webgl2"),
       `${appliedMessage} ${external ? "" : gridDescription}`.trim(),
+      undefined,
+      prepared,
     );
     if (!progress.failed) clearTimeout(styleTimeout);
     if (clusterImages.size > 512) {
@@ -1258,7 +1295,8 @@ export function createMap(
       if (clockChanged) tickLinkClock();
       progress.request();
       interaction += 1;
-      if (previous !== next.selected)
+      // A radio stays selected behind one of its lines, and comes back when that closes.
+      if (previous !== next.selected || (previousLink && !next.selectedLink))
         selectionCamera = next.selected ? "pending" : "free";
       const line =
         previousLink !== next.selectedLink &&
@@ -1275,18 +1313,19 @@ export function createMap(
       if (!loaded) return;
       recolorBasemap();
       map.setPaintProperty("ht-precision-fill", "fill-color", colors.selected);
-      map.setPaintProperty(
-        "ht-precision-outline",
-        "line-color",
-        colors.selected,
-      );
-      map.setPaintProperty("ht-line-edge", "line-color", colors.backplate);
-      for (const strength of LINE_STRENGTHS)
+      map.setPaintProperty("ht-precision-outline", "line-color", colors.stale);
+      for (const owner of OWNERS) {
         map.setPaintProperty(
-          `ht-line-${strength}`,
+          `ht-edge-${owner}`,
           "line-color",
-          lineColor(strength, colors),
+          colors.backplate,
         );
+        map.setPaintProperty(
+          `ht-line-${owner}`,
+          "line-color",
+          colors[OWNER_COLORS[owner]],
+        );
+      }
       if (calm || Number.isFinite(scene.linkReferenceTime)) setCalm();
       drawImages((id, image) => map.updateImage(id, image));
     },

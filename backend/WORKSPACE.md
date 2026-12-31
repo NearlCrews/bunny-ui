@@ -135,6 +135,13 @@ Bounds expose full totals and truncation. Necessary link endpoints can appear as
 `context_only`; node and positioned-node statistics exclude that context. All
 returned links reference returned transmitter, receiver, and reporter nodes.
 Links that cannot fit those nodes are omitted and link truncation is explicit.
+When a response is cut at 5,000 nodes or 10,000 links, the links with one of the person's
+own radios at an end are admitted first, in key order, as long as they and their nodes
+fit. An own radio is one with `own_source_id`. This also applies when a filter matches
+only the other end of the link or its reporter. The matching nodes then fill the
+remaining places in ID order, and the other links follow in key order. The lists keep
+their order, and the totals still count everything. The page endpoints below are never
+cut in this way.
 Coverage intervals are clipped to the selected range and retain gaps and limited
 sources. Missing observations never establish mesh-wide RF coverage.
 
@@ -291,6 +298,11 @@ PostgreSQL run on this host measured a 0.908-second query and a 7,302,817-byte
 uncompressed JSON representation. This is an initial measured baseline, not an
 interactive latency guarantee. Browser rendering and transport costs require
 separate measurements.
+
+A cut response reads the links of the person's own radios separately. With 10,000 nodes,
+about 20,000 links, and one own radio, that read measured 8 to 10 milliseconds for 4 own
+links and 26 to 32 milliseconds for 2,000 on December 30, 2026. The complete query took
+1.2 to 1.4 seconds with or without it. A response that is not cut does not run it.
 
 No new dependencies were added. SQLAlchemy 2.1.10 remains pinned. Context7 was
 consulted on December 23, 2026, for bulk inserts and transaction isolation; it

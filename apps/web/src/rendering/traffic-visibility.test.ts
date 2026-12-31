@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_TRAFFIC_VISIBILITY,
   isLinkTypeVisible,
+  readShowAll,
   readTrafficVisibility,
+  storeShowAll,
   storeTrafficVisibility,
 } from "./traffic-visibility";
 
@@ -42,6 +44,32 @@ describe("traffic visibility preference", () => {
       storeTrafficVisibility({ radio: false, mqtt: false }),
     ).not.toThrow();
     expect(readTrafficVisibility()).toEqual(DEFAULT_TRAFFIC_VISIBILITY);
+  });
+
+  it("keeps the choice for all known connections apart, and Reset clears it", () => {
+    storeTrafficVisibility({ radio: true, mqtt: false });
+    expect(readShowAll()).toBeNull();
+    storeShowAll(true);
+    expect(stored.get("bunnyui.lines")).toBe("all");
+    expect(readShowAll()).toBe(true);
+    storeShowAll(false);
+    expect(stored.get("bunnyui.lines")).toBe("own");
+    expect(readShowAll()).toBe(false);
+    storeShowAll(null);
+    expect(stored.has("bunnyui.lines")).toBe(false);
+    expect(readShowAll()).toBeNull();
+    expect(readTrafficVisibility()).toEqual({ radio: true, mqtt: false });
+  });
+
+  it("lets the size decide after an unknown value and without storage", () => {
+    for (const value of ["", "none", "true"]) {
+      stored.set("bunnyui.lines", value);
+      expect(readShowAll()).toBeNull();
+    }
+    vi.stubGlobal("localStorage", undefined);
+    expect(() => storeShowAll(true)).not.toThrow();
+    expect(() => storeShowAll(null)).not.toThrow();
+    expect(readShowAll()).toBeNull();
   });
 
   it("checks radio and MQTT visibility independently", () => {

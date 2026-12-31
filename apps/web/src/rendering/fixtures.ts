@@ -54,5 +54,5 @@ export function rendererFixture(size = 5_000): Scene {
         });
       }
   }
-  return { nodes, links, selected: nodes[0]?.id ?? null, showAllLinks: false };
+  return { nodes, links, selected: nodes[0]?.id ?? null, showAllLinks: null };
 }

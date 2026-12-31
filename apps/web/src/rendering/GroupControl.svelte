@@ -44,37 +44,39 @@
     <Icon name="group" />
   </summary>
   <div class="renderer-popover">
-    <div class="renderer-group-label">
-      <label for={id}>Group radios within</label>
-      <output for={id}>{distance}</output>
-    </div>
-    <input
-      {id}
-      type="range"
-      min={GROUP_MIN_PX}
-      max={GROUP_MAX_PX}
-      step="4"
-      value={pixels}
-      aria-valuetext={distance}
-      aria-describedby={`${id}-result`}
-      oninput={(event) => onchange(event.currentTarget.valueAsNumber)}
-    />
-    <p id={`${id}-result`} class="metadata">
-      {result} Zoom in, and the distance gets shorter.
-    </p>
-    <div class="renderer-group-actions">
-      <Button variant="quiet" onclick={() => onchange(GROUP_DEFAULT_PX)}>
-        Reset
-      </Button>
-      <Button
-        variant="quiet"
-        onclick={() => {
-          open = false;
-          summary.focus();
-        }}
-      >
-        Done
-      </Button>
+    <div>
+      <div class="renderer-group-label">
+        <label for={id}>Group radios within</label>
+        <output for={id}>{distance}</output>
+      </div>
+      <input
+        {id}
+        type="range"
+        min={GROUP_MIN_PX}
+        max={GROUP_MAX_PX}
+        step="4"
+        value={pixels}
+        aria-valuetext={distance}
+        aria-describedby={`${id}-result`}
+        oninput={(event) => onchange(event.currentTarget.valueAsNumber)}
+      />
+      <p id={`${id}-result`} class="metadata">
+        {result} Zoom in, and the distance gets shorter.
+      </p>
+      <div class="renderer-group-actions">
+        <Button variant="quiet" onclick={() => onchange(GROUP_DEFAULT_PX)}>
+          Reset
+        </Button>
+        <Button
+          variant="quiet"
+          onclick={() => {
+            open = false;
+            summary.focus();
+          }}
+        >
+          Done
+        </Button>
+      </div>
     </div>
   </div>
 </details>

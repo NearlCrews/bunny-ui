@@ -357,9 +357,19 @@ export function lineSentence(
     return `A route went ${reverse ? "between" : "from"} ${from} ${reverse ? "and" : "to"} ${to} over MQTT, not by radio.`;
   if (link.evidence.includes("inferred"))
     return `${to} probably hears ${from}. Nobody reported it.`;
-  if (!reverse) return `${to} hears ${from}${how(link.snr_db)}.`;
   const there = how(link.snr_db);
+  const isUnknown = (snr: number | null): boolean =>
+    lineStrength(snr) === "unknown";
+  if (!reverse)
+    return `${to} hears ${from}${there}.${isUnknown(link.snr_db) ? " The signal is unknown." : ""}`;
   const back = how(reverse.snr_db);
-  if (there === back) return `${from} and ${to} hear each other${there}.`;
-  return `${to} hears ${from}${there}. ${from} hears ${to}${back}.`;
+  const heard =
+    there === back
+      ? `${from} and ${to} hear each other${there}.`
+      : `${to} hears ${from}${there}. ${from} hears ${to}${back}.`;
+  if (isUnknown(link.snr_db))
+    return `${heard} The signal ${isUnknown(reverse.snr_db) ? "" : `from ${from} to ${to} `}is unknown.`;
+  return isUnknown(reverse.snr_db)
+    ? `${heard} The signal from ${to} to ${from} is unknown.`
+    : heard;
 }

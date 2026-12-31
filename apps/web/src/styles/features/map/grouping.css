@@ -1,8 +1,18 @@
 .renderer-popover {
+  display: flex;
+  flex-direction: column;
   inline-size: min(20rem, 100vw - 6rem);
+  /* It grows up from the lower edge of the buttons, and stays in the window. */
+  max-block-size: calc(100dvh - var(--controls-end) - var(--space-3));
+  overflow: hidden;
+  box-shadow: var(--shadow-raised);
+}
+/* The part that scrolls has no background. With one, Chromium leaves a hole in the map below it. */
+.renderer-popover > div {
+  min-block-size: 0;
   padding: var(--space-5);
   padding-block-end: var(--space-3);
-  box-shadow: var(--shadow-raised);
+  overflow-y: auto;
 }
 .renderer-group-label,
 .renderer-group-actions {
@@ -17,20 +27,28 @@
 .renderer-group-actions {
   margin-inline: calc(-1 * var(--space-4));
 }
-.renderer-traffic-group {
+.legend-key {
   display: grid;
   gap: var(--space-2);
-  margin: 0 0 var(--space-3);
+  margin: var(--space-3) 0;
+  padding: 0;
+  list-style: none;
+}
+.legend-key > li {
+  display: flex;
+  align-items: center;
+}
+.legend-switches {
+  margin: var(--space-4) 0 var(--space-3);
   padding: 0;
   border: 0;
   min-inline-size: 0;
 }
-.renderer-traffic-group > legend {
-  margin-block-end: var(--space-2);
+.legend-switches > legend {
   padding: 0;
   font-weight: 600;
 }
-.renderer-traffic-group .ui-switch {
+.legend-switches .ui-switch {
   min-block-size: var(--size-controlTouch);
 }
 /* The circle shows the distance on the ground, in the middle of the clear part. */

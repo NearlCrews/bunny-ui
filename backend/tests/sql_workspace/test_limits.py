@@ -1,20 +1,26 @@
 """Workspace limits: complete totals or a typed failure, and pages without gaps."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 
 import pytest
-from bunnyui.domain.observations import Node, Protocol
+from bunnyui.domain.observations import FixtureBatch, Node, Protocol
 from bunnyui.domain.workspace import (
     DEFAULT_RANGE,
+    LINK_LIMIT,
+    NODE_LIMIT,
+    REFERENCE_TIME,
     InvalidWorkspaceFilter,
     Traffic,
+    Workspace,
     WorkspaceFilters,
     WorkspaceQuery,
     WorkspaceQueryTooLarge,
 )
 from bunnyui.domain.workspace_rules import NodeBudget, SampleFold, timeline_edges
+from bunnyui.storage import workspace as workspace_storage
 from bunnyui.storage import workspace_links, workspace_selection
 from bunnyui.storage.database import Database
 from bunnyui.storage.evidence_tables import EvidenceState, ReceptionFact
@@ -28,15 +34,22 @@ from bunnyui.storage.workspace_links import LinkKey, link_groups
 from bunnyui.storage.workspace_selection import EvidenceSelection, select_evidence
 from bunnyui_fixture import fixture_batch
 from sqlalchemy import event, text, update
-from sqlalchemy.engine import Connection
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
+
+from backend.tests.sql_workspace.oracle import assert_parity
+from backend.tests.sql_workspace.own_radio import OWN, OWN_SOURCE, mesh_with_own_radio, peer
 
 
 def install(database: Database, *extra: Node) -> PostgresObservationRepository:
     batch = fixture_batch()
+    return install_batch(database, replace(batch, nodes=(*batch.nodes, *extra)))
+
+
+def install_batch(database: Database, batch: FixtureBatch) -> PostgresObservationRepository:
     repository = PostgresObservationRepository(database)
-    repository.submit_fixture(replace(batch, nodes=(*batch.nodes, *extra)), "sql-limits")
+    repository.submit_fixture(batch, "sql-limits")
     with Projector(database) as projector:
         assert projector.run_once() == 1
     return repository
@@ -167,6 +180,104 @@ def test_search_folds_names_and_ids_like_python_and_treats_wildcards_as_text(
         found("äö")
 
 
+# The person's own radios in a list that is cut
+
+
+OWN_LINKS = (
+    (OWN, peer(0), peer(0)),
+    (OWN, peer(101), peer(101)),
+    (peer(101), OWN, OWN),
+)
+
+
+def listed_own_links(workspace: Workspace) -> list[tuple[str, str]]:
+    """Name the own links, after checking the order and the nodes of the whole answer."""
+    keys = [
+        (row.transmitter, row.receiver, row.reporter, row.source_id, row.evidence)
+        for row in workspace.links
+    ]
+    ids = [row.id for row in workspace.nodes]
+    assert keys == sorted(set(keys)) and ids == sorted(set(ids))
+    assert {id for key in keys for id in key[:3]} <= set(ids)
+    assert len(keys) <= LINK_LIMIT and len(ids) <= NODE_LIMIT
+    return [key[:2] for key in keys if OWN in key[:2]]
+
+
+@pytest.mark.integration
+def test_own_links_stay_when_more_links_match_than_fit(database: Database) -> None:
+    # Every radio hears all of the others: 102 times 101 links, before those of the own radio.
+    install_batch(database, mesh_with_own_radio(102, 101, OWN_LINKS))
+    result = assert_parity(database, WorkspaceQuery(), REFERENCE_TIME)
+    assert listed_own_links(result) == [(peer(101), OWN), (OWN, peer(0)), (OWN, peer(101))]
+    assert len(result.links) == LINK_LIMIT
+    assert (result.bounds.total_nodes, result.bounds.total_links) == (103, 10_305)
+    assert result.statistics.link_samples == 10_305
+    assert result.bounds.links_truncated and not result.bounds.nodes_truncated
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("filters", "matching"),
+    [
+        pytest.param(WorkspaceFilters(), 5002, id="everything"),
+        pytest.param(
+            WorkspaceFilters(search="Synthetic Node"), 5001, id="search-without-the-own-radio"
+        ),
+    ],
+)
+def test_own_links_stay_when_more_radios_match_than_fit(
+    database: Database, filters: WorkspaceFilters, matching: int
+) -> None:
+    own_links = (*OWN_LINKS, (OWN, peer(5000), peer(5000)))
+    install_batch(database, mesh_with_own_radio(5001, 1, own_links))
+    result = assert_parity(database, WorkspaceQuery(filters), REFERENCE_TIME)
+    assert listed_own_links(result) == [
+        (peer(101), OWN),
+        (OWN, peer(0)),
+        (OWN, peer(101)),
+        (OWN, peer(5000)),
+    ]
+    own = next(row for row in result.nodes if row.id == OWN)
+    assert own.own_source_id == OWN_SOURCE
+    assert own.context_only == bool(filters.search)
+    assert len(result.nodes) == NODE_LIMIT and result.statistics.nodes == matching
+    assert (result.bounds.total_nodes, result.bounds.total_links) == (5002, 5005)
+    assert result.bounds.nodes_truncated and result.bounds.links_truncated
+
+
+@contextmanager
+def recorded_statements(engine: Engine) -> Generator[list[str]]:
+    statements: list[str] = []
+
+    def record(_connection: object, _cursor: object, statement: str, *_rest: object) -> None:
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+
+
+@pytest.mark.integration
+def test_only_a_cut_answer_reads_the_own_links_by_themselves(
+    database: Database, app_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = install_batch(database, mesh_with_own_radio(5, 1, ((OWN, peer(0), peer(0)),)))
+
+    def link_reads(nodes: int, links: int) -> int:
+        monkeypatch.setattr(workspace_storage, "NODE_LIMIT", nodes)
+        monkeypatch.setattr(workspace_storage, "LINK_LIMIT", links)
+        monkeypatch.setattr(workspace_links, "LINK_LIMIT", links)
+        with recorded_statements(app_engine) as statements:
+            repository.read_workspace(WorkspaceQuery())
+        return sum("ranked_link" in statement for statement in statements)
+
+    # Six radios and six links fit exactly.
+    assert link_reads(6, 6) == 1
+    assert link_reads(5, 6) == link_reads(6, 5) == 2
+
+
 # Pages
 
 
@@ -237,6 +348,16 @@ def test_node_budget_admits_a_link_only_with_all_of_its_nodes() -> None:
     assert not budget.admit(("b", "c", "d"))
     assert budget.admit(("b", "c", "c")) and budget.included == {"a", "b", "c"}
     assert budget.admit(("a", "c", "b")) and not budget.admit(("a", "d", "d"))
+
+
+def test_node_budget_fits_own_links_first_and_then_fills_the_rest() -> None:
+    budget = NodeBudget(4)
+    # Nothing is in the response yet, so an own link needs only room.
+    assert budget.fit(("own", "z", "z")) and budget.included == {"own", "z"}
+    assert not budget.fit(("own", "b", "c", "d"))
+    budget.fill(("a", "own", "b", "c"))
+    assert budget.included == {"own", "z", "a", "b"}
+    assert budget.fit(("a", "z", "b")) and not budget.fit(("own", "c", "c"))
 
 
 @pytest.mark.parametrize("microseconds,buckets", [(1, 1), (47, 47), (49, 48), (10**9, 48)])

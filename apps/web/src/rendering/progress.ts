@@ -6,6 +6,9 @@ export const initialState: RenderState = {
   webgl2: false,
   message: "The drawing is loading.",
   renderedRevision: 0,
+  showsAll: false,
+  drawableLinkCount: 0,
+  hasOwn: false,
   visibleLinkCount: 0,
   visibleNodeCount: 0,
 };
@@ -27,6 +30,12 @@ export function isLiveWebGL2(
   );
 }
 
+/** What the drawing knows about its lines, for the legend. */
+export type LineCounts = Pick<
+  RenderState,
+  "showsAll" | "drawableLinkCount" | "hasOwn"
+>;
+
 export class FrameProgress {
   revision = 1;
   disposed = false;
@@ -45,6 +54,7 @@ export class FrameProgress {
     context: unknown,
     message: string,
     renderedEvidencePatterns?: number[],
+    { showsAll, drawableLinkCount, hasOwn }: LineCounts = this.state,
   ): void {
     if (this.disposed || this.failed || revision !== this.revision) return;
     if (!isLiveWebGL2(context)) {
@@ -54,6 +64,9 @@ export class FrameProgress {
     if (
       this.state.phase === "ready" &&
       this.state.renderedRevision === revision &&
+      this.state.showsAll === showsAll &&
+      this.state.drawableLinkCount === drawableLinkCount &&
+      this.state.hasOwn === hasOwn &&
       this.state.visibleLinkCount === links &&
       this.state.visibleNodeCount === nodes &&
       this.state.message === message &&
@@ -65,6 +78,9 @@ export class FrameProgress {
       phase: "ready",
       webgl2: true,
       renderedRevision: revision,
+      showsAll,
+      drawableLinkCount,
+      hasOwn,
       visibleLinkCount: links,
       visibleNodeCount: nodes,
       message,

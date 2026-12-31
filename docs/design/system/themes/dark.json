@@ -83,8 +83,10 @@
       "building": "{palette.map.building}",
       "road": "{palette.map.road}",
       "border": "{palette.map.border}",
-      "line": "{palette.jade.300}",
-      "lineMqtt": "{palette.violet.300}",
+      "line": "{palette.neutral.0}",
+      "lineOpened": "{palette.jade.200}",
+      "lineOther": "{palette.cobalt.300}",
+      "lineTrace": "{palette.copper.300}",
       "place": "{palette.map.place}",
       "waterName": "{palette.map.waterName}",
       "labelHalo": "{palette.map.land}"

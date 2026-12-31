@@ -43,12 +43,13 @@ from bunnyui.storage.source_tables import (
 )
 from bunnyui.storage.sql_workspace import among, stream, workspace_session
 from bunnyui.storage.workspace_details import (
+    connected_radios,
     matching_ids,
     positioned_nodes,
     read_nodes,
     read_traffic,
 )
-from bunnyui.storage.workspace_links import read_links
+from bunnyui.storage.workspace_links import link_totals, read_links
 from bunnyui.storage.workspace_selection import (
     in_fixture_mode,
     read_options,
@@ -111,9 +112,13 @@ def _compose(
     reading = read_sources(session, query, fixture, now)
     traffic = traffic_totals(session, selection)
     nodes = node_totals(session, selection)
-    # Bound nodes first. A link is listed only when all of its nodes are in this response.
-    budget = NodeBudget(NODE_LIMIT, set(matching_ids(session, selection, NODE_LIMIT)))
-    links = read_links(session, selection, budget)
+    matching = matching_ids(session, selection, NODE_LIMIT)
+    totals = link_totals(session, selection)
+    # Only an answer that must be cut needs to know which links to keep first.
+    cut = nodes.needed > NODE_LIMIT or totals.links > LINK_LIMIT
+    own = connected_radios(session, fixture) if cut else ()
+    budget = NodeBudget(NODE_LIMIT)
+    links = read_links(session, selection, totals, budget, matching, own)
     return Workspace(
         str(Cursor(state.epoch, state.sequence)),
         utc_now(),

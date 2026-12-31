@@ -17,11 +17,11 @@ import {
   clearCenter,
   fact,
   openInspector,
-  openMapOptions,
   openRadioPage,
   radioRow,
   selectionHeading,
   selectionPanel,
+  showAllLines,
 } from "./workspace-controls";
 
 const state = process.env.BUNNY_UI_BROWSER_STATE;
@@ -247,8 +247,7 @@ test("supports map edge clicks, safe selected labels, and dark scale styling off
   expect(channels[1] ?? 255).toBeLessThan(80);
   expect(channels[2] ?? 255).toBeLessThan(80);
 
-  await openMapOptions(page);
-  await page.getByLabel("Show every line", { exact: true }).check();
+  await showAllLines(page);
   await expect(page.getByTestId("renderer-surface")).toHaveAttribute(
     "data-visible-link-count",
     "1",
@@ -323,8 +322,7 @@ test("frames antimeridian nodes along the shortest arc and renders clickable cro
   });
 
   await openView(page, "map");
-  await openMapOptions(page);
-  await page.getByLabel("Show every line", { exact: true }).check();
+  await showAllLines(page);
   await expect(page.getByTestId("renderer-surface")).toHaveAttribute(
     "data-visible-link-count",
     "1",

@@ -6,14 +6,11 @@
   const loadForm = () => import("./MapFilterForm.svelte");
   let {
     mesh,
-    lines = false,
-    label = lines ? "Filters, lines, and time" : "Filters and time",
+    label = "Filters and time",
     open = $bindable(false),
     children,
   }: {
     mesh: MeshState;
-    /** This page has a picture with lines. */
-    lines?: boolean;
     label?: string;
     open?: boolean;
     children: Snippet;
@@ -25,7 +22,7 @@
     {#await loadForm()}
       <p class="action-status" role="status">Loading filters…</p>
     {:then { default: MapFilterForm }}
-      <MapFilterForm {mesh} {lines} />
+      <MapFilterForm {mesh} />
     {:catch}
       <p class="field-error" role="alert">
         The filters could not load. Reload the page.

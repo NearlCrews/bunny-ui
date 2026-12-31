@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from itertools import product
 
 import pytest
+from bunnyui.domain import workspace_query
 from bunnyui.domain.ingestion import (
     MeshObservation,
     NeighborEntry,
@@ -29,6 +30,7 @@ from bunnyui.domain.workspace import (
     WorkspaceQuery,
 )
 from bunnyui.storage import workspace as workspace_storage
+from bunnyui.storage import workspace_links
 from bunnyui.storage.database import Database
 from bunnyui.storage.models import NodeProjection
 from bunnyui.storage.observations import PostgresObservationRepository
@@ -40,6 +42,7 @@ from bunnyui_fixture.scale import scale_batch
 
 from backend.tests.mqtt.test_ingestion import NOW, delivery, observation, seed
 from backend.tests.sql_workspace.oracle import assert_parity
+from backend.tests.sql_workspace.own_radio import OWN, mesh_with_own_radio, peer
 
 pytestmark = pytest.mark.integration
 NETWORK = "fictional-network"
@@ -219,6 +222,40 @@ def test_truncated_lists_keep_the_domains_totals_and_choices(database: Database)
     # Totals include the node that the bounded list leaves out.
     assert (result.statistics.nodes, result.statistics.positioned_nodes) == (5001, 5001)
     assert len(result.nodes) == 5000
+
+
+def limit_lists(monkeypatch: pytest.MonkeyPatch, nodes: int, links: int) -> None:
+    for module in (workspace_storage, workspace_query):
+        monkeypatch.setattr(module, "NODE_LIMIT", nodes)
+    for module in (workspace_storage, workspace_links, workspace_query):
+        monkeypatch.setattr(module, "LINK_LIMIT", links)
+
+
+@pytest.mark.parametrize("nodes", [2, 3, 5, 12, 13])
+@pytest.mark.parametrize("links", [1, 3, 25, 28])
+def test_own_links_at_any_limit_match_the_domain(
+    database: Database, monkeypatch: pytest.MonkeyPatch, nodes: int, links: int
+) -> None:
+    own_links = (
+        (OWN, peer(1), peer(1)),
+        (peer(11), OWN, OWN),
+        # Another radio reported this link, so it needs three places.
+        (OWN, peer(10), peer(9)),
+        # The own radio only reported this one, which is no link of its own.
+        (peer(4), peer(8), OWN),
+    )
+    install(database, mesh_with_own_radio(12, 2, own_links))
+    limit_lists(monkeypatch, nodes, links)
+    for filters in (
+        WorkspaceFilters(),
+        WorkspaceFilters(node=OWN),
+        # These searches match radios around the own one, but not the own one itself.
+        WorkspaceFilters(search="Synthetic Node"),
+        WorkspaceFilters(search="Node 0001"),
+        WorkspaceFilters(search="Node 00009"),
+        WorkspaceFilters(node=peer(4)),
+    ):
+        assert_parity(database, WorkspaceQuery(filters), REFERENCE_TIME)
 
 
 # Configured sources

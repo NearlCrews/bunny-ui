@@ -406,7 +406,7 @@
       {/key}
       <!-- An empty mesh has nothing to filter. Traffic and links have their own section. -->
       {#if !quiet && (drawn || view === "nodes")}
-        <MapOptions {mesh} lines={drawn} bind:open={optionsOpen}>
+        <MapOptions {mesh} bind:open={optionsOpen}>
           {@render updates()}
         </MapOptions>
       {/if}

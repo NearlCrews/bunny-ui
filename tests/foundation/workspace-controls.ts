@@ -217,6 +217,37 @@ export async function clearCenter(
   };
 }
 
+/** The button for what the lines mean and which are shown, on the map or in the graph. */
+export const legendButton = (page: Page): Locator =>
+  page.getByLabel(/^(Map|Graph) legend$/).and(page.locator("summary"));
+
+/** Open the legend, and wait for its content, which loads at the first use. */
+export async function openLegend(page: Page): Promise<void> {
+  await legendButton(page).click();
+  await expect(
+    page.getByRole("heading", { name: "What the lines mean", exact: true }),
+  ).toBeVisible();
+}
+
+export const lineSwitch = (
+  page: Page,
+  name: "All known connections" | "Radio lines" | "MQTT lines",
+): Locator => page.getByRole("switch", { name, exact: true });
+
+/** Show the lines between other radios too, and close the legend. */
+export async function showAllLines(page: Page): Promise<void> {
+  await openLegend(page);
+  await lineSwitch(page, "All known connections").check();
+  await page.keyboard.press("Escape");
+  await expect(legendButton(page)).toBeFocused();
+}
+
+/** The buttons that move the graph. */
+export const panControls = (page: Page): Locator =>
+  page.locator(".renderer-controls details").filter({
+    has: page.getByLabel("Move the graph", { exact: true }),
+  });
+
 /** Replace the event stream so that the test decides when events arrive. */
 export async function controlEvents(page: Page): Promise<void> {
   await page.addInitScript(() => {

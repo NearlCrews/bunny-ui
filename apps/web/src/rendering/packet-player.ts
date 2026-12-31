@@ -80,6 +80,8 @@ export interface PacketPlayer {
  */
 export function createPacketPlayer(
   overlay: MapOverlay,
+  /** Whether a radio is the person's own. */
+  isOwn: (id: string) => boolean,
   onstart: (id: string) => void,
   onvisible?: (flight: Flight | null) => void,
 ): PacketPlayer {
@@ -317,7 +319,8 @@ export function createPacketPlayer(
       const start = pointOf(from);
       const end = pointOf(to);
       if (!start || !end) continue;
-      if (flight.traced || bothVisible()) paintQuestion(start, end, weight);
+      if (flight.traced || bothVisible())
+        paintQuestion(start, end, weight, flight.traced);
       drawn = flight;
     }
     if (traced) paintTrace(now, weight);
@@ -329,7 +332,12 @@ export function createPacketPlayer(
         : timeline.legs.filter(legVisible);
       const showRings = flight.traced || bothVisible() || legs.length > 0;
       if (still) {
-        paintStill(legs, showRings ? flight.origin : null, hopWidth);
+        paintStill(
+          legs,
+          showRings ? flight.origin : null,
+          ringColor(flight),
+          hopWidth,
+        );
         if (
           timeline.legs.length ||
           (flight.origin && places.has(flight.origin))
@@ -337,7 +345,7 @@ export function createPacketPlayer(
           drawn = flight;
       } else {
         for (const leg of legs) paintLeg(leg, now - start, false, hopWidth);
-        if (showRings) paintRings(timeline, now - start);
+        if (showRings) paintRings(timeline, now - start, ringColor(flight));
         if (timeline.legs.length || timeline.rings.length) drawn = flight;
       }
     }
@@ -347,10 +355,24 @@ export function createPacketPlayer(
     }
   }
 
-  /** The way is not known yet, so the line only says who was asked. */
-  function paintQuestion(from: Point, to: Point, weight: number): void {
-    stroke([from, to], 0.85, spacedDashes(2, weight), weight);
+  /** Only the person's own radios ask. A traceroute also asks for the way. */
+  function paintQuestion(
+    from: Point,
+    to: Point,
+    weight: number,
+    traced?: boolean,
+  ): void {
+    const color = traced ? colors.lineTrace : colors.line;
+    stroke([from, to], 0.85, spacedDashes(2, weight), weight, color);
+    if (traced)
+      question({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, color);
   }
+
+  const ringColor = ({ traced, origin }: Flight): string =>
+    traced ? colors.lineTrace : sideColor(origin !== null && isOwn(origin));
+
+  const sideColor = (own: boolean): string =>
+    own ? colors.line : colors.lineOther;
 
   function paintTrace(now: number, weight: number): void {
     if (!traced) return;
@@ -358,15 +380,17 @@ export function createPacketPlayer(
     if (!route.legs) {
       const from = pointOf(route.from);
       const to = pointOf(route.to);
-      if (from && to) paintQuestion(from, to, weight);
+      if (from && to) paintQuestion(from, to, weight, true);
       if (lessMotion.matches) {
-        if (from && start >= 0 && route.sending) circle(from, 30, 1, 3);
-      } else if (start >= 0) paintRings(timeline, now - start);
+        if (from && start >= 0 && route.sending)
+          circle(from, 30, 1, 3, colors.lineTrace);
+      } else if (start >= 0)
+        paintRings(timeline, now - start, colors.lineTrace);
       return;
     }
     if (tracing(now)) {
       for (const leg of timeline.legs) paintLeg(leg, now - start, true, weight);
-      paintRings(timeline, now - start);
+      paintRings(timeline, now - start, colors.lineTrace);
     } else {
       for (const leg of route.legs) paintWhole(leg, weight);
     }
@@ -430,7 +454,7 @@ export function createPacketPlayer(
       disc(head, 7, colorOf(leg, weight), colors.backplate, 2);
     } else {
       strokeLeg(leg, sample(curve, 0, 1), 0.8, weight);
-      question(head);
+      question(head, colorOf(leg, weight));
     }
   }
 
@@ -449,11 +473,12 @@ export function createPacketPlayer(
   function paintStill(
     legs: readonly Leg[],
     origin: string | null,
+    color: string,
     weight?: number,
   ): void {
     for (const leg of legs) paintWhole(leg, weight);
     const point = origin ? pointOf(origin) : null;
-    if (point) circle(point, 18, 1, 3);
+    if (point) circle(point, 18, 1, 3, color);
   }
 
   /** An arrow shows the direction of a traced or unknown hop. */
@@ -461,7 +486,7 @@ export function createPacketPlayer(
     const curve = curveOf(leg);
     if (!curve || !context) return;
     strokeLeg(leg, sample(curve, 0, 1), 1, weight);
-    if (!leg.known) question(curve(0.5));
+    if (!leg.known) question(curve(0.5), colorOf(leg, weight));
     if (weight === undefined && leg.known) return;
     const part = leg.known ? 0.5 : 0.7;
     const at = curve(part);
@@ -483,23 +508,30 @@ export function createPacketPlayer(
     context.restore();
   }
 
-  function paintRings(timeline: Timeline, elapsed: number): void {
+  function paintRings(
+    timeline: Timeline,
+    elapsed: number,
+    color: string,
+  ): void {
     for (const { at, start, size } of timeline.rings) {
       const part = (elapsed - start) / RING_MS;
       const point = part >= 0 && part < 1 ? pointOf(at) : null;
       if (point)
-        circle(point, 12 + 34 * size * part, 1 - part * part, 3.5 - 2.5 * part);
+        circle(
+          point,
+          12 + 34 * size * part,
+          1 - part * part,
+          3.5 - 2.5 * part,
+          color,
+        );
     }
   }
 
-  function colorOf(leg: Leg, traceWidth?: number): string {
-    if (leg.mqtt) return colors.lineMqtt;
-    return leg.known &&
-      traceWidth !== undefined &&
-      lineStrength(leg.snr_db) === "unknown"
-      ? colors.muted
-      : colors.line;
-  }
+  /** Only a hop of a traced route has a width of its own. */
+  const colorOf = (leg: Leg, traceWidth?: number): string =>
+    traceWidth === undefined
+      ? sideColor(isOwn(leg.from) || isOwn(leg.to))
+      : colors.lineTrace;
 
   /** Each hop looks like its way: by radio, over MQTT, or not known. */
   function strokeLeg(
@@ -515,7 +547,7 @@ export function createPacketPlayer(
         alpha,
         spacedDashes(0, width),
         width,
-        colors.lineMqtt,
+        colorOf(leg, weight),
         SOLID,
       );
       return;
@@ -541,7 +573,7 @@ export function createPacketPlayer(
     alpha: number,
     dashes: number[],
     width: number,
-    color = colors.line,
+    color: string,
     edgeDashes = dashes,
   ): void {
     if (!context) return;
@@ -566,12 +598,16 @@ export function createPacketPlayer(
     radius: number,
     alpha: number,
     width: number,
+    color: string,
   ): void {
     if (!context) return;
     context.beginPath();
     context.arc(x, y, radius, 0, 2 * Math.PI);
     context.globalAlpha = alpha;
-    context.strokeStyle = colors.line;
+    context.strokeStyle = colors.backplate;
+    context.lineWidth = width + LINK_CASING_WIDTH;
+    context.stroke();
+    context.strokeStyle = color;
     context.lineWidth = width;
     context.stroke();
     context.globalAlpha = 1;
@@ -595,10 +631,10 @@ export function createPacketPlayer(
   }
 
   /** Radios between the ends are not known, so the dot is hollow and asks. */
-  function question(point: Point): void {
+  function question(point: Point, color: string): void {
     if (!context) return;
-    disc(point, 9, colors.backplate, colors.line, 2.5);
-    context.fillStyle = colors.line;
+    disc(point, 9, colors.backplate, color, 2.5);
+    context.fillStyle = color;
     questionFont ||= `800 13px ${getComputedStyle(canvas).fontFamily}`;
     context.font = questionFont;
     context.textAlign = "center";

@@ -8,7 +8,7 @@ The question that it answers: **what is happening on my mesh right now?** One bu
 
 - **The button** is the map button above pause, `Show packets`. It is off at first, and the browser remembers the choice. Requests that your rules send and their answers still appear while it is off.
 - **A packet** is a dot with a tail. A ring spreads from the radio that sent it, and a smaller ring shows where it was heard. The lines between radios step back while the view is on.
-- **The note** at the top of the map says what moves: `Sam's truck sent a message`, and below it `Heard directly`. It replaces a legend. Pressing it opens `Latest packets`. While `Show packets` is off, the note appears only while a rule's request or answer is drawn.
+- **The note** at the top of the map says what moves: `Sam's truck sent a message`, and below it `Heard directly`. Pressing it opens `Latest packets`. While `Show packets` is off, the note appears only while a rule's request or answer is drawn.
 - **Latest packets** lists the last 20 in words, with their times. It holds the same information without movement, so nobody needs to watch the map.
 - When the view is on and nothing has happened yet, the note says `Waiting for the next packet`. On a quiet mesh, nothing is invented to fill the time.
 
@@ -31,7 +31,7 @@ The page of a radio gets `Send traceroute over radio`, or `Send traceroute over 
 
 | Moment                                            | On the map                                                                               | In the panel                                                                              |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Sent                                              | Rings spread from the person's radio, and a dotted straight line points to the other one | `Asking Boathouse for the route. This can take a minute.`                                 |
+| Sent                                              | Rings spread from the person's radio, and a dotted straight line in the traceroute color, with a question mark, points to the other one | `Asking Boathouse for the route. This can take a minute.`                                 |
 | The answer arrives                                | The packet travels out, one hop after another, and then back. Lines with arrows remain   | `There: Cadillac Summit, then Echo Lake` and `Back: Eagle Lake`                           |
 | No answer                                         | The dotted line stays                                                                    | `Boathouse did not answer. BunnyUI cannot tell how far the request got.`                  |
 | The answer arrived, but BunnyUI could not read it | The dotted line stays                                                                    | `Boathouse answered, but BunnyUI could not read the route.` `Load it again` sends nothing |
@@ -56,7 +56,7 @@ A radio transmission spreads in all directions, and most packets do not say whic
 | Heard directly, without a hop              | A solid path from the sender to the radio that heard it                                                                                                         |
 | Heard after some hops                      | A dotted path with a question mark, and `Through 2 unknown radios`                                                                                              |
 | Heard, without a sign of how               | A dotted path with a question mark, and `May have come through other radios`                                                                                    |
-| A traced route                             | Hops in their order. A hop by radio is solid, a hop over MQTT is a row of violet dots, and a hop that did not name itself is dotted, with a question mark       |
+| A traced route                             | Hops in their order. All have the traceroute color and an arrow. A hop by radio is solid, a hop over MQTT is a row of round dots, and a hop that did not name itself is dotted, with a question mark |
 | The list of a traced route                 | Each hop starts with a small sample of its line, and the words say `over MQTT` or the signal                                                                    |
 | Heard by several radios                    | One path to each of them, at the same time                                                                                                                      |
 | Received over MQTT                         | The note says `Over MQTT`. Only a reported direct reception by a gateway gets a path                                                                            |
@@ -66,7 +66,9 @@ A radio transmission spreads in all directions, and most packets do not say whic
 | Inside a group on the map                  | The path starts or ends at the group                                                                                                                            |
 
 - The speed shows the order of events and not the speed of radio. Every hop takes the same time, whatever its length.
-- Shape carries the meaning and color does not: a full dot for a known path, and a hollow one with a question mark for an unknown one.
+- Shape carries the meaning of a path: a full dot for a known one, and a hollow one with a question mark for an unknown one.
+- A moving packet has the color of the person's own lines on a hop that touches their radio, and the color of other lines elsewhere, also over MQTT. A traceroute has its own color. A request of another kind has the color of own lines.
+- Rings have the traceroute color for a traceroute. Otherwise they have the color of own lines when the person's radio sends, and that of other lines when another one does.
 - MeshCore packets follow the same table, with the links that BunnyUI already accepts for them. BunnyUI only observes MeshCore, so it traces no routes there.
 
 ## Movement without a burden
@@ -105,7 +107,7 @@ The approval changed these rules of the [design principles](../system/principles
 | Earlier rule                                                                                     | New rule                                                       | Reason                                                              |
 | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Movement is short, never repeated for each packet, and gone when the device asks for less motion | The same, except in the packet view, which the person turns on | The rule protects people from movement that they did not ask for    |
-| Nothing permanent covers the map except the panel, the map buttons, and the credit               | The note of the packet view may, while the view is on          | It takes the place of a legend                                      |
+| Nothing permanent covers the map except the panel, the map buttons, and the credit               | The note of the packet view may, while the view is on          | It says what moves                                                  |
 | The map buttons are zoom in, zoom out, and pause                                                 | `Show packets` stands before pause                             | One press on, and one press off                                     |
 | Defaults                                                                                         | `Packets on the map`: off                                      | A map that moves by itself distracts, and a phone needs its battery |
 

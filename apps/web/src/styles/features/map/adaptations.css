@@ -124,7 +124,6 @@
     inset: auto var(--space-3) var(--space-3);
     inline-size: auto;
     max-block-size: calc(100% - var(--size-controlTouch) - 3 * var(--space-3));
-    overflow-y: auto;
   }
   .renderer-controls > :not(:first-child) {
     border-block-start: 0;
@@ -159,7 +158,6 @@
       2 *
       var(--space-3)
     );
-    overflow-y: auto;
   }
 }
 @media (forced-colors: active) {

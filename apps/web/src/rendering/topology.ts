@@ -9,7 +9,12 @@ import {
 } from "sigma/rendering";
 import type { SigmaOptions } from "sigma/types";
 import { type RendererColors, rendererColors } from "./colors";
-import type { Renderer, RendererCallbacks, Scene } from "./contracts";
+import type {
+  LineOwner,
+  Renderer,
+  RendererCallbacks,
+  Scene,
+} from "./contracts";
 import {
   FARTHEST_VIEW,
   type Frame,
@@ -23,6 +28,7 @@ import {
   placeNames,
 } from "./graph-view";
 import type { LayoutPoint, LayoutRequest, LayoutResponse } from "./layout";
+import { OWNER_COLORS } from "./line-look";
 import { GRAPH_TOO_LARGE, stopped } from "./messages";
 import { FrameProgress } from "./progress";
 import {
@@ -98,11 +104,12 @@ function topologyStyles(
       color: (attributes) =>
         attributes.kind === "inferred"
           ? colors.inferred
-          : attributes.chosen
-            ? colors.text
-            : colors.line,
+          : colors[OWNER_COLORS[attributes.owner as LineOwner]],
       size: (attributes) =>
-        attributes.chosen ? 2 : graph.size > MANY_LINES ? 1 : 1.5,
+        attributes.chosen
+          ? 3
+          : (attributes.owner === "own" ? 2.5 : 1.5) -
+            (graph.size > MANY_LINES ? 0.5 : 0),
       path: "line",
       parallelPath: "curved",
       parallelSpread: 0.3,
@@ -214,10 +221,8 @@ export function createTopology(
           evidencePattern: patterns[kind],
           head: kind === "gateway" ? "hollow_arrow" : "arrow",
           kind,
-          chosen:
-            link.id === scene.selectedLink ||
-            link.transmitter === scene.selected ||
-            link.receiver === scene.selected,
+          owner: link.owner,
+          chosen: link.id === scene.selectedLink,
         });
       }
     appliedRevision = revision;
@@ -312,6 +317,7 @@ export function createTopology(
       renderer.getWebGLContext(),
       `The graph shows which radios hear each other, not where they are. ${prepared.message}`,
       [...resolvedPatterns].sort((a, b) => a - b),
+      prepared,
     );
   };
   const selected = ({ node }: { node: string }): void => {

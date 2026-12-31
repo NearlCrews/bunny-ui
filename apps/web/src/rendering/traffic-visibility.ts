@@ -26,6 +26,28 @@ export function isLinkTypeVisible(
 }
 
 const storageKey = "bunnyui.traffic";
+const linesKey = "bunnyui.lines";
+
+/** Whether the person wants every known connection. Null: they did not choose. */
+export function readShowAll(): boolean | null {
+  try {
+    const value = localStorage.getItem(linesKey);
+    if (value === "all") return true;
+    if (value === "own") return false;
+  } catch {
+    // Without storage, the size of the mesh decides on every visit.
+  }
+  return null;
+}
+
+export function storeShowAll(value: boolean | null): void {
+  try {
+    if (value === null) localStorage.removeItem(linesKey);
+    else localStorage.setItem(linesKey, value ? "all" : "own");
+  } catch {
+    // The drawing still uses the choice when the browser refuses storage.
+  }
+}
 
 export function readTrafficVisibility(): TrafficVisibility {
   try {
