@@ -77,6 +77,10 @@ class SettingDriver[Frame](ABC):
                 return
             self._job, self._profile = job, profile
             self._exchange = self._open(job, profile)
+            if job.remote is not None:
+                # The lock protects the connected radio's own settings. A message from a phone
+                # app must not wait, and expire, while a radio on the mesh stays quiet.
+                self._unlock()
             self._deadline = now + (30 if job.remote is None else REMOTE_EXCHANGE_SECONDS)
             stage = "restarting" if job.expected_section else "reading"
             await self._send(writer, self._exchange.start(), stage)
@@ -187,7 +191,8 @@ class SettingDriver[Frame](ABC):
     def _release(self) -> None:
         self._job = self._profile = self._exchange = None
         self._mutated = False
-        self._unlock()
+        if self._locked:
+            self._unlock()
 
     def _unlock(self) -> None:
         self._locked = False

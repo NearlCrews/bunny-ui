@@ -488,7 +488,7 @@ class PostgresCommandRepository:
             pacing = _lock_radio(session, radio.physical_id)
             # Read the time after the locks, because another claim may have held them.
             now = self._clock()
-            if owns_writer(session, radio.physical_id, state, now):
+            if owns_writer(session, radio.physical_id, state, now, local_only=True):
                 return None
             rows = _lock_commands(
                 session, CommandRow.source_id == radio.source_id, _WAITING, limit=MAX_PENDING

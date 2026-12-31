@@ -617,6 +617,8 @@ class PostgresOwnerManagement:
     ) -> bool:
         with self._database.session() as session:
             state = _state(session)
+            # A command claim takes these two locks in the same order.
+            radio = lock_radio(session, profile.native_id)
             row = lookup(session, job_id, lock=True)
             now = utc_now()
             if not self._admit(session, row, profile, generation, epoch, state, now):
@@ -629,8 +631,10 @@ class PostgresOwnerManagement:
             }
             if stage == "restarting" and row.state == RESTARTING:
                 return True  # A later connection may read the radio again.
+            # A check that got no answer may repeat its read.
+            repeated = stage == "checking" and row.state == "owner_checking"
             if (
-                row.state != transitions[stage]
+                (row.state != transitions[stage] and not repeated)
                 or (stage != "reading" and row.operation not in OWNER_CHANGES)
                 or (stage == "restarting") != (section is not None)
             ):
@@ -638,6 +642,9 @@ class PostgresOwnerManagement:
             row.state, row.changed_at = "owner_" + stage, now
             if section is not None:
                 row.evidence = [{"section": section}]
+            elif "remote" in row.request:
+                # Each request of the exchange uses airtime, so the pause starts again.
+                radio.last_send_at = now
             return True
 
     def finish(

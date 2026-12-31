@@ -10,15 +10,25 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from bunnyui.domain.command_routing import Operation
+from bunnyui.domain.observations import utc_now
 from bunnyui.domain.owner_management import OwnerQualification
+from bunnyui.domain.runtime_sources import RuntimeSource
 from bunnyui.domain.sources import mesh_node_id
 from bunnyui.runtime.composition import compose
 from bunnyui.runtime.direct_source import DirectCollector
+from bunnyui.storage.command_tables import CommandRadioPacingRow
 from bunnyui.storage.database import Database
 from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.source_tables import NodeIdentityRow
-from bunnyui_meshtastic.generated.meshtastic import admin_pb2, mesh_pb2, portnums_pb2
+from bunnyui_meshtastic.generated.meshtastic import (
+    admin_pb2,
+    config_pb2,
+    mesh_pb2,
+    portnums_pb2,
+)
 
+from backend.tests.commands.test_command_gateway import prepared, submit
 from backend.tests.direct.fake_gateway import LOCAL, NEIGHBOR, PEER
 from backend.tests.direct.test_owner_integration import (
     OwnerRadio,
@@ -49,6 +59,10 @@ class RemoteMesh(OwnerRadio):
         self.remote: list[tuple[int, str]] = []
         self.impostor = False
         self.silent_after_write = False
+        # The target restarts after a change, so its first check gets no answer.
+        self.restarts_after_write = False
+        self.quiet = False
+        self.changed_at = utc_now()
 
     def _handshake(self, nonce: int) -> list[mesh_pb2.FromRadio]:
         frames = super()._handshake(nonce)
@@ -57,7 +71,14 @@ class RemoteMesh(OwnerRadio):
             if value.HasField("node_info") and value.node_info.num == PEER:
                 value.node_info.user.CopyFrom(self.owners[PEER])
         other = mesh_pb2.NodeInfo(num=NEIGHBOR, user=self.owners[NEIGHBOR])
-        return [*frames[:end], mesh_pb2.FromRadio(node_info=other), *frames[end:]]
+        lora = config_pb2.Config.LoRaConfig(hop_limit=3, tx_enabled=True)
+        return [
+            *frames[:end],
+            mesh_pb2.FromRadio(node_info=other),
+            mesh_pb2.FromRadio(config=config_pb2.Config(lora=lora)),
+            mesh_pb2.FromRadio(channel={"index": 0, "role": 1, "settings": {"name": "Fictional"}}),
+            *frames[end:],
+        ]
 
     def _frame(self, request: mesh_pb2.MeshPacket, sender: int) -> mesh_pb2.FromRadio:
         frame = mesh_pb2.FromRadio()
@@ -75,6 +96,9 @@ class RemoteMesh(OwnerRadio):
     async def on_command(self, writer: asyncio.StreamWriter, packet: mesh_pb2.MeshPacket) -> None:
         if packet.to == LOCAL:
             return await super().on_command(writer, packet)
+        if packet.decoded.portnum == portnums_pb2.TRACEROUTE_APP:
+            self.remote.append((packet.to, "traceroute"))
+            return
         assert packet.pki_encrypted and packet.public_key == KEYS[packet.to]
         admin = admin_pb2.AdminMessage.FromString(packet.decoded.payload)
         variant = str(admin.WhichOneof("payload_variant"))
@@ -85,6 +109,8 @@ class RemoteMesh(OwnerRadio):
         heard.packet.decoded.payload = mesh_pb2.Routing(
             error_reason=mesh_pb2.Routing.NONE
         ).SerializeToString()
+        if self.quiet:
+            return await self.reply(writer, [heard])
         answer = self._frame(packet, packet.to)
         routing, response = mesh_pb2.Routing(), admin_pb2.AdminMessage(session_passkey=SESSION)
         if packet.to == NEIGHBOR:
@@ -93,11 +119,22 @@ class RemoteMesh(OwnerRadio):
             response.get_device_metadata_response.CopyFrom(
                 mesh_pb2.DeviceMetadata(firmware_version=FIRMWARE, hw_model=mesh_pb2.PORTDUINO)
             )
+        elif variant == "get_owner_request" and self.restarts_after_write:
+            if self.remote[-2][1] == "set_owner":
+                self.restarts_after_write = False
+                lost = self._frame(packet, LOCAL)
+                lost.packet.decoded.portnum = portnums_pb2.ROUTING_APP
+                lost.packet.decoded.payload = mesh_pb2.Routing(
+                    error_reason=mesh_pb2.Routing.MAX_RETRANSMIT
+                ).SerializeToString()
+                return await self.reply(writer, [heard, lost])
+            response.get_owner_response.CopyFrom(self.owners[PEER])
         elif variant == "get_owner_request":
             response.get_owner_response.CopyFrom(self.owners[PEER])
         else:
             assert variant == "set_owner" and admin.session_passkey == SESSION
             self.owners[PEER].CopyFrom(admin.set_owner)
+            self.changed_at = utc_now()
             if self.silent_after_write:
                 return await self.reply(writer, [heard])
             routing.error_reason = mesh_pb2.Routing.NONE
@@ -124,7 +161,7 @@ class RemoteMesh(OwnerRadio):
 @asynccontextmanager
 async def connected(
     database: Database, directory: Path, mesh: RemoteMesh, monkeypatch: pytest.MonkeyPatch
-) -> AsyncGenerator[tuple[Harness, str]]:
+) -> AsyncGenerator[tuple[Harness, RuntimeSource]]:
     """Connect the application to the fictional mesh. Yield the start of each target's path."""
     monkeypatch.setattr("bunnyui.storage.owner_management.RADIO_INTERVAL", timedelta(0))
     source = seed(database, mesh.port).start_generation(SOURCE, 2)
@@ -141,7 +178,7 @@ async def connected(
     assert isinstance(collector, DirectCollector)
     with open_harness(database, owner_management_service=services.owner_management) as harness:
         async with running(collector):
-            yield harness, source.settings.network_id
+            yield harness, source
 
 
 def setting(network: str, number: int) -> str:
@@ -152,17 +189,18 @@ async def read(harness: Harness, base: str) -> dict[str, Any]:
     return await receipt(harness, post(harness, base + "/reads", {"source_id": SOURCE}, 202))
 
 
-@pytest.mark.parametrize("case", ["verified", "impostor", "lost-reply"])
+@pytest.mark.parametrize("case", ["verified", "impostor", "restarted", "lost-reply"])
 def test_a_remote_name_is_read_changed_and_read_back(
     database: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     async def check() -> None:
         async with (
             RemoteMesh() as mesh,
-            connected(database, tmp_path, mesh, monkeypatch) as (harness, network),
+            connected(database, tmp_path, mesh, monkeypatch) as (harness, source),
         ):
             mesh.impostor = case == "impostor"
-            base = setting(network, PEER)
+            mesh.restarts_after_write = case == "restarted"
+            base = setting(source.settings.network_id, PEER)
             await eventually(partial(qualified, database, harness, base))
             access = harness.read(base + "/enrollment")
             assert access["source_id"] == SOURCE and KEYS[PEER].hex()[:8] in access["note"]
@@ -187,6 +225,10 @@ def test_a_remote_name_is_read_changed_and_read_back(
                 assert saved["reading"] is None
             else:
                 assert (saved["state"], saved["reading"]["value"]) == ("verified", "Summit"), saved
+                # Every request over the mesh starts the pause of the connected radio again.
+                with database.session() as session:
+                    pacing = session.get_one(CommandRadioPacingRow, f"!{LOCAL:08x}")
+                    assert pacing.last_send_at and pacing.last_send_at > mesh.changed_at
             # The connected radio itself was never asked for anything.
             assert mesh.requests == [] and mesh.owner.long_name == "Meadow"
 
@@ -199,8 +241,9 @@ def test_a_refusal_a_changed_key_and_a_connected_radio_stay_closed(
     async def check() -> None:
         async with (
             RemoteMesh() as mesh,
-            connected(database, tmp_path, mesh, monkeypatch) as (harness, network),
+            connected(database, tmp_path, mesh, monkeypatch) as (harness, source),
         ):
+            network = source.settings.network_id
             base = setting(network, NEIGHBOR)
             await eventually(partial(qualified, database, harness, base))
             enroll(harness, base, True)
@@ -217,5 +260,28 @@ def test_a_refusal_a_changed_key_and_a_connected_radio_stay_closed(
             assert again["code"] == "owner_enrollment_mismatch" and len(mesh.remote) == sent
             local = harness.read(setting(network, LOCAL) + "/enrollment")
             assert (local["qualified"], local["reason"]) == (False, "owner_remote_connected")
+
+    asyncio.run(check())
+
+
+def test_an_ordinary_request_leaves_while_a_remote_radio_stays_quiet(
+    database: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def check() -> None:
+        monkeypatch.setattr("bunnyui.domain.command_pacing.RADIO_INTERVAL", timedelta(seconds=1))
+        async with (
+            RemoteMesh() as mesh,
+            connected(database, tmp_path, mesh, monkeypatch) as (harness, source),
+        ):
+            mesh.quiet = True
+            base = setting(source.settings.network_id, PEER)
+            await eventually(partial(qualified, database, harness, base))
+            service = await prepared(database, source)
+            enroll(harness, base, True)
+            job = post(harness, base + "/reads", {"source_id": SOURCE}, 202)
+            await eventually(lambda: bool(mesh.remote))
+            submit(service, source, Operation.TRACEROUTE)
+            await eventually(lambda: mesh.remote[-1] == (PEER, "traceroute"))
+            assert harness.read("/management/operations/" + job["id"])["state"] == "reading"
 
     asyncio.run(check())

@@ -57,6 +57,18 @@ def downgrade() -> None:
         raise RuntimeError(
             "Cannot downgrade while the database retains records of newer radio settings."
         )
+    # The earlier version reads each name under its own key.
+    op.execute(
+        "UPDATE radio_command SET"
+        " request = (request - 'value') || jsonb_build_object('long_name', request->'value')"
+        f" WHERE operation IN ({NAMES}) AND request ? 'value'"
+    )
+    op.execute(
+        "UPDATE radio_command SET evidence = jsonb_build_array("
+        "(evidence->0) - 'value' - 'blocked' || jsonb_build_object("
+        "'long_name', evidence->0->'value', 'rename_blocked_reason', evidence->0->'blocked'))"
+        f" WHERE operation IN ({NAMES}) AND evidence->0 ? 'value'"
+    )
     _index(NAMES)
     op.drop_constraint("owner_enrollment_pkey", "owner_enrollment", type_="primary")
     op.create_primary_key("owner_enrollment_pkey", "owner_enrollment", ["target_id"])

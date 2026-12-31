@@ -109,7 +109,7 @@ To know the board of a repeater, the startup and each probe now also ask `board`
 
 An owner can read the name of a radio that has no connection of its own. The request goes through one connected radio, the sender. This is a separate setting, `remote`, with its own enrollment. Migration 32 covers it too. Permission names the target, its public key, the sender, and the sender's connection. If one of them changes, the owner has to review the access again.
 
-BunnyUI offers a remote name only when exactly one tested sender is connected in the target's network, and the target's public key is known without a conflict. A radio known only through MQTT gets no offer. A radio that has its own connection uses that one. Each request counts against the pause between the sender's transmissions, and the deadline is 150 seconds.
+BunnyUI offers a remote name only when exactly one tested sender is connected in the target's network, and the target's public key is known without a conflict. A radio known only through MQTT gets no offer. A radio that has its own connection uses that one. Each request counts against the pause between the sender's transmissions, and the deadline is 150 seconds. Messages and other requests can leave while BunnyUI waits for an answer.
 
 **Meshtastic.** The sender encrypts each request for the target's public key, and it refuses if it knows another key for that radio. The target answers only if its owner listed the sender's key as an administrator. BunnyUI never adds that key. A read asks for the target's board, firmware, and role first. The name of an untested combination can be read and not changed. A change reads the owner record again, compares its revision, and sends the new record with the session key from that answer. Then:
 

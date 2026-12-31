@@ -175,8 +175,19 @@ def settle_expired(session: Session, state: RuntimeState, now: datetime, limit: 
     return len(rows)
 
 
-def owns_writer(session: Session, native_id: str, state: RuntimeState, now: datetime) -> bool:
-    """The caller holds the physical radio row lock shared with ordinary command claims."""
+def owns_writer(
+    session: Session,
+    native_id: str,
+    state: RuntimeState,
+    now: datetime,
+    *,
+    local_only: bool = False,
+) -> bool:
+    """The caller holds the physical radio row lock shared with ordinary command claims.
+
+    An exchange with a radio beyond the connected one mostly waits. Ordinary commands may leave
+    meanwhile, and `local_only` ignores such an exchange for them.
+    """
     return (
         session.scalar(
             select(CommandRow.id)
@@ -186,6 +197,7 @@ def owns_writer(session: Session, native_id: str, state: RuntimeState, now: date
                 CommandRow.epoch == state.epoch,
                 CommandRow.state.in_(ACTIVE[1:]),
                 _expires() > now,
+                *([~CommandRow.request.has_key("remote")] if local_only else []),
             )
             .limit(1)
         )

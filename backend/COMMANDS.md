@@ -137,7 +137,8 @@ A `remote` enrollment also binds the sending radio and the target's public key. 
 a request does on the mesh. The refusals that start with `owner_remote_` explain a missing key,
 a conflict, a target that has its own connection, and a target that did not answer. A reply counts
 only with the target's key and without MQTT. After a change, a lost check is read again up to
-three times. The write is never repeated.
+three times. The write is never repeated. Each of these requests starts the pause of the sending
+radio again. Ordinary commands and app messages can still leave during the exchange.
 
 A change of `preset` or `restart` also needs `confirmation`, the last four characters of the radio's
 ID. `form.confirm` holds that text, and `form.recovery` says how to reach the radio again. Without
@@ -149,4 +150,4 @@ later connection reads the complete display section, at least ten seconds after 
 it. The receipt then becomes `verified`, or `rejected` with `owner_readback_mismatch`. After
 three minutes without a reading it becomes `unknown`. A lost check read can be repeated by a
 later connection. The write is never repeated. Schema revision 32 refuses a downgrade while it
-retains records of any setting other than a Meshtastic name.
+retains records of any setting other than a Meshtastic name. It returns saved names to the earlier format.

@@ -529,6 +529,29 @@ def test_downgrade_keeps_management_receipts_out_of_the_legacy_decoder(owner: Ow
     assert h.api.read("/management/operations/" + job["id"]) == job
 
 
+def test_downgrade_returns_names_to_the_earlier_format(owner: OwnerHarness) -> None:
+    h = owner
+    job = h.post(h.base + "/reads", {"source_id": SOURCE}).json()
+    claimed = h.store.claim(h.profile, h.generation, h.epoch)
+    assert claimed is not None
+    revision = "a" * 64
+    h.store.finish(
+        claimed.id, h.profile, h.generation, h.epoch, "verified", None, "Meadow", revision
+    )
+    before = h.api.read("/management/operations/" + job["id"])
+    downgrade(h.api.database, "20261230_31")
+    with h.api.database.engine.connect() as connection:
+        request, evidence = connection.execute(
+            select(CommandRow.request, CommandRow.evidence).where(CommandRow.id == job["id"])
+        ).one()
+    assert request["long_name"] is None and "value" not in request
+    assert (evidence[0]["long_name"], evidence[0]["rename_blocked_reason"]) == ("Meadow", None)
+    assert evidence[0]["revision"] == revision and "read_at" in evidence[0]
+    assert "value" not in evidence[0]
+    migrate(h.api.database)
+    assert h.api.read("/management/operations/" + job["id"]) == before
+
+
 def test_upgrade_closes_legacy_jobs_and_preserves_uncertainty(candidate: OwnerHarness) -> None:
     h = candidate
     db = h.api.database
