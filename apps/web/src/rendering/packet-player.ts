@@ -3,6 +3,7 @@ import { rendererColors } from "./colors";
 import type { MapOverlay, Point } from "./contracts";
 import {
   bend,
+  bridge,
   ease,
   FADE_MS,
   type Flight,
@@ -103,6 +104,7 @@ export function createPacketPlayer(
   isOwn: (id: string) => boolean,
   onstart: (id: string) => void,
   onvisible?: (flight: Flight | null) => void,
+  nameOf: (id: string) => string = (id) => id,
 ): PacketPlayer {
   const canvas = document.createElement("canvas");
   canvas.className = "packet-canvas";
@@ -120,6 +122,8 @@ export function createPacketPlayer(
   >();
   let traced: {
     route: TracedRoute;
+    /** The hops that the map can draw. */
+    legs: Leg[];
     start: number;
     timeline: Timeline;
     /** The line of this request still moved, so it fades to how it ended. */
@@ -166,6 +170,7 @@ export function createPacketPlayer(
     const found = await overlay.places(wanted());
     if (disposed || lookup !== lookups) return;
     places = found;
+    if (traced) traced.legs = bridge(traced.route.legs ?? [], places);
     const now = performance.now();
     for (const item of active) {
       if (item.timeline) continue;
@@ -201,6 +206,7 @@ export function createPacketPlayer(
               id: "",
               origin: route.from,
               steps: route.legs.map((leg) => [leg]),
+              traced: true,
             },
             now,
           )
@@ -230,9 +236,7 @@ export function createPacketPlayer(
           (leg) => flight.traced || legVisible(leg),
         ),
       ),
-      ...(traced?.route.legs ?? []).filter(
-        (leg) => places.has(leg.from) && places.has(leg.to),
-      ),
+      ...(traced?.legs ?? []),
     ];
     canvas.dataset.moving = String(active.length);
     canvas.dataset.asked = [...asked.values()]
@@ -246,7 +250,13 @@ export function createPacketPlayer(
       .join(", ");
     canvas.dataset.paths = drawn
       .map((leg) => {
-        const way = leg.mqtt ? "mqtt" : leg.known ? "to" : "unknown";
+        const way = leg.via
+          ? `over ${leg.via.length} to`
+          : leg.mqtt
+            ? "mqtt"
+            : leg.known
+              ? "to"
+              : "unknown";
         return `${leg.from} ${way} ${leg.to}`;
       })
       .join(", ");
@@ -487,7 +497,7 @@ export function createPacketPlayer(
         paintLeg(leg, elapsed, settledColor(leg, route.to), weight);
       paintRings(timeline, elapsed, colors.lineTrace);
     } else if (changed === 1) {
-      for (const leg of route.legs)
+      for (const leg of traced.legs)
         paintWhole(leg, weight, settledColor(leg, route.to));
     }
   }
@@ -553,7 +563,8 @@ export function createPacketPlayer(
       disc(head, 7, colorOf(leg, weight), colors.backplate, 2);
     } else {
       strokeLeg(leg, sample(curve, 0, 1), 0.8, weight);
-      question(head, colorOf(leg, weight));
+      if (leg.via) disc(head, 7, colors.backplate, colorOf(leg, weight), 2.5);
+      else question(head, colorOf(leg, weight));
     }
   }
 
@@ -590,9 +601,10 @@ export function createPacketPlayer(
     const curve = curveOf(leg);
     if (!curve || !context) return;
     strokeLeg(leg, sample(curve, 0, 1), alpha, weight, color);
-    if (!leg.known) question(curve(0.5), color, "?", alpha);
+    if (leg.via) passed(leg.via, curve, color, alpha);
+    else if (!leg.known) question(curve(0.5), color, "?", alpha);
     if (weight === undefined && leg.known) return;
-    const part = leg.known ? 0.5 : 0.7;
+    const part = leg.known ? 0.5 : leg.via ? 0.85 : 0.7;
     const at = curve(part);
     const ahead = curve(part + 0.02);
     context.save();
@@ -660,7 +672,7 @@ export function createPacketPlayer(
     stroke(
       points,
       alpha,
-      leg.known ? SOLID : spacedDashes(2, width),
+      leg.known ? SOLID : spacedDashes(leg.via ? 12 : 2, width),
       width,
       color,
     );
@@ -748,6 +760,50 @@ export function createPacketPlayer(
     context.globalAlpha = 1;
   }
 
+  /** Says which radios a line passes, because the map has no place for them. */
+  function passed(
+    via: readonly string[],
+    curve: (part: number) => Point,
+    color: string,
+    alpha: number,
+  ): void {
+    if (!context) return;
+    const [first = ""] = via;
+    const name = nameOf(first);
+    const text =
+      via.length > 1
+        ? `${via.length} radios`
+        : name.length > 16
+          ? `${name.slice(0, 15)}…`
+          : name;
+    fontFamily ||= getComputedStyle(canvas).fontFamily;
+    context.font = `700 12px ${fontFamily}`;
+    const width = context.measureText(text).width + 14;
+    const { x, y } = curve(0.5);
+    const start = curve(0);
+    const end = curve(1);
+    // A short line has no room for words beside its ends.
+    if (Math.hypot(end.x - start.x, end.y - start.y) < width + 24) {
+      context.globalAlpha = alpha;
+      disc({ x, y }, 5, colors.backplate, color, 2.5);
+      context.globalAlpha = 1;
+      return;
+    }
+    context.globalAlpha = alpha;
+    context.beginPath();
+    context.roundRect(x - width / 2, y - 10, width, 20, 10);
+    context.fillStyle = colors.backplate;
+    context.fill();
+    context.strokeStyle = color;
+    context.lineWidth = 2;
+    context.stroke();
+    context.fillStyle = color;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(text, x, y + 1);
+    context.globalAlpha = 1;
+  }
+
   const shows = (): boolean =>
     active.length > 0 || asked.size > 0 || traced !== null;
   const unfollow = overlay.follow((resting) => {
@@ -793,6 +849,7 @@ export function createPacketPlayer(
       traced = route
         ? {
             route,
+            legs: [],
             start: -1,
             timeline: { legs: [], rings: [], end: 0 },
             // A route that does not play is there at once.

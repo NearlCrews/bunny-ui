@@ -11,6 +11,10 @@ export interface Leg {
   transportUnknown?: true;
   /** Signal reported for this named radio hop, when available. */
   snr_db?: number;
+  /** The first hop of one direction of a route. */
+  first?: true;
+  /** Named radios between the ends that have no place on the map. */
+  via?: string[];
 }
 
 /** What one packet does: a ring where it starts, and then one step after another. */
@@ -62,8 +66,36 @@ export const samePlace = (a: Place, b: Place): boolean =>
   a.longitude === b.longitude && a.latitude === b.latitude;
 
 /**
- * Plan a flight over the places that are known. A hop to a radio without a place
- * is left out, and nothing bridges it, because nobody reported such a hop.
+ * Join the hops of a traced route over the radios that have no place, so that the
+ * route does not break off. The route did pass from one end of such a line to the
+ * other, but the line is not a hop. A direction that starts or ends at a radio
+ * without a place stays open there.
+ */
+export function bridge(legs: readonly Leg[], places: Places): Leg[] {
+  const drawn: Leg[] = [];
+  let open = null as Leg | null;
+  for (const leg of legs) {
+    const from: Leg | null = places.has(leg.from)
+      ? leg
+      : !leg.first && open?.to === leg.from
+        ? {
+            from: open.from,
+            to: leg.to,
+            known: false,
+            transportUnknown: true,
+            via: [...(open.via ?? []), leg.from],
+          }
+        : null;
+    const arrived = places.has(leg.to);
+    if (from && arrived) drawn.push(from);
+    open = arrived ? null : from;
+  }
+  return drawn;
+}
+
+/**
+ * Plan a flight over the places that are known. A reception by a radio without a
+ * place is left out.
  */
 export function schedule(flight: Flight, places: Places): Timeline {
   const legs: TimedLeg[] = [];
@@ -74,7 +106,10 @@ export function schedule(flight: Flight, places: Places): Timeline {
       rings.push({ at: flight.origin, start: turn * RING_MS, size: 1.5 });
     now = LEAD_MS;
   }
-  for (const step of flight.steps) {
+  const steps = flight.traced
+    ? bridge(flight.steps.flat(), places).map((leg) => [leg])
+    : flight.steps;
+  for (const step of steps) {
     let longest = 0;
     for (const leg of step) {
       const from = places.get(leg.from);

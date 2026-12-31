@@ -76,6 +76,7 @@
         if (!flight) skipped = null;
         if (!view.on) ruleCurrent = (flight && ruleFlights.get(flight)) ?? null;
       },
+      (id) => trace?.names.get(id) ?? radios.name(id),
     );
     own.setVisibility(untrack(() => traffic));
     player = own;

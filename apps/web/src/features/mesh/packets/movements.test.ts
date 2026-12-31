@@ -340,7 +340,7 @@ it("marks only the hops over MQTT, and not a hop past an unknown radio", () => {
     mqtt: [false, true, true, true],
   };
   expect(routeLegs(route)).toEqual([
-    { from: "own", to: "hill", known: true, snr_db: 4 },
+    { from: "own", to: "hill", known: true, first: true, snr_db: 4 },
     { from: "hill", to: "lake", known: false, transportUnknown: true },
     { from: "lake", to: "seal", known: true, mqtt: true },
   ]);

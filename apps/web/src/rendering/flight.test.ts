@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bend, RingLimit, schedule } from "./flight";
+import { bend, bridge, type Leg, RingLimit, schedule } from "./flight";
 
 const at = (longitude: number) => ({ longitude, latitude: 0 });
 const places = new Map([
@@ -35,7 +35,7 @@ describe("schedule", () => {
     expect(legs.map(({ start }) => start)).toEqual([350, 350]);
   });
 
-  it("leaves out a hop without a place, and never bridges it", () => {
+  it("leaves out a reception without a place, and never bridges it", () => {
     const { legs } = schedule(
       {
         id: "",
@@ -56,6 +56,61 @@ describe("schedule", () => {
     expect(inside.rings.map((ring) => ring.at)).toEqual(["a", "grouped"]);
     const sent = schedule({ id: "", origin: "a", steps: [] }, places);
     expect(sent).toMatchObject({ legs: [], rings: [{ at: "a" }], end: 1_500 });
+  });
+});
+
+describe("bridge", () => {
+  const drawn = (...legs: Leg[]) =>
+    bridge(legs, places).map(({ from, via, to }) => [from, via ?? [], to]);
+  const first = (from: string, to: string): Leg => ({
+    ...leg(from, to),
+    first: true,
+  });
+
+  it("joins a route over every radio without a place", () => {
+    expect(
+      drawn(
+        first("a", "x"),
+        leg("x", "y"),
+        leg("y", "b"),
+        leg("b", "z"),
+        leg("z", "c"),
+      ),
+    ).toEqual([
+      ["a", ["x", "y"], "b"],
+      ["b", ["z"], "c"],
+    ]);
+    expect(
+      bridge([first("a", "x"), { ...leg("x", "b"), mqtt: true }], places),
+    ).toEqual([
+      { from: "a", to: "b", known: false, transportUnknown: true, via: ["x"] },
+    ]);
+  });
+
+  it("keeps the ends open, and never joins two directions", () => {
+    expect(drawn(first("x", "a"), leg("a", "b"), leg("b", "y"))).toEqual([
+      ["a", [], "b"],
+    ]);
+    // The asked radio has no place, so the way back does not continue the way there.
+    expect(drawn(first("a", "x"), first("x", "b"))).toEqual([]);
+    expect(drawn(first("a", "x"), leg("y", "b"))).toEqual([]);
+  });
+
+  it("plays the joined line of a traced packet", () => {
+    const { legs, rings } = schedule(
+      {
+        id: "",
+        origin: "a",
+        traced: true,
+        steps: [[first("a", "x")], [leg("x", "b")], [leg("b", "c")]],
+      },
+      places,
+    );
+    expect(legs).toMatchObject([
+      { from: "a", to: "b", via: ["x"], duration: 1_500 },
+      { from: "b", to: "c", duration: 850 },
+    ]);
+    expect(rings.map(({ at }) => at)).toEqual(["a", "b", "c"]);
   });
 });
 

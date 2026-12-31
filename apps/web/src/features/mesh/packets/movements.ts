@@ -46,6 +46,7 @@ export function routeLegs(route: RoutePath): Leg[] {
       const mqtt = known && route.mqtt?.[index - 1];
       const signal = known && !mqtt ? route.snr_db?.[index - 1] : undefined;
       const leg: Leg = { from, to: node, known };
+      if (!legs.length) leg.first = true;
       if (!known) leg.transportUnknown = true;
       if (mqtt) leg.mqtt = true;
       if (signal != null) leg.snr_db = signal;

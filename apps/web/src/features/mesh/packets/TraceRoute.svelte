@@ -61,9 +61,16 @@
       ),
     );
     if (!first) return "";
-    if (others.length)
-      return `${others.length + 1} of these radios are not on the map, so not all of the route is drawn.`;
-    return `Not all of the route is drawn, because ${nameOf(first)} is not on the map.`;
+    const who = others.length
+      ? `${others.length + 1} of these radios are`
+      : `${nameOf(first)} is`;
+    // A route that starts or ends without a place has nothing to join there.
+    return trace.routes?.some(
+      ({ nodes }) =>
+        !placed.has(nodes[0] ?? "") || !placed.has(nodes.at(-1) ?? ""),
+    )
+      ? `${who} not on the map, so not all of the route is drawn.`
+      : `${who} not on the map. A dashed line with a label passes over the gap.`;
   });
   const text = $derived.by(() => {
     if (trace.phase === "waiting")

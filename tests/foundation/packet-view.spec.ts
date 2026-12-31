@@ -1108,6 +1108,73 @@ test("shows the native ID of an unnamed relay and marks a missing ID unknown", a
   await expect(route).toContainText("There: !abc12345, then 1 unknown radio");
 });
 
+for (const scheme of ["dark", "light"] as const)
+  test(`carries a route over radios without a position (${scheme})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({
+      colorScheme: scheme,
+      reducedMotion: "no-preference",
+    });
+    await serve(page, { nodes });
+    const packets = await servePackets(page);
+    const request = await serveTrace(page);
+    packets.movements = [
+      {
+        ...answer,
+        routes: [
+          {
+            direction: "forward",
+            complete: true,
+            nodes: [
+              "own",
+              "mill",
+              "relay-one",
+              "creek",
+              "lost",
+              "relay",
+              "dune",
+            ],
+            native_ids: [
+              "!11111111",
+              "!22222222",
+              "!abc12345",
+              "!44444444",
+              "!55555555",
+              "!abc67890",
+              "!33333333",
+            ],
+            mqtt: [true, false, false, false, false, false],
+            snr_db: [null, -13, 4.5, -18.5, 6, 6],
+          },
+          {
+            direction: "reverse",
+            complete: true,
+            nodes: ["dune", "own"],
+            mqtt: [true],
+          },
+        ],
+      },
+    ];
+    request.state = "completed";
+    await openDune(page);
+    await ask(page).click();
+    await confirmTrace(page);
+    await expect(canvas(page)).toHaveAttribute(
+      "data-paths",
+      "own mqtt mill, mill over 1 to creek, creek over 2 to dune, dune mqtt own",
+    );
+    await expect(selectionPanel(page)).toContainText(
+      "3 of these radios are not on the map. A dashed line with a label passes over the gap.",
+    );
+    // The route has stopped moving, so the picture shows how it stays.
+    await page.waitForTimeout(8_000);
+    mkdirSync(evidence, { recursive: true });
+    await page.screenshot({
+      path: resolve(evidence, `route-over-gaps-${scheme}.png`),
+    });
+  });
+
 test("checks a pending traceroute again after status reads fail without sending twice", async ({
   page,
 }) => {
@@ -1309,7 +1376,7 @@ test("shows the signal of a direct route, and why it is not on the map", async (
   ]);
   await expect(
     panel.getByText(
-      "Not all of the route is drawn, because Attic is not on the map.",
+      "Attic is not on the map, so not all of the route is drawn.",
       {
         exact: true,
       },
