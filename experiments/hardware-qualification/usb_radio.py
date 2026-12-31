@@ -44,14 +44,13 @@ from bunnyui_meshtastic.generated.meshtastic import (
     admin_pb2,
     config_pb2,
     mesh_pb2,
+    module_config_pb2,
     portnums_pb2,
 )
 from bunnyui_meshtastic.identify import ONLY_CONFIGURATION, IdentityReader
 from bunnyui_meshtastic.local_exchange import LocalExchange
 from bunnyui_meshtastic.local_owner import LocalOwnerExchange
-from bunnyui_meshtastic.local_section import LocalSectionExchange
 from bunnyui_meshtastic_direct.transport import RadioLink, RadioTransportError, open_link
-from google.protobuf.message import Message
 
 from backend.tests.conftest import isolated_database
 from backend.tests.direct.test_owner_integration import enroll, post, receipt
@@ -102,41 +101,47 @@ class Radio:
         return OwnerQualification(transport, self.board, self.firmware, self.role)
 
 
-class SavedSection(LocalSectionExchange[Message]):
-    """Write one complete section, whatever the radio has now. Its value is whether they match."""
+type Section = config_pb2.Config | module_config_pb2.ModuleConfig
 
-    def __init__(
-        self,
-        node: int,
-        wanted: config_pb2.Config,
-        *,
-        revision_key: bytes,
-        expected_revision: str | None = None,
-    ) -> None:
-        self._name = str(wanted.WhichOneof("payload_variant"))
-        self._wanted: Message = getattr(wanted, self._name)
-        kinds = admin_pb2.AdminMessage.ConfigType
-        self.request = cast(
-            admin_pb2.AdminMessage.ConfigType, kinds.Value(f"{self._name.upper()}_CONFIG")
-        )
-        super().__init__(
-            node,
-            revision_key=revision_key,
-            expected_revision=expected_revision,
-            value=None if expected_revision is None else 1,
-        )
 
-    def _require(self, value: int) -> None:
-        assert value == 1
+class SavedSection(LocalExchange):
+    """Give the radio one complete section, whatever it has now, and read it back."""
 
-    def _part(self, config: config_pb2.Config) -> Message | None:
-        return getattr(config, self._name) if config.HasField(self._name) else None
+    def __init__(self, node: int, wanted: Section) -> None:
+        super().__init__(node, os.urandom(32))
+        self._wanted = wanted
+        kind = f"{str(wanted.WhichOneof('payload_variant')).upper()}_CONFIG"
+        if isinstance(wanted, config_pb2.Config):
+            number = admin_pb2.AdminMessage.ConfigType.Value(kind)
+            self._query = admin_pb2.AdminMessage(
+                get_config_request=cast(admin_pb2.AdminMessage.ConfigType, number)
+            )
+            self._write = admin_pb2.AdminMessage(set_config=wanted)
+        else:
+            number = admin_pb2.AdminMessage.ModuleConfigType.Value(kind)
+            self._query = admin_pb2.AdminMessage(
+                get_module_config_request=cast(admin_pb2.AdminMessage.ModuleConfigType, number)
+            )
+            self._write = admin_pb2.AdminMessage(set_module_config=wanted)
 
-    def _get(self, section: Message) -> int:
-        return int(section == self._wanted)
+    def _request(self) -> admin_pb2.AdminMessage:
+        return self._query
 
-    def _set(self, section: Message, value: int) -> None:
-        section.CopyFrom(self._wanted)
+    def _accepted(self) -> tuple[bytes, ...]:
+        return (self._read(),)
+
+    def _report(self, admin: admin_pb2.AdminMessage) -> tuple[bytes, ...]:
+        module = isinstance(self._wanted, module_config_pb2.ModuleConfig)
+        saved = admin.get_module_config_response if module else admin.get_config_response
+        if saved == self._wanted:
+            self.result = ExchangeResult("verified")
+        elif self.write_started:
+            self.result = ExchangeResult("mismatch")
+        else:
+            outgoing = self._send(self._write, reply=False)
+            self.write_started = True
+            return (outgoing,)
+        return ()
 
 
 def settings_for(port: str, node: str = UNKNOWN_NODE) -> DirectSettings:
@@ -419,26 +424,20 @@ async def change(
         }
 
 
-async def write_section(port: str, radio: Radio, wanted: config_pb2.Config) -> bool:
+async def write_section(port: str, radio: Radio, wanted: Section) -> bool:
     """Give the radio one complete section directly. Return whether it had to change."""
     async with direct(port) as link:
         now = await inspect(link)
         if now.node != radio.node:
             raise SystemExit("Another radio answered on this port. Nothing was written.")
-        key = os.urandom(32)
-        read = await exchange(link, now, SavedSection(radio.node, wanted, revision_key=key))
-        if read.value == 1:
-            return False
-        result = await exchange(
-            link,
-            now,
-            SavedSection(radio.node, wanted, revision_key=key, expected_revision=read.revision),
-        )
+        op = SavedSection(radio.node, wanted)
+        result = await exchange(link, now, op)
         if result.state != "verified":
             raise SystemExit("WRITE FAILED. Compare the radio with its baseline in --private-dir.")
-    # The radio can restart after its answer, and the next reading needs the restarted one.
-    await asyncio.sleep(RESTART_DELAY)
-    return True
+    if op.write_started:
+        # The radio can restart after its answer, and the next reading needs the restarted one.
+        await asyncio.sleep(RESTART_DELAY)
+    return op.write_started
 
 
 async def change_and_restore(

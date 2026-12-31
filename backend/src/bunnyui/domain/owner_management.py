@@ -78,6 +78,11 @@ TESTED_RADIOS: TestedRadios = {
     "display": {_HELTEC_V4_CLIENT: 600},
     "preset": {_HELTEC_V4_CLIENT: None},
     "restart": {_HELTEC_V4_CLIENT: None},
+    # The connected sender, and the radio that it reaches.
+    "remote": {
+        _HELTEC_V4_CLIENT: None,
+        OwnerQualification("mesh", 110, "2.8.4.069a8b4", 0): None,
+    },
 }
 
 

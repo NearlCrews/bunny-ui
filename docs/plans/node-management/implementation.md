@@ -63,7 +63,7 @@ The first increment adds passive fleet routes, source and sender attribution, an
 
 The Meshtastic schema and MeshCore companion opcode inventory have executable drift checks. A fictional TCP radio exercised a read, an offline preview, one write, and a separate verification read through the HTTP API, PostgreSQL, and the registered source provider. A second integration case interrupts the connection immediately after the setter and checks that a replacement collector reports the stored outcome without replaying the write. The [pinned firmware simulator](../../../experiments/firmware-simulator/README.md#verify-a-local-radio-name-change) independently verified a rename and restoration of the complete baseline record. The firmware can normalize the owner ID as part of the setter. BunnyUI reads a legacy owner when its public key matches the connected radio's handshake and keeps renaming unavailable if the setter would change its stored ID. [Pinned firmware implementation](https://github.com/meshtastic/firmware/blob/65961e2cd524f1746e855357c1991a9d3f639892/src/modules/AdminModule.cpp#L759-L815)
 
-The [table of tested radios](#tested-radios) lists what passed on hardware. A name change on a MeshCore companion, a name read or change over the mesh, and every other board, build, role, and connection type still require the corresponding qualification in the table above.
+The [table of tested radios](#tested-radios) lists what passed on hardware. A name change on a MeshCore companion, a MeshCore name over the mesh, and every other board, build, role, and connection type still require the corresponding qualification in the table above.
 
 The v0.1.3 baseline was 223,995 bytes initially and 2,829,713 bytes in total. The new aggregate allowance is 2,845,000 bytes. The initial limits remain 224,000 bytes raw and 80,000 gzip. Both new lazy views are checked against the existing 50,000 raw and 16,000 gzip limits. Only the bundled map worker receives an additional minification pass. The reviewed production build measured 223,524 bytes initially (77,087 gzip) and 2,840,626 bytes in total. The fleet added 15,464 bytes (6,914 gzip) beyond the initial graph and the name editor added 18,891 bytes (7,568 gzip). Those lazy graphs share code, so their sizes cannot be added to calculate the total.
 
@@ -122,7 +122,7 @@ Meshtastic firmware [restarts about seven seconds after a name change](https://g
 
 **MeshCore.** A connected companion signs in to a repeater without a password, and asks for the repeater's public information. The sign-in works if the repeater already knows the companion, or if it accepts guests without a password. BunnyUI has no field for a password. The sign-in reply carries the start of the repeater's key, but the companion matches the information reply only by a number that it chose itself. The value is therefore read-only. A change would need the repeater's console, whose replies arrive as private messages, and BunnyUI has no owner for that inbox yet. A refused sign-in gets no reply, so it looks like a radio out of reach. Remote companions and room servers have no reading.
 
-The [firmware simulator](../../../experiments/firmware-simulator/README.md#verify-a-remote-name-change) ran two simulated Meshtastic radios that hear each other. The target refused the sender until its key was listed. After that, the run read the name, changed it, refused a stale edit, waited for each restart, and restored the original owner record. Tests with fictional radios cover a reply from another radio, a changed key, a missing permission, a reply through MQTT, a lost reply, and a radio that gained its own connection. The list of tested remote combinations is empty, so no installation offers this setting yet.
+The [firmware simulator](../../../experiments/firmware-simulator/README.md#verify-a-remote-name-change) ran two simulated Meshtastic radios that hear each other. The target refused the sender until its key was listed. After that, the run read the name, changed it, refused a stale edit, waited for each restart, and restored the original owner record. Tests with fictional radios cover a reply from another radio, a changed key, a missing permission, a reply through MQTT, a lost reply, and a radio that gained its own connection. Two Heltec V4 radios then passed the [hardware check](#tested-radios).
 
 ### Settings that can cut off access
 
@@ -165,6 +165,7 @@ BunnyUI ships a list of tested combinations in `TESTED_RADIOS`, with a part for 
 | Heltec V4 | 2.8.4.069a8b4 | Client | USB | Read and change the display timeout | Passed on 2026-12-31 |
 | Heltec V4 | 2.8.4.069a8b4 | Client | USB | Read and change the modem preset | Passed on 2026-12-31 |
 | Heltec V4 | 2.8.4.069a8b4 | Client | USB | Restart | Passed on 2026-12-31 |
+| Heltec V4, through a Heltec V4 on USB | 2.8.4.069a8b4 on both | Client | Mesh | Read and change the long name | Passed on 2026-12-31 |
 | RAK 3401 | MeshCore v1.19.0-a292187 | Repeater | USB | Read the name | Passed on 2026-12-31 |
 
 The [hardware checks](../../../experiments/hardware-qualification/README.md) used the HTTP API, PostgreSQL, and the production collector. The name check read the name, previewed and applied a temporary one, confirmed it on the radio, and restored the original over a second connection. The owner record and all 36 configuration, module, and channel sections matched the private baseline afterward. The USB connection stayed open for 20 seconds after each change, although this firmware also restarts after one.
@@ -177,10 +178,12 @@ The other Meshtastic checks compared the same record and sections, and found no 
 
 The repeater check read the name through its console, compared it with a direct reading, and confirmed that BunnyUI refuses to change it.
 
-A name change over the mesh has not passed yet. The first pair of radios shared an MQTT broker, so the sender knew the target only through MQTT, and BunnyUI offered no remote name. The check now requires that at least one of the two radios has MQTT turned off.
+The check over the mesh used two radios on USB. The target took the sender's preset and frequency slot, and its MQTT was off for the run, because both radios shared a broker. It read the name in about 6 seconds and confirmed the temporary name after 18 seconds and the original after 36. The target's own USB connection also reported the temporary name. Afterward, both radios matched their baselines.
 
 Still untested on hardware are MeshCore companions, radios with an older owner ID, other boards and builds, TCP, and Bluetooth.
 
 The check exposed a defect in container installations. The collector opened a USB port by its mapped path, while the enrollment named the saved path, so a queued read could never start. Both now use the saved path, and an integration case covers a mapped port.
 
-The later checks exposed two more. A radio with a preset that BunnyUI does not offer, such as Long Turbo, could be changed and not set back. BunnyUI now only reads such a preset. A restart also stayed unnoticed for up to a minute, because the USB connection of the Heltec V4 stays open. The second probe described under [settings that can cut off access](#settings-that-can-cut-off-access) finds it sooner.
+The later checks on one radio exposed two more. A radio with a preset that BunnyUI does not offer, such as Long Turbo, could be changed and not set back. BunnyUI now only reads such a preset. A restart also stayed unnoticed for up to a minute, because the USB connection of the Heltec V4 stays open. The second probe described under [settings that can cut off access](#settings-that-can-cut-off-access) finds it sooner.
+
+The check over the mesh exposed one more. BunnyUI reads the state of a connected radio about once a minute. A change that was queued at that moment was rejected, although the connection was fine. It now waits. A change on a remote radio also no longer starts such a reading.

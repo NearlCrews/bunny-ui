@@ -35,12 +35,12 @@ The receipt shows the name read back from the radio. If a change has an unknown 
 
 ## Reading a name over the mesh
 
-A radio without its own connection can answer through a radio that you connected to BunnyUI. No pair of radios has passed this test on real hardware yet. Until one does, radio details show no **Remote name** link. The [list of tested radios](../plans/node-management/implementation.md#tested-radios) shows the current state.
+A radio without its own connection can answer through a radio that you connected to BunnyUI. This was tested with two Heltec V4 radios with Meshtastic 2.8.4.069a8b4 and the client role, one of them connected by USB. Without such a connected radio, the details of other radios show no **Remote name** link. The [list of tested radios](../plans/node-management/implementation.md#tested-radios) shows the current state.
 
 Permission has its own page, **Remote name access**. Before you allow it, the page names the connected radio that will send the requests, and the public key that replies must match.
 
-- **A Meshtastic radio** must already list the connected radio’s public key as an administrator. Add the key in the phone app, on the radio that you want to manage. BunnyUI can then read and change the name.
-- **A MeshCore repeater** must already know your companion, or accept guests without a password. BunnyUI can only read its name.
+- **A Meshtastic radio** must already list the connected radio’s public key as an administrator. Add the key in the phone app, on the radio that you want to manage. BunnyUI can then read the name, and change it on a tested combination.
+- **A MeshCore repeater** must already know your companion, or accept guests without a password. BunnyUI can only read its name. No companion has passed this test on real hardware yet, so this is not available for now.
 
 A request over the mesh uses airtime and can take two minutes. A radio that is out of reach and a MeshCore repeater that refuses your companion look the same, because neither one answers. A reply that came through MQTT does not count. If the result of a change is unknown, wait a minute and read the name again.
 
