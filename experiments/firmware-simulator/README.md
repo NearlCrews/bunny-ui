@@ -41,6 +41,14 @@ This exercises BunnyUI's local Meshtastic name exchange against the actual upstr
 
 A fresh simulator can retain an old ID in its owner record after adopting a new node number. In this case the test first verifies that the editor refuses the rename. The fixture then explicitly normalizes the disposable radio's stored ID to establish the second test case. The application performs no such normalization. The same container isolation and private log policy apply to both cases.
 
+## Verify a display timeout change
+
+```sh
+uv run --locked python experiments/firmware-simulator/run.py display-timeout
+```
+
+The firmware saves a changed display timeout and restarts. The run reads the complete display section, checks that a stale edit is refused, and changes the timeout to 45 seconds, to zero, and back to its original value. After each change it waits for the restart, connects again, and compares the complete section with the one that it sent. The simulated radio has no display, so the run says nothing about when a screen turns off.
+
 ## Isolation and lifetime
 
 `run.py` starts exactly one disposable firmware container with `--sim`, an explicit [synthetic config](simulator.yaml), an authored hardware identifier, and fresh temporary state. The upstream `--sim` switch forces the simulated driver before hardware initialization. Explicit configuration avoids host configuration discovery, disables BLE and UDP, and contains no serial, GPS, or device paths.

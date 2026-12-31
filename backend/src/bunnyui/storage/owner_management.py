@@ -1,15 +1,23 @@
-"""A local-owner operation has a protected receipt in the source's existing command queue."""
+"""A local settings operation has a protected receipt in the source's existing command queue."""
 
 from dataclasses import asdict
 from datetime import datetime, timedelta
+from typing import Any, NamedTuple
 from uuid import uuid7
 
 from bunnyui.domain.auth import AuthError, digest
 from bunnyui.domain.commands import IN_FLIGHT_STATES
+from bunnyui.domain.display_timeouts import valid_display_timeout
 from bunnyui.domain.observations import NodeNotFound, utc_now
 from bunnyui.domain.owner_management import (
+    OWNER_CHANGES,
     OWNER_OPERATIONS,
+    QUALIFIED_DISPLAY_RADIOS,
     QUALIFIED_OWNER_RADIOS,
+    SETTING_ACTIONS,
+    DisplayManagement,
+    DisplayPreview,
+    DisplayQualification,
     OwnerAction,
     OwnerEnd,
     OwnerEnrollment,
@@ -19,8 +27,8 @@ from bunnyui.domain.owner_management import (
     OwnerPreview,
     OwnerProfile,
     OwnerQualification,
-    OwnerSnapshot,
     OwnerStage,
+    RadioSetting,
 )
 from bunnyui.domain.pages import selection_fingerprint
 from bunnyui.domain.radio_names import valid_owner_name
@@ -29,14 +37,18 @@ from bunnyui.storage.command_tables import CommandRow, OwnerEnrollmentRow
 from bunnyui.storage.command_transactions import lock_radio
 from bunnyui.storage.database import Database
 from bunnyui.storage.models import RuntimeState
-from bunnyui.storage.owner_enrollment import Local, binding
+from bunnyui.storage.owner_enrollment import Binding, Local, binding
 from bunnyui.storage.owner_operations import (
     ACTIVE,
     DEADLINE,
+    RESTART_DELAY,
+    RESTARTING,
     SNAPSHOT_LIFE,
     WRITE_POSSIBLE,
+    display_snapshot,
     effective,
     expiration,
+    generation,
     lookup,
     loss,
     operation,
@@ -46,8 +58,26 @@ from bunnyui.storage.owner_operations import (
 )
 from bunnyui.storage.request_keys import lookup_request, remember_request
 from bunnyui.storage.sources import release_request
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import BigInteger, ColumnElement, cast, func, select
 from sqlalchemy.orm import Session
+
+
+class _Read(NamedTuple):
+    """The latest reading of a setting, as an edit has to match it."""
+
+    value: str | int
+    revision: str
+    read_at: datetime
+    blocked: str | None = None
+
+
+SETTINGS: dict[str, RadioSetting] = {
+    f"owner_{action}": setting for setting, actions in SETTING_ACTIONS.items() for action in actions
+}
+
+
+def _operations(setting: RadioSetting) -> tuple[str, ...]:
+    return tuple(f"owner_{action}" for action in SETTING_ACTIONS[setting])
 
 
 def _key(actor: str, value: str) -> str:
@@ -78,7 +108,7 @@ def _same(row: CommandRow, local: Local, state: RuntimeState) -> bool:
         row.epoch == state.epoch
         and row.source_id == local.profile.source_id
         and row.request.get("enrollment_revision") == local.enrollment_revision
-        and row.request["generation"] == local.generation
+        and generation(row) == local.generation
         and row.request["source_revision"] == local.config_revision
         and row.request["firmware"] == local.profile.firmware
         and row.request["profile"] == local.fingerprint
@@ -93,12 +123,25 @@ def _latest(session: Session, target: str, *filters: ColumnElement[bool]) -> Com
     return session.scalar(query.order_by(CommandRow.sequence.desc()).limit(1))
 
 
-def _snapshot(
-    session: Session, target: str, local: Local, state: RuntimeState
-) -> OwnerSnapshot | None:
+def _evidence(
+    session: Session, target: str, setting: RadioSetting, local: Local | None, state: RuntimeState
+) -> CommandRow | None:
     # Only a queued operation can be canceled, so it could never change the prior read.
-    row = _latest(session, target, CommandRow.state != "owner_canceled")
-    return snapshot(row) if row is not None and _same(row, local, state) else None
+    row = _latest(
+        session,
+        target,
+        CommandRow.state != "owner_canceled",
+        CommandRow.operation.in_(_operations(setting)),
+    )
+    return row if row is not None and local is not None and _same(row, local, state) else None
+
+
+def _read(row: CommandRow | None) -> _Read | None:
+    if (name := snapshot(row)) is not None:
+        return _Read(name.long_name, name.revision, name.read_at, name.rename_blocked_reason)
+    if (display := display_snapshot(row)) is not None:
+        return _Read(display.seconds, display.revision, display.read_at)
+    return None
 
 
 class PostgresOwnerManagement:
@@ -106,19 +149,35 @@ class PostgresOwnerManagement:
         self,
         database: Database,
         qualified: frozenset[OwnerQualification] = QUALIFIED_OWNER_RADIOS,
+        displays: frozenset[DisplayQualification] = QUALIFIED_DISPLAY_RADIOS,
     ) -> None:
         self._database = database
-        self._qualified = qualified
+        self._defaults = {item.radio: item.default_seconds for item in displays}
+        self._qualified: dict[RadioSetting, frozenset[OwnerQualification]] = {
+            "name": qualified,
+            "display": frozenset(self._defaults),
+        }
 
-    def enrollment(self, target: str) -> OwnerEnrollment:
+    def _bind(
+        self, session: Session, target: str, setting: RadioSetting, state: RuntimeState
+    ) -> Binding:
+        return binding(session, target, setting, self._qualified[setting], state)
+
+    def enrollment(self, target: str, setting: RadioSetting = "name") -> OwnerEnrollment:
         with self._database.session("REPEATABLE READ") as session:
-            return binding(session, target, self._qualified, session.get_one(RuntimeState, 1)).view
+            return self._bind(session, target, setting, session.get_one(RuntimeState, 1)).view
 
     def set_enrollment(
-        self, actor: str, key: str, target: str, revision: str, enabled: bool
+        self,
+        actor: str,
+        key: str,
+        target: str,
+        revision: str,
+        enabled: bool,
+        setting: RadioSetting = "name",
     ) -> OwnerEnrollment:
         scoped = "enroll:" + _key(actor, key)
-        fingerprint = selection_fingerprint([target, revision, enabled])
+        fingerprint = selection_fingerprint([target, setting, revision, enabled])
         with self._database.session() as session:
             prior = lookup_request(
                 session, scoped, fingerprint, expire=release_request, clock=utc_now
@@ -128,7 +187,7 @@ class PostgresOwnerManagement:
             state = _state(session, exclusive=True)
             if not permitted(session, actor):
                 raise AuthError("permission_denied", 403)
-            current = binding(session, target, self._qualified, state)
+            current = self._bind(session, target, setting, state)
             view = current.view
             if prior is not None:
                 return view
@@ -143,7 +202,7 @@ class PostgresOwnerManagement:
                     if current.candidate is None or view.source_name is None:
                         raise AuthError("owner_profile_unqualified", 409)
                     if row is None:
-                        row = OwnerEnrollmentRow(target_id=target)
+                        row = OwnerEnrollmentRow(target_id=target, setting=setting)
                         session.add(row)
                     row.profile = current.candidate.fingerprint
                     row.source_revision = current.candidate.config_revision
@@ -154,7 +213,7 @@ class PostgresOwnerManagement:
                         select(CommandRow)
                         .where(
                             CommandRow.target_id == target,
-                            CommandRow.operation.in_(OWNER_OPERATIONS),
+                            CommandRow.operation.in_(_operations(setting)),
                             CommandRow.state.in_(ACTIVE),
                         )
                         .order_by(CommandRow.sequence)
@@ -171,16 +230,14 @@ class PostgresOwnerManagement:
                 _audit(session, actor, "enrolled" if enabled else "revoked", target, now)
                 session.flush()
             remember_request(session, scoped, fingerprint, {"target_id": target}, now)
-            return binding(session, target, self._qualified, state).view
+            return self._bind(session, target, setting, state).view
 
     def management(self, target: str, actor: str) -> OwnerManagement:
         with self._database.session("REPEATABLE READ") as session:
             state = session.get_one(RuntimeState, 1)
-            current = binding(session, target, self._qualified, state)
-            view = current.view
-            reason = view.reason or (None if view.enrolled else "owner_enrollment_required")
-            local = current.granted
-            saved = _snapshot(session, target, local, state) if local is not None else None
+            current = self._bind(session, target, "name", state)
+            view, reason = current.view, current.unavailable
+            display = self._bind(session, target, "display", state).view
             latest = _latest(session, target, CommandRow.actor_id == actor)
             return OwnerManagement(
                 target,
@@ -188,14 +245,39 @@ class PostgresOwnerManagement:
                 view.source_name,
                 reason is None,
                 reason,
-                saved,
+                snapshot(_evidence(session, target, "name", current.granted, state)),
                 latest.id if latest else None,
+                display.qualified or display.enrolled,
+            )
+
+    def display(self, target: str, actor: str) -> DisplayManagement:
+        with self._database.session("REPEATABLE READ") as session:
+            state = session.get_one(RuntimeState, 1)
+            current = self._bind(session, target, "display", state)
+            view, reason = current.view, current.unavailable
+            latest = _latest(session, target, CommandRow.actor_id == actor)
+            return DisplayManagement(
+                target,
+                view.source_id,
+                view.source_name,
+                reason is None,
+                reason,
+                display_snapshot(_evidence(session, target, "display", current.granted, state)),
+                latest.id if latest else None,
+                self._defaults.get(current.candidate.profile.qualification)
+                if current.candidate
+                else None,
             )
 
     def _require_binding(
-        self, session: Session, target: str, source: str, state: RuntimeState
+        self,
+        session: Session,
+        target: str,
+        source: str,
+        setting: RadioSetting,
+        state: RuntimeState,
     ) -> Local:
-        local = binding(session, target, self._qualified, state).authorized()
+        local = self._bind(session, target, setting, state).authorized()
         if local.profile.source_id != source:
             raise AuthError("owner_connection_unavailable", 409)
         return local
@@ -205,30 +287,49 @@ class PostgresOwnerManagement:
         session: Session,
         state: RuntimeState,
         target: str,
+        setting: RadioSetting,
         local: Local,
-        revision: str,
-        name: str,
+        revision: str | None,
+        value: str | int | None,
         now: datetime,
-    ) -> OwnerSnapshot:
-        if not valid_owner_name(name):
-            raise AuthError("invalid_owner_name", 422)
-        saved = _snapshot(session, target, local, state)
+    ) -> _Read:
+        if setting == "name":
+            if not isinstance(value, str) or not valid_owner_name(value):
+                raise AuthError("invalid_owner_name", 422)
+        elif not isinstance(value, int) or not valid_display_timeout(value):
+            raise AuthError("invalid_display_timeout", 422)
+        saved = _read(_evidence(session, target, setting, local, state))
         if saved is None or not saved.read_at <= now < saved.read_at + SNAPSHOT_LIFE:
             raise AuthError("owner_read_required", 409)
-        if saved.rename_blocked_reason is not None:
+        if saved.blocked is not None:
             raise AuthError("owner_name_read_only", 409)
         if revision != saved.revision:
             raise AuthError("owner_revision_conflict", 409)
-        if name == saved.long_name:
-            raise AuthError("owner_name_unchanged", 422)
+        if value == saved.value:
+            if setting == "name":
+                raise AuthError("owner_name_unchanged", 422)
+            raise AuthError("display_timeout_unchanged", 422)
         return saved
 
-    def preview(self, target: str, source: str, revision: str, name: str) -> OwnerPreview:
+    def _review(
+        self, target: str, source: str, setting: RadioSetting, revision: str, value: str | int
+    ) -> _Read:
         with self._database.session("REPEATABLE READ") as session:
             state = session.get_one(RuntimeState, 1)
-            local = self._require_binding(session, target, source, state)
-            saved = self._read_for_edit(session, state, target, local, revision, name, utc_now())
-            return OwnerPreview(target, source, revision, saved.long_name, name)
+            local = self._require_binding(session, target, source, setting, state)
+            return self._read_for_edit(
+                session, state, target, setting, local, revision, value, utc_now()
+            )
+
+    def preview(self, target: str, source: str, revision: str, name: str) -> OwnerPreview:
+        saved = self._review(target, source, "name", revision, name)
+        return OwnerPreview(target, source, revision, str(saved.value), name)
+
+    def preview_display(
+        self, target: str, source: str, revision: str, seconds: int
+    ) -> DisplayPreview:
+        saved = self._review(target, source, "display", revision, seconds)
+        return DisplayPreview(target, source, revision, int(saved.value), seconds)
 
     def submit(
         self,
@@ -237,11 +338,13 @@ class PostgresOwnerManagement:
         target: str,
         source: str,
         action: OwnerAction,
-        revision: str | None,
-        name: str | None,
+        revision: str | None = None,
+        value: str | int | None = None,
     ) -> OwnerOperation:
         scoped = _key(actor, key)
-        fingerprint = selection_fingerprint([target, source, action, revision, name])
+        fingerprint = selection_fingerprint([target, source, action, revision, value])
+        kind = f"owner_{action}"
+        setting = SETTINGS[kind]
         with self._database.session() as session:
             lookup_request(session, scoped, fingerprint, expire=release_request, clock=utc_now)
             prior = session.scalar(select(CommandRow).where(CommandRow.request_key == scoped))
@@ -252,16 +355,16 @@ class PostgresOwnerManagement:
                 if prior.fingerprint != fingerprint:
                     raise AuthError("idempotency_conflict", 409)
                 return operation(prior, state, utc_now())
-            local = self._require_binding(session, target, source, state)
+            local = self._require_binding(session, target, source, setting, state)
             lock_radio(session, local.profile.native_id)
             now = utc_now()
             latest = _latest(session, target)
             if latest is not None and effective(latest, state, now)[0] in ACTIVE:
                 raise AuthError("owner_operation_pending", 409)
             expires = now + DEADLINE
-            if action == "rename":
+            if kind in OWNER_CHANGES:
                 saved = self._read_for_edit(
-                    session, state, target, local, revision or "", name or "", now
+                    session, state, target, setting, local, revision, value, now
                 )
                 expires = min(expires, saved.read_at + SNAPSHOT_LIFE)
             # Local changes consume the one radio owner as well as the HTTP rate limit.
@@ -288,7 +391,7 @@ class PostgresOwnerManagement:
                 network_id=local.profile.network_id,
                 physical_id=local.profile.native_id,
                 target_id=target,
-                operation="owner_" + action,
+                operation=kind,
                 state="owner_queued",
                 changed_at=now,
                 request={
@@ -299,7 +402,7 @@ class PostgresOwnerManagement:
                     "board": local.profile.board,
                     "firmware": local.profile.firmware,
                     "revision": revision,
-                    "long_name": name,
+                    "long_name" if setting == "name" else "seconds": value,
                     "created_at": now.isoformat(),
                     "expires_at": expires.isoformat(),
                 },
@@ -352,7 +455,7 @@ class PostgresOwnerManagement:
         session: Session,
         row: CommandRow,
         profile: OwnerProfile,
-        generation: int,
+        current: int,
         epoch: str,
         state: RuntimeState,
         now: datetime,
@@ -361,7 +464,7 @@ class PostgresOwnerManagement:
         if (
             row.state not in ACTIVE
             or str(row.epoch) != epoch
-            or row.request["generation"] != generation
+            or generation(row) != current
             or row.request["profile"] != selection_fingerprint(asdict(profile))
         ):
             return False
@@ -374,12 +477,14 @@ class PostgresOwnerManagement:
             reason = "permission_denied"
         else:
             try:
-                local = self._require_binding(session, row.target_id, profile.source_id, state)
+                local = self._require_binding(
+                    session, row.target_id, profile.source_id, SETTINGS[row.operation], state
+                )
                 if row.request.get("enrollment_revision") != local.enrollment_revision:
                     reason = "owner_enrollment_revoked"
                 elif (
                     local.profile != profile
-                    or local.generation != generation
+                    or local.generation != current
                     or not _same(row, local, state)
                 ):
                     reason = "owner_connection_unavailable"
@@ -392,8 +497,48 @@ class PostgresOwnerManagement:
             _audit(session, row.actor_id, row.state, row.id, now)
         return reason is None
 
+    def _restarted(
+        self, session: Session, profile: OwnerProfile, current: int, state: RuntimeState
+    ) -> OwnerJob | None:
+        """Check a change after the restart it caused, on a later connection to the same radio."""
+        row = session.scalar(
+            select(CommandRow)
+            .where(
+                CommandRow.operation.in_(OWNER_CHANGES),
+                CommandRow.source_id == profile.source_id,
+                CommandRow.physical_id == profile.native_id,
+                CommandRow.state == RESTARTING,
+                CommandRow.epoch == state.epoch,
+                CommandRow.changed_at <= utc_now() - RESTART_DELAY,
+                cast(CommandRow.request["generation"].astext, BigInteger) < current,
+                CommandRow.request["profile"].astext == selection_fingerprint(asdict(profile)),
+            )
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        if row is None or effective(row, state, utc_now())[0] != RESTARTING:
+            return None
+        setting = SETTINGS[row.operation]
+        # The new connection may still be reporting its state. The next poll tries again.
+        if self._bind(session, row.target_id, setting, state).refusal is not None:
+            return None
+        row.evidence = [{**row.evidence[0], "generation": current}]
+        return self._job(row)
+
+    @staticmethod
+    def _job(row: CommandRow) -> OwnerJob:
+        return OwnerJob(
+            row.id,
+            SETTING_ACTIONS[SETTINGS[row.operation]][row.operation in OWNER_CHANGES],
+            row.request["enrollment_revision"],
+            row.request["revision"],
+            row.request.get("long_name"),
+            row.request.get("seconds"),
+            row.evidence[0]["section"] if row.state == RESTARTING else None,
+        )
+
     def claim(self, profile: OwnerProfile, generation: int, epoch: str) -> OwnerJob | None:
-        if profile.qualification not in self._qualified:
+        if not any(profile.qualification in items for items in self._qualified.values()):
             return None
         with self._database.session() as session:
             state = _state(session)
@@ -406,7 +551,13 @@ class PostgresOwnerManagement:
                 )
                 .limit(1)
             )
-            if in_flight is not None or owns_writer(session, profile.native_id, state, utc_now()):
+            if in_flight is not None:
+                return None
+            if str(state.epoch) == epoch and (
+                job := self._restarted(session, profile, generation, state)
+            ):
+                return job
+            if owns_writer(session, profile.native_id, state, utc_now()):
                 return None
             row = session.scalar(
                 select(CommandRow)
@@ -427,16 +578,16 @@ class PostgresOwnerManagement:
             ):
                 return None
             row.state, row.changed_at = "owner_reading", utc_now()
-            return OwnerJob(
-                row.id,
-                "rename" if row.operation == "owner_rename" else "read",
-                row.request["enrollment_revision"],
-                row.request["revision"],
-                row.request["long_name"],
-            )
+            return self._job(row)
 
     def advance(
-        self, job_id: str, profile: OwnerProfile, generation: int, epoch: str, stage: OwnerStage
+        self,
+        job_id: str,
+        profile: OwnerProfile,
+        generation: int,
+        epoch: str,
+        stage: OwnerStage,
+        section: str | None = None,
     ) -> bool:
         with self._database.session() as session:
             state = _state(session)
@@ -448,12 +599,19 @@ class PostgresOwnerManagement:
                 "reading": "owner_reading",
                 "writing": "owner_reading",
                 "checking": "owner_writing",
+                "restarting": "owner_writing",
             }
-            if row.state != transitions[stage] or (
-                stage != "reading" and row.operation != "owner_rename"
+            if stage == "restarting" and row.state == RESTARTING:
+                return True  # A later connection may read the radio again.
+            if (
+                row.state != transitions[stage]
+                or (stage != "reading" and row.operation not in OWNER_CHANGES)
+                or (stage == "restarting") != (section is not None)
             ):
                 return False
             row.state, row.changed_at = "owner_" + stage, now
+            if section is not None:
+                row.evidence = [{"section": section}]
             return True
 
     def finish(
@@ -464,7 +622,7 @@ class PostgresOwnerManagement:
         epoch: str,
         state: OwnerEnd,
         code: str | None,
-        long_name: str | None,
+        value: str | int | None,
         revision: str | None,
     ) -> None:
         with self._database.session() as session:
@@ -473,12 +631,16 @@ class PostgresOwnerManagement:
             now = utc_now()
             if not self._admit(session, row, profile, generation, epoch, installation, now):
                 return
+            field = "long_name" if SETTINGS[row.operation] == "name" else "seconds"
+            settled = {
+                "owner_rename": ("owner_checking",),
+                "owner_display_change": (RESTARTING,),
+            }.get(row.operation, ("owner_reading",))
             if state == "verified" and (
-                row.state
-                != ("owner_reading" if row.operation == "owner_read" else "owner_checking")
-                or long_name is None
+                row.state not in settled
+                or value is None
                 or revision is None
-                or (row.operation == "owner_rename" and row.request["long_name"] != long_name)
+                or (row.operation in OWNER_CHANGES and row.request[field] != value)
             ):
                 state, code = "unknown", "owner_outcome_unknown"
             if (
@@ -497,17 +659,18 @@ class PostgresOwnerManagement:
                         in {"owner_changed", "owner_readback_mismatch", "owner_name_read_only"}
                     )
                 )
-                and long_name is not None
+                and value is not None
                 and revision is not None
             ):
-                row.evidence = [
-                    {
-                        "long_name": long_name,
-                        "revision": revision,
-                        "read_at": now.isoformat(),
-                        "rename_blocked_reason": "owner_name_read_only"
-                        if code == "owner_name_read_only"
-                        else None,
-                    }
-                ]
+                saved: dict[str, Any] = {
+                    field: value,
+                    "revision": revision,
+                    "read_at": now.isoformat(),
+                    "generation": generation,
+                }
+                if field == "long_name":
+                    saved["rename_blocked_reason"] = (
+                        "owner_name_read_only" if code == "owner_name_read_only" else None
+                    )
+                row.evidence = [saved]
             _audit(session, row.actor_id, row.state, row.id, now)

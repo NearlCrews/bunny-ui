@@ -48,6 +48,10 @@
   const target = $derived(parts[0] ? decodeURIComponent(parts[0]) : null);
   const section = $derived(parts[1] ?? "");
   const receipt = $derived(section === "activity" ? (parts.at(-1) ?? "") : "");
+  const setting = $derived(parts[2] === "display" ? "display" : "name");
+  const settingTitle = $derived(
+    setting === "display" ? "Display timeout" : "Radio name",
+  );
   const byKey = $derived(parts[2] === "pending");
   let search = $state(""),
     protocol = $state(""),
@@ -212,9 +216,9 @@
     {section === "activity"
       ? "Radio management activity"
       : section === "access"
-        ? `Radio name access for ${radio?.name ?? target}`
+        ? `${settingTitle} access for ${radio?.name ?? target}`
         : section === "settings"
-          ? `Radio name on ${radio?.name ?? "this radio"}`
+          ? `${settingTitle} on ${radio?.name ?? "this radio"}`
           : target
             ? (radio?.name ?? "Radio details")
             : "Radio management"}
@@ -289,12 +293,13 @@
     />{/if}
   {#if showsOwner || (section && canAdd && (savedRecord || !canObserve))}
     {#key `${target}:${canCommand}:${permissionRevision}`}
-      <LazyFeature load={loadOwner} title="Radio name settings">
+      <LazyFeature load={loadOwner} title="Radio settings">
         {#snippet children({ default: OwnerPage })}
           <OwnerPage
             target={target ?? ""}
             {radio}
             {section}
+            {setting}
             {receipt}
             {byKey}
             {canCommand}

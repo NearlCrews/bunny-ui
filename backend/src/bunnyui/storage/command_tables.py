@@ -69,7 +69,10 @@ class CommandRow(Base):
             "ix_owner_operation_target",
             "target_id",
             text("sequence DESC"),
-            postgresql_where=text("operation IN ('owner_read','owner_rename')"),
+            postgresql_where=text(
+                "operation IN ('owner_read','owner_rename','owner_display_read',"
+                "'owner_display_change')"
+            ),
         ),
         Index("ix_radio_command_source", "source_id", "sequence"),
         Index("ix_radio_command_target", "network_id", "target_id", "sequence"),
@@ -115,10 +118,11 @@ class CommandRow(Base):
 
 
 class OwnerEnrollmentRow(Base):
-    """One durable opt-in for the local Meshtastic owner-name operation on this target."""
+    """One durable opt-in for reads and changes of one local Meshtastic setting on this target."""
 
     __tablename__ = "owner_enrollment"
     target_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    setting: Mapped[str] = mapped_column(String(20), primary_key=True)
     epoch: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     revision: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)

@@ -4,16 +4,25 @@
   import { keepFocus, pageHeading } from "../../shared/focus";
   import Button from "../../ui/Button.svelte";
   import FactRows from "../../ui/FactRows.svelte";
-  import { type OwnerEnrollment, ownerApi, reasonText } from "./owner";
+  import {
+    type OwnerEnrollment,
+    ownerApi,
+    reasonText,
+    SETTINGS,
+    type Setting,
+  } from "./owner";
 
   let {
     target,
+    setting,
     canCommand,
   }: {
     target: string;
+    setting: Setting;
     canCommand: boolean;
   } = $props();
 
+  const words = $derived(SETTINGS[setting]);
   let access = $state.raw<OwnerEnrollment | null>(null);
   let busy = $state(false);
   let failure = $state("");
@@ -41,7 +50,7 @@
       const result =
         saving && current
           ? await save(current, enabled, signal)
-          : await ownerApi.enrollment(target, signal);
+          : await ownerApi.enrollment(target, setting, signal);
       if (life.signal.aborted) return;
       if (result.target_id !== target)
         throw new ApiError(
@@ -68,6 +77,7 @@
     try {
       const result = await ownerApi.setEnrollment(
         target,
+        setting,
         { enabled, revision: current.revision },
         signal,
       );
@@ -78,7 +88,7 @@
         throw new ApiError(
           409,
           "access_mismatch",
-          "The saved access differs from your request. Check name access again.",
+          "The saved access differs from your request. Check access again.",
         );
       return result;
     } catch (error) {
@@ -86,7 +96,7 @@
         error instanceof ApiError && error.code === "owner_enrollment_conflict"
       ))
         throw error;
-      const latest = await ownerApi.enrollment(target, signal);
+      const latest = await ownerApi.enrollment(target, setting, signal);
       failure = reasonText(error.code);
       return latest;
     }
@@ -97,9 +107,9 @@
 
 <p role="status">
   {busy
-    ? "Checking name access…"
+    ? "Checking access…"
     : access
-      ? `Name access is ${access.enrolled ? "on" : "off"}.`
+      ? `${words.accessTitle} is ${access.enrolled ? "on" : "off"}.`
       : ""}
 </p>
 {#if failure}<p class="field-error" role="alert">{failure}</p>{/if}
@@ -125,9 +135,7 @@
         pending={busy}
         onclick={() => keepFocus(() => check(!access?.enrolled), [pageHeading])}
       >
-        {access.enrolled
-          ? "Remove name access"
-          : "Allow name reads and changes"}
+        {access.enrolled ? words.remove : words.allow}
       </Button>
     {:else}
       <p>Changing this permission requires radio command access.</p>
@@ -135,6 +143,6 @@
   {/if}
 {:else if failure && !busy}
   <Button onclick={() => keepFocus(() => check(), [pageHeading])}>
-    Check name access again
+    Check access again
   </Button>
 {/if}

@@ -15,6 +15,7 @@ Status: remote commands and automation are confirmed requirements. The owner dec
 | A matching reply or routing acknowledgment arrived | Completed |
 | The response period ended | No response |
 | The firmware or coordinator refused | Rejected, with the reason |
+| The radio accepted a setting and restarts to apply it | Restarting, until a new connection reads the setting |
 | The owner process died after dispatch | Outcome unknown |
 
 `No response` does not mean that a link failed. A stage without evidence stays unknown. `Expired` and `Canceled` apply only before dispatch.

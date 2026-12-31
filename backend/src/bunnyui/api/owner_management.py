@@ -6,8 +6,11 @@ from uuid import UUID
 from bunnyui.api.context import Context, idempotency_key, permissions_policy, policy
 from bunnyui.api.schemas import Input
 from bunnyui.domain.auth import AuthError, Principal
+from bunnyui.domain.display_timeouts import ALWAYS_ON
 from bunnyui.domain.owner_management import (
     OWNER_PERMISSIONS,
+    DisplayManagement,
+    DisplayPreview,
     OwnerEnrollment,
     OwnerManagement,
     OwnerOperation,
@@ -32,9 +35,26 @@ class OwnerEditInput(OwnerReadInput):
     long_name: Annotated[str, Field(min_length=1, max_length=24)]
 
 
+class DisplayEditInput(OwnerReadInput):
+    revision: Annotated[str, Field(min_length=1, max_length=128)]
+    seconds: Annotated[
+        int,
+        Field(
+            ge=0,
+            le=ALWAYS_ON,
+            strict=True,
+            description=(
+                "Seconds until the display turns off, up to 2147483. Zero asks for the "
+                "firmware's default, and 4294967295 is the protocol's value for always on."
+            ),
+        ),
+    ]
+
+
 def router(context: Context) -> APIRouter:
     routes = APIRouter(prefix="/api/v1")
     base = "/nodes/{id}/management"
+    display = base + "/display"
     ops = "/management/operations/{id}"
     admin = context.require("admin")
     operate = context.require_all(OWNER_PERMISSIONS)
@@ -56,7 +76,7 @@ def router(context: Context) -> APIRouter:
     def owner_enrollment(
         id: str, principal: Annotated[Principal, Depends(admin)]
     ) -> OwnerEnrollment:
-        return service().enrollment(principal, id)
+        return service().enrollment(principal, id, "name")
 
     @routes.put(base + "/enrollment", response_model=OwnerEnrollment, openapi_extra=mutation)
     def set_owner_enrollment(
@@ -66,7 +86,7 @@ def router(context: Context) -> APIRouter:
         principal: Annotated[Principal, Depends(operate)],
     ) -> OwnerEnrollment:
         return service().set_enrollment(
-            principal, idempotency_key(request), id, value.revision, value.enabled
+            principal, idempotency_key(request), id, value.revision, value.enabled, "name"
         )
 
     @routes.post(base + "/previews", response_model=OwnerPreview, openapi_extra=protected)
@@ -103,6 +123,69 @@ def router(context: Context) -> APIRouter:
             "rename",
             value.revision,
             value.long_name,
+        )
+
+    @routes.get(display, response_model=DisplayManagement, openapi_extra=protected)
+    def display_management(
+        id: str, principal: Annotated[Principal, Depends(admin)]
+    ) -> DisplayManagement:
+        return service().display(principal, id)
+
+    @routes.get(display + "/enrollment", response_model=OwnerEnrollment, openapi_extra=protected)
+    def display_enrollment(
+        id: str, principal: Annotated[Principal, Depends(admin)]
+    ) -> OwnerEnrollment:
+        return service().enrollment(principal, id, "display")
+
+    @routes.put(display + "/enrollment", response_model=OwnerEnrollment, openapi_extra=mutation)
+    def set_display_enrollment(
+        id: str,
+        value: OwnerEnrollmentInput,
+        request: Request,
+        principal: Annotated[Principal, Depends(operate)],
+    ) -> OwnerEnrollment:
+        return service().set_enrollment(
+            principal, idempotency_key(request), id, value.revision, value.enabled, "display"
+        )
+
+    @routes.post(display + "/previews", response_model=DisplayPreview, openapi_extra=protected)
+    def preview_display(
+        id: str, value: DisplayEditInput, principal: Annotated[Principal, Depends(admin)]
+    ) -> DisplayPreview:
+        return service().preview_display(
+            principal, id, value.source_id, value.revision, value.seconds
+        )
+
+    @routes.post(
+        display + "/reads", status_code=202, response_model=OwnerOperation, openapi_extra=mutation
+    )
+    def read_display(
+        id: str,
+        value: OwnerReadInput,
+        request: Request,
+        principal: Annotated[Principal, Depends(operate)],
+    ) -> OwnerOperation:
+        return service().submit(
+            principal, idempotency_key(request), id, value.source_id, "display_read"
+        )
+
+    @routes.post(
+        display + "/changes", status_code=202, response_model=OwnerOperation, openapi_extra=mutation
+    )
+    def change_display(
+        id: str,
+        value: DisplayEditInput,
+        request: Request,
+        principal: Annotated[Principal, Depends(operate)],
+    ) -> OwnerOperation:
+        return service().submit(
+            principal,
+            idempotency_key(request),
+            id,
+            value.source_id,
+            "display_change",
+            value.revision,
+            value.seconds,
         )
 
     @routes.get(

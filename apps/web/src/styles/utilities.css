@@ -77,6 +77,11 @@
   align-items: center;
   margin-block-start: var(--space-5);
 }
+/* A form keeps its distance from the actions above it and below it. */
+:not(.page-column) > .actions + form.page-column,
+:not(.page-column) > form.page-column + p {
+  margin-block-start: var(--space-5);
+}
 /* Short facts with their names, side by side where they fit. */
 .fact-grid {
   display: grid;

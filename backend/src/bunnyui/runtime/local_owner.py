@@ -1,4 +1,4 @@
-"""Drive typed owner-name operations from the direct collector's existing read loop."""
+"""Drive typed settings operations from the direct collector's existing read loop."""
 
 import asyncio
 import hmac
@@ -13,6 +13,8 @@ from bunnyui.ports.commands import CommandWriter
 from bunnyui.storage.owner_management import PostgresOwnerManagement
 from bunnyui_meshtastic.command_wire import MAX_COMMAND_FRAME
 from bunnyui_meshtastic.generated.meshtastic import mesh_pb2, portnums_pb2
+from bunnyui_meshtastic.local_display import LocalDisplayExchange
+from bunnyui_meshtastic.local_exchange import LocalExchange
 from bunnyui_meshtastic.local_owner import LocalOwnerExchange
 from google.protobuf.message import DecodeError
 from sqlalchemy.exc import SQLAlchemyError
@@ -39,7 +41,7 @@ class LocalOwnerDriver:
         self._next_poll = self._deadline = 0.0
         self._profile: OwnerProfile | None = None
         self._job: OwnerJob | None = None
-        self._exchange: LocalOwnerExchange | None = None
+        self._exchange: LocalExchange | None = None
         self._mutated = False
         self._locked = False
         self._sent: deque[tuple[int, int]] = deque(maxlen=128)
@@ -73,19 +75,10 @@ class LocalOwnerDriver:
             if job is None:
                 return
             self._job, self._profile = job, profile
-            # A new enrollment needs a fresh read even on the same radio and connection.
-            binding = f"{profile.native_id}:{job.enrollment_revision}"
-            key = hmac.digest(self._key, binding.encode(), "sha256")
-            self._exchange = LocalOwnerExchange(
-                int(profile.native_id[1:], 16),
-                job.action,
-                revision_key=key,
-                local_public_key=self._local_public_key(),
-                expected_revision=job.expected_revision,
-                long_name=job.long_name,
-            )
+            self._exchange = self._open(job, profile)
             self._deadline = now + 30
-            await self._send(writer, self._exchange.start(), "reading")
+            stage = "restarting" if job.expected_section else "reading"
+            await self._send(writer, self._exchange.start(), stage)
         except ValueError, SQLAlchemyError:
             # A lost claim or stage update can never authorize a radio write.
             await self.close()
@@ -93,12 +86,47 @@ class LocalOwnerDriver:
             if self._job is None and self._locked:
                 self._unlock()
 
+    def _open(self, job: OwnerJob, profile: OwnerProfile) -> LocalExchange:
+        node = int(profile.native_id[1:], 16)
+        # A new enrollment needs a fresh read even on the same radio and connection.
+        binding = f"{profile.native_id}:{job.enrollment_revision}"
+        key = hmac.digest(self._key, binding.encode(), "sha256")
+        if job.action == "read" or job.action == "rename":
+            return LocalOwnerExchange(
+                node,
+                job.action,
+                revision_key=key,
+                local_public_key=self._local_public_key(),
+                expected_revision=job.expected_revision,
+                long_name=job.long_name,
+            )
+        return LocalDisplayExchange(
+            node,
+            revision_key=key,
+            expected_revision=job.expected_revision,
+            seconds=job.seconds,
+            expected_section=job.expected_section,
+        )
+
+    async def _advance(self, stage: OwnerStage, section: str | None = None) -> bool:
+        assert self._profile is not None and self._job is not None
+        return await asyncio.to_thread(
+            self._repo.advance,
+            self._job.id,
+            self._profile,
+            self._generation,
+            self._epoch,
+            stage,
+            section,
+        )
+
     async def _send(self, writer: CommandWriter, body: bytes, stage: OwnerStage) -> None:
         assert self._profile is not None and self._job is not None
-        allowed = await asyncio.to_thread(
-            self._repo.advance, self._job.id, self._profile, self._generation, self._epoch, stage
-        )
-        if not allowed or self._profile != self._binding() or time.monotonic() >= self._deadline:
+        if (
+            not await self._advance(stage)
+            or self._profile != self._binding()
+            or time.monotonic() >= self._deadline
+        ):
             await self.close()
             return
         if stage == "writing":
@@ -138,17 +166,24 @@ class LocalOwnerDriver:
                 await self._send(writer, outgoing, "checking" if writing else "writing")
             if exchange.result is not None:
                 result = exchange.result
-                if result.state in ("verified", "read"):
-                    await self._finish("verified", result.code, result.long_name, result.revision)
+                if result.state == "restarting":
+                    assert isinstance(exchange, LocalDisplayExchange)
+                    # The next connection checks the setting after the radio restarted.
+                    if await self._advance("restarting", exchange.section):
+                        self._release()
+                    else:
+                        await self.close()
+                elif result.state in ("verified", "read"):
+                    await self._finish("verified", result.code, result.value, result.revision)
                 elif result.state == "mismatch":
                     await self._finish(
-                        "rejected", "owner_readback_mismatch", result.long_name, result.revision
+                        "rejected", "owner_readback_mismatch", result.value, result.revision
                     )
                 else:
                     await self._finish(
                         "unknown" if result.state == "unknown" else "rejected",
                         result.code,
-                        result.long_name,
+                        result.value,
                         result.revision,
                     )
         except ValueError, SQLAlchemyError:
@@ -156,7 +191,7 @@ class LocalOwnerDriver:
         return True
 
     async def _finish(
-        self, state: OwnerEnd, code: str | None, name: str | None, revision: str | None
+        self, state: OwnerEnd, code: str | None, value: str | int | None, revision: str | None
     ) -> None:
         assert self._job is not None and self._profile is not None
         try:
@@ -168,20 +203,26 @@ class LocalOwnerDriver:
                 self._epoch,
                 state,
                 code,
-                name,
+                value,
                 revision,
             )
         finally:
-            self._job = self._profile = self._exchange = None
-            self._mutated = False
-            self._unlock()
+            self._release()
+
+    def _release(self) -> None:
+        self._job = self._profile = self._exchange = None
+        self._mutated = False
+        self._unlock()
 
     def _unlock(self) -> None:
         self._locked = False
         self._lock.release()
 
     async def close(self) -> None:
-        if self._job is not None:
+        if self._job is not None and self._job.expected_section is not None:
+            # Only a read was lost. Another connection can repeat it until the deadline.
+            self._release()
+        elif self._job is not None:
             # The durable deadline settles the attempt if storage is unavailable.
             with suppress(SQLAlchemyError):
                 await self._finish(

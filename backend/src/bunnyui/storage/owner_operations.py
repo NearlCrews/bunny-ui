@@ -1,11 +1,14 @@
 """Private receipt representation and expiry rules within the shared radio command queue."""
 
 from datetime import datetime, timedelta
-from typing import cast
+from typing import Any, cast
 
 from bunnyui.domain.auth import AuthError
 from bunnyui.domain.owner_management import (
+    OWNER_CHANGES,
     OWNER_OPERATIONS,
+    DisplaySnapshot,
+    OwnerAction,
     OwnerOperation,
     OwnerSnapshot,
     OwnerState,
@@ -13,13 +16,19 @@ from bunnyui.domain.owner_management import (
 from bunnyui.storage.command_tables import CommandRow
 from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.sql_workspace import storable
-from sqlalchemy import DateTime, String, column, or_, select, table
+from sqlalchemy import ColumnElement, DateTime, String, case, column, or_, select, table
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session
 
-ACTIVE = ("owner_queued", "owner_reading", "owner_writing", "owner_checking")
-WRITE_POSSIBLE = ("owner_writing", "owner_checking")
+RESTARTING = "owner_restarting"
+ACTIVE = ("owner_queued", "owner_reading", "owner_writing", "owner_checking", RESTARTING)
+WRITE_POSSIBLE = ("owner_writing", "owner_checking", RESTARTING)
 DEADLINE = timedelta(seconds=60)
+# The tested firmware restarts seven seconds after it saved a change. An earlier read could
+# still come from before the restart.
+RESTART_DELAY = timedelta(seconds=10)
+# The radio starts, its port returns, and the connection reads the whole configuration again.
+RESTART_LIFE = timedelta(minutes=3)
 SNAPSHOT_LIFE = timedelta(minutes=5)
 GRANTS = table("owner_management_actor", column("actor", String))
 
@@ -29,13 +38,28 @@ def permitted(session: Session, actor: str) -> bool:
 
 
 def expiration(row: CommandRow) -> datetime:
+    if row.state == RESTARTING:
+        return row.changed_at + RESTART_LIFE
     return datetime.fromisoformat(row.request["expires_at"])
+
+
+def _expires() -> ColumnElement[datetime]:
+    return case(
+        (CommandRow.state == RESTARTING, CommandRow.changed_at + RESTART_LIFE),
+        else_=sql_cast(CommandRow.request["expires_at"].astext, DateTime(timezone=True)),
+    )
+
+
+def generation(row: CommandRow) -> int:
+    """The connection that read the evidence. After a restart it is a later one."""
+    saved: dict[str, Any] = row.evidence[0] if row.evidence else {}
+    return saved.get("generation", row.request["generation"])
 
 
 def _lost_state(row: CommandRow, code: str) -> str:
     # A backup may precede dispatch even if the real radio was written after that backup.
     if row.state in WRITE_POSSIBLE or (
-        code == "installation_restored" and row.operation == "owner_rename"
+        code == "installation_restored" and row.operation in OWNER_CHANGES
     ):
         return "owner_unknown"
     return "owner_rejected"
@@ -55,14 +79,21 @@ def effective(row: CommandRow, state: RuntimeState, now: datetime) -> tuple[str,
 
 
 def snapshot(row: CommandRow | None) -> OwnerSnapshot | None:
-    if row is None or not row.evidence:
+    if row is None or not row.evidence or "long_name" not in (item := row.evidence[0]):
         return None
-    item = row.evidence[0]
     return OwnerSnapshot(
         item["long_name"],
         item["revision"],
         datetime.fromisoformat(item["read_at"]),
         item.get("rename_blocked_reason"),
+    )
+
+
+def display_snapshot(row: CommandRow | None) -> DisplaySnapshot | None:
+    if row is None or not row.evidence or "seconds" not in (item := row.evidence[0]):
+        return None
+    return DisplaySnapshot(
+        item["seconds"], item["revision"], datetime.fromisoformat(item["read_at"])
     )
 
 
@@ -72,12 +103,13 @@ def operation(row: CommandRow, state: RuntimeState, now: datetime) -> OwnerOpera
         row.id,
         row.target_id,
         row.source_id,
-        "rename" if row.operation == "owner_rename" else "read",
+        cast(OwnerAction, row.operation.removeprefix("owner_")),
         cast(OwnerState, status.removeprefix("owner_")),
         code,
         snapshot(row),
         datetime.fromisoformat(row.request["created_at"]),
         expiration(row),
+        display_snapshot(row),
     )
 
 
@@ -103,8 +135,7 @@ def settle_expired(session: Session, state: RuntimeState, now: datetime, limit: 
                 CommandRow.state.in_(ACTIVE),
                 or_(
                     CommandRow.epoch != state.epoch,
-                    sql_cast(CommandRow.request["expires_at"].astext, DateTime(timezone=True))
-                    <= now,
+                    _expires() <= now,
                 ),
             )
             .order_by(CommandRow.sequence)
@@ -131,7 +162,7 @@ def owns_writer(session: Session, native_id: str, state: RuntimeState, now: date
                 CommandRow.physical_id == native_id,
                 CommandRow.epoch == state.epoch,
                 CommandRow.state.in_(ACTIVE[1:]),
-                sql_cast(CommandRow.request["expires_at"].astext, DateTime(timezone=True)) > now,
+                _expires() > now,
             )
             .limit(1)
         )

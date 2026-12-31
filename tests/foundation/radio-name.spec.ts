@@ -1,6 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
 import type {
-  FleetRadio,
   OwnerEnrollment,
   OwnerEnrollmentInput,
   OwnerManagement,
@@ -13,6 +12,7 @@ import {
   reauthenticate,
   renewedSignIn,
 } from "./fixture-auth";
+import { home, radio, service, source } from "./managed-radio";
 import {
   captureReference,
   expectAccessible,
@@ -20,7 +20,6 @@ import {
   tabTo,
   withPermissions,
 } from "./page-checks";
-
 import { radio as mapRadio, serve } from "./radio-mesh";
 import { openDetails } from "./workspace-controls";
 
@@ -29,28 +28,6 @@ test.beforeEach(async ({ context, request }) => {
   await signIn(context, request);
 });
 
-const radio: FleetRadio = {
-  id: "meadow",
-  name: "Meadow",
-  protocol: "meshtastic",
-  network_id: "field",
-  native_id: "!00000102",
-  last_heard_at: null,
-  firmware_reports: [],
-  sources: [
-    {
-      source_id: "cabin",
-      source_name: "Cabin USB",
-      transport: "serial",
-      state: "connected",
-      kind: "connection",
-      reported_at: null,
-    },
-  ],
-};
-const home = "/settings/radios/meadow";
-const source = "cabin";
-const service = "/api/v1/nodes/meadow/management";
 const readId = "6ddf1595-94ed-4bac-adb2-6aed38a719c3";
 const renameId = "91cdb408-ee0a-43df-8b2c-c83b0389ccf8";
 
@@ -282,7 +259,7 @@ test("keeps an unqualified connection observational", async ({ page }) => {
   await page.goto(`${home}/settings/name`);
   await expect(
     page.getByText(
-      "This firmware and connection have no verified name editor.",
+      "BunnyUI has not tested this setting with this firmware and connection.",
     ),
   ).toBeVisible();
   await expect(
@@ -323,7 +300,7 @@ test("reads a retained mismatch receipt with admin access after a radio leaves t
   await page.goto(`${home}/activity/${renameId}`);
   await expect(
     page.getByRole("status").filter({
-      hasText: "The radio returned different owner settings than expected.",
+      hasText: "The radio returned different settings than expected.",
     }),
   ).toBeVisible();
   await expect(
@@ -490,7 +467,7 @@ test("checks an uncertain receipt without repeating the change after sign-in", a
   ).toBeVisible();
   await expect(
     page.getByText(
-      "The request may have reached the radio. Read its name to check before starting another change.",
+      "The request may have reached the radio. Read this setting to check before starting another change.",
       { exact: true },
     ),
   ).toBeVisible();
@@ -680,12 +657,12 @@ test("reviews a changed connection before allowing name access and revokes it of
     page.getByText("Grove USB (grove)", { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText("Name access is off.", { exact: true }),
+    page.getByText("Radio name access is off.", { exact: true }),
   ).toBeVisible();
   expect(attempts).toEqual([{ enabled: true, revision: "first-connection" }]);
   await allow.press("Enter");
   await expect(
-    page.getByText("Name access is on.", { exact: true }),
+    page.getByText("Radio name access is on.", { exact: true }),
   ).toBeVisible();
   saved = {
     ...saved,
@@ -706,7 +683,7 @@ test("reviews a changed connection before allowing name access and revokes it of
   await tabTo(revoke);
   await revoke.press("Enter");
   await expect(
-    page.getByText("Name access is off.", { exact: true }),
+    page.getByText("Radio name access is off.", { exact: true }),
   ).toBeVisible();
   await expect(revoke.or(allow)).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();

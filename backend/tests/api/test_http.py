@@ -401,7 +401,15 @@ def test_all_protected_routes_enforce_declared_scope(harness: Harness) -> None:
     }
     valid_id = str(uuid4())
     rename = {"source_id": "fixture-source", "revision": "f" * 64, "long_name": "Meadow Base"}
+    timeout = {"source_id": "fixture-source", "revision": "f" * 64, "seconds": 60}
     bodies = {
+        ("POST", "/api/v1/nodes/{id}/management/display/reads"): {"source_id": "fixture-source"},
+        ("POST", "/api/v1/nodes/{id}/management/display/previews"): timeout,
+        ("POST", "/api/v1/nodes/{id}/management/display/changes"): timeout,
+        ("PUT", "/api/v1/nodes/{id}/management/display/enrollment"): {
+            "revision": "test",
+            "enabled": True,
+        },
         ("POST", "/api/v1/nodes/{id}/management/reads"): {"source_id": "fixture-source"},
         ("POST", "/api/v1/nodes/{id}/management/previews"): rename,
         ("POST", "/api/v1/nodes/{id}/management/changes"): rename,

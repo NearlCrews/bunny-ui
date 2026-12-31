@@ -300,7 +300,7 @@ export function routeFor(path: string): Route {
   if (/^\/sources\/add\/[^/]+$/.test(path)) return "connect";
   if (/^\/sources\/settings\/[^/]+$/.test(path)) return "source";
   const fleet =
-    /^\/settings\/radios\/([^/]+)(?:\/access|\/settings\/name|\/activity\/(?:pending\/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/.exec(
+    /^\/settings\/radios\/([^/]+)(?:\/access(?:\/display)?|\/settings\/(?:name|display)|\/activity\/(?:pending\/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$/.exec(
       path,
     );
   if (fleet?.[1]) {

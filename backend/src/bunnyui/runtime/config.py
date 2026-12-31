@@ -11,7 +11,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from bunnyui.domain.auth import digest
-from bunnyui.domain.owner_management import QUALIFIED_OWNER_RADIOS, OwnerQualification
+from bunnyui.domain.owner_management import (
+    QUALIFIED_DISPLAY_RADIOS,
+    QUALIFIED_OWNER_RADIOS,
+    DisplayQualification,
+    OwnerQualification,
+)
 from bunnyui.security.observation_fingerprints import HmacObservationFingerprinter
 from bunnyui.storage.accounts import Account
 from sqlalchemy.engine import URL
@@ -263,6 +268,9 @@ class Config:
     # Tests supply fictional combinations. An installation uses the tested ones it shipped with.
     owner_qualifications: frozenset[OwnerQualification] = field(
         default=QUALIFIED_OWNER_RADIOS, repr=False
+    )
+    display_qualifications: frozenset[DisplayQualification] = field(
+        default=QUALIFIED_DISPLAY_RADIOS, repr=False
     )
 
     @classmethod

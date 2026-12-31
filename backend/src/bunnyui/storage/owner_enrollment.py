@@ -1,10 +1,15 @@
-"""Resolve an independent qualification and a saved name-management grant for one target."""
+"""Resolve an independent qualification and a saved grant for one setting of one target."""
 
 from dataclasses import asdict, dataclass
 
 from bunnyui.domain.auth import AuthError
 from bunnyui.domain.observations import NodeNotFound
-from bunnyui.domain.owner_management import OwnerEnrollment, OwnerProfile, OwnerQualification
+from bunnyui.domain.owner_management import (
+    OwnerEnrollment,
+    OwnerProfile,
+    OwnerQualification,
+    RadioSetting,
+)
 from bunnyui.domain.pages import selection_fingerprint
 from bunnyui.storage.command_tables import OwnerEnrollmentRow
 from bunnyui.storage.fleet_evidence import bindings
@@ -36,6 +41,11 @@ class Binding:
     candidate: Candidate | None
     row: OwnerEnrollmentRow | None
     refusal: AuthError | None
+
+    @property
+    def unavailable(self) -> str | None:
+        """Why this setting cannot be read now."""
+        return self.view.reason or (None if self.view.enrolled else "owner_enrollment_required")
 
     @property
     def granted(self) -> Local | None:
@@ -127,11 +137,15 @@ def _candidate(
 
 
 def binding(
-    session: Session, target: str, qualified: frozenset[OwnerQualification], state: RuntimeState
+    session: Session,
+    target: str,
+    setting: RadioSetting,
+    qualified: frozenset[OwnerQualification],
+    state: RuntimeState,
 ) -> Binding:
     if len(target) > 120 or not storable(target):
         raise NodeNotFound
-    row = session.get(OwnerEnrollmentRow, target)
+    row = session.get(OwnerEnrollmentRow, (target, setting))
     local, source, name, refusal = _candidate(session, target, qualified, state)
     if (
         row is None

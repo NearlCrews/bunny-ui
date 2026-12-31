@@ -226,6 +226,7 @@ def create_direct_collector(context: SourceCollectorContext) -> ConfiguredSource
         bluetooth_reserved=reserved,
         runtime_dir=context.config.runtime_dir,
         owner_qualifications=context.config.owner_qualifications,
+        display_qualifications=context.config.display_qualifications,
         saved_endpoint=context.source.settings.endpoint,
     )
 

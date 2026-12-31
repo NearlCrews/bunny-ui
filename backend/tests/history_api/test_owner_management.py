@@ -1,6 +1,7 @@
 """Exercise the private operation family through authenticated HTTP and real queue transactions."""
 
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -10,7 +11,8 @@ import pytest
 from bunnyui.domain.auth import AuthError
 from bunnyui.domain.command_routing import CommandRadio, CommandRequest, CommandTarget, Operation
 from bunnyui.domain.observations import Protocol, utc_now
-from bunnyui.domain.owner_management import OwnerProfile, OwnerQualification
+from bunnyui.domain.owner_management import DisplayQualification, OwnerProfile, OwnerQualification
+from bunnyui.domain.runtime_sources import RuntimeSource
 from bunnyui.domain.sources import SourceHealth, mesh_node_id
 from bunnyui.services.commands import CommandService
 from bunnyui.services.owner_management import OwnerService
@@ -23,6 +25,7 @@ from bunnyui.storage.ingestion import ensure_meshtastic_node
 from bunnyui.storage.migrations import migrate
 from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.owner_management import PostgresOwnerManagement
+from bunnyui.storage.source_runtime import SourceRuntimeRepository
 from bunnyui.storage.source_tables import SourceConfigurationRow, SourceHealthRow
 from sqlalchemy import select
 
@@ -76,8 +79,25 @@ class OwnerHarness:
         )
 
 
-@pytest.fixture
-def candidate(database: Database) -> Iterator[OwnerHarness]:
+def report(runtime: SourceRuntimeRepository, current: RuntimeSource, profile: OwnerProfile) -> None:
+    """Say that this connection reached the radio that the profile names."""
+    assert runtime.health(
+        current,
+        SourceHealth(
+            state="connected",
+            radio_node_id=profile.native_id,
+            radio_verified_at=utc_now(),
+            radio_firmware=profile.firmware,
+            radio_board=profile.board,
+            radio_role=profile.role,
+        ),
+    )
+
+
+@contextmanager
+def open_owner(
+    database: Database, displays: frozenset[DisplayQualification] = frozenset()
+) -> Generator[OwnerHarness]:
     port = 45123
     runtime = seed(database, port)
     with database.session() as session:
@@ -95,20 +115,10 @@ def candidate(database: Database) -> Iterator[OwnerHarness]:
         "2.8.9.fixture",
         0,
     )
-    assert runtime.health(
-        current,
-        SourceHealth(
-            state="connected",
-            radio_node_id=native,
-            radio_verified_at=utc_now(),
-            radio_firmware=profile.firmware,
-            radio_board=profile.board,
-            radio_role=profile.role,
-        ),
-    )
+    report(runtime, current, profile)
     project(database)
     target = mesh_node_id(current.settings.network_id, LOCAL)
-    store = PostgresOwnerManagement(database, QUALIFIED)
+    store = PostgresOwnerManagement(database, QUALIFIED, displays)
     with open_harness(
         database,
         owner_management_service=OwnerService(store),
@@ -126,6 +136,12 @@ def candidate(database: Database) -> Iterator[OwnerHarness]:
             current.epoch,
             current.generation,
         )
+
+
+@pytest.fixture
+def candidate(database: Database) -> Iterator[OwnerHarness]:
+    with open_owner(database) as harness:
+        yield harness
 
 
 @pytest.fixture
@@ -507,7 +523,7 @@ def test_downgrade_keeps_management_receipts_out_of_the_legacy_decoder(owner: Ow
     assert h.api.read(h.base + "/enrollment")["enrolled"]
     # Independently exercise the older boundary for a retained pre-enrollment receipt.
     with h.api.database.session() as session:
-        session.delete(session.get_one(OwnerEnrollmentRow, h.target))
+        session.delete(session.get_one(OwnerEnrollmentRow, (h.target, "name")))
     with pytest.raises(RuntimeError, match="retains radio management operations"):
         downgrade(h.api.database, "20261230_29")
     assert h.api.database.schema_ready()

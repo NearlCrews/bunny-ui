@@ -1,6 +1,6 @@
 # Radio management
 
-A person looking at a radio needs to know which device it is, how BunnyUI knows about it, and which settings they can actually change. The fleet lives in **Settings → Advanced: expert views, rules, and sharing**. The selected radio's **Manage radio** link opens the same record. Its map selection and keyboard focus can be restored on return. The list, radio details, name access, name editor, and receipt have ordinary URLs. A paused or historical map view opens the details without name access. They say so and link to the live details.
+A person looking at a radio needs to know which device it is, how BunnyUI knows about it, and which settings they can actually change. The fleet lives in **Settings → Advanced: expert views, rules, and sharing**. The selected radio's **Manage radio** link opens the same record. Its map selection and keyboard focus can be restored on return. The list, radio details, access pages, setting editors, and receipt have ordinary URLs. A paused or historical map view opens the details without the access pages. They say so and link to the live details.
 
 ## Fleet
 
@@ -15,6 +15,12 @@ For an unqualified radio, explain what prevents enrollment. For an eligible radi
 ## Name editor
 
 The protected name editor loads separately from the observer view. Getting a summary reads cached state. A separate button initiates a radio read. A named physical source, fresh target revision, and available capability are required. Use the existing confirmation dialog to show the old name, new name, source, and possible announcement. A result distinguishes a confirmed readback, a refusal, and an uncertain outcome. Opening a bookmarked receipt or returning after a network error queries only saved state. Keep pending requests recoverable by the original actor and request key.
+
+## Display timeout
+
+The timeout uses the same access page, editor, confirmation, and receipt as the name, with its own words. Each setting needs its own permission, so an owner who allowed names has not allowed a change that restarts the radio. Its links appear only for a radio that BunnyUI has tested with this setting.
+
+Offer a list of durations instead of a number field. Say what a zero means on the tested build, such as **Firmware default (10 minutes)**. Keep an unusual saved value in the list, so opening the page never suggests a change. The confirmation says that the radio restarts, and its button repeats that. While the radio restarts, the receipt says that the change is saved and that BunnyUI is waiting. It reports success only after a new connection has read the setting.
 
 ## Acceptance
 

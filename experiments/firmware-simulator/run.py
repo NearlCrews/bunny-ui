@@ -22,11 +22,11 @@ def docker(*arguments: str, timeout: int = 120) -> subprocess.CompletedProcess[s
     )
 
 
-def owner_test_mounts() -> list[str]:
+def setting_test_mounts() -> list[str]:
     # Only the locked protobuf runtime and public application modules enter the capture namespace.
     spec = find_spec("google.protobuf")
     if spec is None or spec.origin is None:
-        raise ValueError("The name test requires the project's locked Python dependencies.")
+        raise ValueError("A settings test requires the project's locked Python dependencies.")
     protobuf = Path(spec.origin).resolve().parent
     paths = [
         (protobuf, "/binding/google/protobuf"),
@@ -48,7 +48,10 @@ def owner_test_mounts() -> list[str]:
     return mounts
 
 
-def capture(*, owner_test: bool = False) -> None:
+SETTING_TESTS = {"owner-name": "owner_name.py", "display-timeout": "display_timeout.py"}
+
+
+def capture(setting_test: str | None = None) -> None:
     os.umask(0o077)
     root = PROJECT / ".cache/bunny-ui/firmware-simulator/captures"
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -82,7 +85,7 @@ def capture(*, owner_test: bool = False) -> None:
         "--label",
         "org.bunnyui.experiment=firmware-simulator",
     ]
-    owner_mounts = owner_test_mounts() if owner_test else []
+    mounts = setting_test_mounts() if setting_test else []
     started = False
     try:
         docker(
@@ -136,9 +139,9 @@ def capture(*, owner_test: bool = False) -> None:
             f"type=bind,src={output},dst=/captures",
             "--entrypoint",
             "python",
-            *owner_mounts,
+            *mounts,
             PINS["capture_runtime"]["image"],
-            "/recipe/owner_name.py" if owner_test else "/recipe/capture.py",
+            f"/recipe/{setting_test or 'capture.py'}",
             timeout=105,
         )
         print(result.stdout.strip())
@@ -165,7 +168,7 @@ def capture(*, owner_test: bool = False) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["pull", "capture", "owner-name"])
+    parser.add_argument("action", choices=["pull", "capture", *SETTING_TESTS])
     arguments = parser.parse_args()
     try:
         if arguments.action == "pull":
@@ -176,7 +179,7 @@ def main() -> None:
                     ).stdout
                 )
         else:
-            capture(owner_test=arguments.action == "owner-name")
+            capture(SETTING_TESTS.get(arguments.action))
     except subprocess.CalledProcessError as error:
         print(error.stderr, file=sys.stderr)
         raise SystemExit(error.returncode) from error

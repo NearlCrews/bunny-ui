@@ -30,3 +30,18 @@ Some Meshtastic radios retain an older ID in their owner record. BunnyUI can rea
 Once you have allowed access, return to the radio’s details and choose **Radio name → Read name from radio**. The editor uses a recent read from that specific radio. Choose **Review changes**, and check the current and proposed names and the sending connection before choosing **Apply name change**. The radio may announce its new name to the mesh.
 
 The receipt shows the name read back from the radio. If a change has an unknown outcome, check the receipt and read the name again when the connection returns. Submitting the same change again could repeat a write that already succeeded. A queued request can be canceled before it starts.
+
+## Changing the display timeout
+
+The display timeout is how long the radio’s screen stays on. BunnyUI can read and change it, but no radio has passed the test on real hardware yet. Until one does, radio details show no **Display timeout** link. The [list of tested radios](../plans/node-management/implementation.md#tested-radios) shows the current state.
+
+On a tested radio, the steps match a name change:
+
+1. Open **Display timeout access** and choose **Allow timeout reads and changes**. Name access does not include this permission.
+2. Return to the radio’s details, and choose **Display timeout → Read timeout from radio**.
+3. Choose a duration, and then **Review changes**.
+4. Choose **Change timeout and restart radio**.
+
+The radio restarts to apply the change. It hears and sends nothing until it is back, and phone apps cannot use it for that time. The receipt shows **Saved. Waiting for the radio to restart**. When the radio returns, BunnyUI reads the timeout again and shows what the radio reported. If the radio stays away for three minutes, the outcome is unknown. Read the timeout again when it returns.
+
+**Firmware default** is a saved zero. The radio then uses the duration that its firmware chose, which the list shows in parentheses. **As long as possible** is about 24 days, because the firmware shortens longer values.

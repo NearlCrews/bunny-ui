@@ -131,7 +131,9 @@ def compose(config: Config, database: Database) -> Services:
         config=config,
         history=HistoryService(PostgresHistoryRepository(database)),
         owner_management=OwnerService(
-            PostgresOwnerManagement(database, config.owner_qualifications)
+            PostgresOwnerManagement(
+                database, config.owner_qualifications, config.display_qualifications
+            )
         ),
         fleet=FleetService(PostgresFleetRepository(database)),
         workspace_pages=WorkspacePageService(PostgresWorkspacePageRepository(database)),

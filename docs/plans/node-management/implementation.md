@@ -81,6 +81,18 @@ The contributor checks passed 3,350 backend unit cases and 814 web unit cases. T
 
 A name read or change can use a source that also serves phone apps or MQTT. All of them write through the collector, one at a time. While an app has an open batch of edits, the collector starts no name operation, because firmware saves nothing until the batch ends. After a change it reads the radio's settings again, so apps see the new name. An integration case covers an open batch, a rename beside a connected app, and the name that the app sees next.
 
+### Display timeout
+
+The display timeout is the second local setting. It shares the name's exchange, queue, receipts, and screens. Migration 32 gives each setting its own enrollment, so name access does not extend to the display.
+
+The setting is `config.display.screen_on_secs`. The pinned firmware compares the new section with the saved one. If the timeout differs, it saves the section and restarts about seven seconds later. A zero keeps the display on for the firmware default, which is 600 seconds for a client and one second for a router. An e-ink display with a zero never turns off. Values above 2,147,483 seconds, about 24 days, are shortened to that limit, including the value that the phone apps call “always on”.
+
+A change therefore ends in two connections. The first one reads the complete section, compares its revision, changes only the timeout, and sends the section. When the radio accepts it, the receipt becomes `restarting` and keeps a digest of the section that the radio should report. A later connection, at least ten seconds after the acceptance, reads the section and compares the digest. A match is verified. A difference is rejected as a mismatch, and the receipt shows the value that the radio reported. After three minutes without a reading, the outcome is unknown. A lost check can be repeated. The write never is.
+
+Metadata does not report whether a radio has a display. Support therefore comes only from the tested list, `QUALIFIED_DISPLAY_RADIOS`, which also records what a zero means on that build. **The list is empty**, so no installation offers the setting yet.
+
+The [firmware simulator](../../../experiments/firmware-simulator/README.md#verify-a-display-timeout-change) refused a stale edit, restarted 7.2 seconds after each change, kept the value, and restored the complete original section. Tests with fictional radios cover limits, special values, untested radios, stale readings, unknown fields, a lost check, a mismatch, and a radio that never returns. The [hardware check](../../../experiments/hardware-qualification/README.md) for the display is ready and needs an owner's permission for one radio.
+
 ### Tested radios
 
 BunnyUI ships a list of tested combinations in `QUALIFIED_OWNER_RADIOS`. A combination is a connection type, board, firmware build, and role. It names no radio or installation, so it applies to every owner. Each owner still enrolls their own radio, and that enrollment stays bound to one source, network, radio ID, and port.

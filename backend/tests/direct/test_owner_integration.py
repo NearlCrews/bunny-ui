@@ -2,15 +2,18 @@
 
 import asyncio
 from dataclasses import replace
+from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from bunnyui.domain.direct_sources import DirectSettings
-from bunnyui.domain.owner_management import OwnerQualification
+from bunnyui.domain.owner_management import DisplayQualification, OwnerQualification
+from bunnyui.domain.runtime_sources import RuntimeSource
 from bunnyui.domain.sources import mesh_node_id
-from bunnyui.runtime.composition import compose
+from bunnyui.runtime.composition import Services, compose
 from bunnyui.runtime.config import Config
 from bunnyui.runtime.direct_source import DirectCollector
 from bunnyui.runtime.source_providers import SourceCollectorContext
@@ -42,6 +45,7 @@ class OwnerRadio(FakeGateway):
         self.owner = mesh_pb2.User(
             id=f"!{LOCAL:08x}", long_name="Meadow", short_name="MDW", public_key=bytes(range(32))
         )
+        self.display = config_pb2.Config.DisplayConfig(screen_on_secs=600, flip_screen=True)
         self.requests: list[str] = []
         self.resume_reads = asyncio.Event()
         self.resume_reads.set()
@@ -63,7 +67,7 @@ class OwnerRadio(FakeGateway):
         assert packet.to == LOCAL and packet.decoded.portnum == portnums_pb2.ADMIN_APP
         admin = admin_pb2.AdminMessage.FromString(packet.decoded.payload)
         variant = admin.WhichOneof("payload_variant")
-        assert variant in {"get_owner_request", "set_owner"}
+        assert variant in {"get_owner_request", "set_owner", "get_config_request", "set_config"}
         self.requests.append(variant)
         frame = mesh_pb2.FromRadio()
         frame.packet.to = LOCAL
@@ -76,8 +80,16 @@ class OwnerRadio(FakeGateway):
             response.payload = admin_pb2.AdminMessage(
                 get_owner_response=self.owner
             ).SerializeToString()
+        elif variant == "get_config_request":
+            answer = admin_pb2.AdminMessage()
+            answer.get_config_response.display.CopyFrom(self.display)
+            response.portnum = portnums_pb2.ADMIN_APP
+            response.payload = answer.SerializeToString()
         else:
-            self.owner.CopyFrom(admin.set_owner)
+            if variant == "set_owner":
+                self.owner.CopyFrom(admin.set_owner)
+            else:
+                self.display.CopyFrom(admin.set_config.display)
             if self.disconnect_after_write:
                 writer.close()
                 return
@@ -105,7 +117,7 @@ def map_serial_port(monkeypatch: pytest.MonkeyPatch, port: int) -> str:
     return saved
 
 
-def post(harness: Harness, path: str, value: dict[str, str], status: int) -> dict[str, Any]:
+def post(harness: Harness, path: str, value: dict[str, Any], status: int) -> dict[str, Any]:
     reply = harness.client.post(
         "/api/v1" + path,
         headers={"Origin": ORIGIN, "Idempotency-Key": str(uuid4())},
@@ -129,6 +141,39 @@ async def receipt(harness: Harness, job: dict[str, Any]) -> dict[str, Any]:
     path = "/management/operations/" + job["id"]
     await eventually(lambda: harness.read(path)["state"] in {"verified", "rejected", "unknown"})
     return harness.read(path)
+
+
+def prepare(
+    database: Database, tmp_path: Path, source: RuntimeSource, transport: str
+) -> tuple[Services, SourceCollectorContext]:
+    """Compose the application for one fictional radio that is tested for both settings."""
+    tested = OwnerQualification(transport, mesh_pb2.PORTDUINO, "2.8.3.65961e2", 0)
+    config = Config(
+        database.engine.url,
+        "fixture",
+        fixture_mode=False,
+        owner_qualifications=frozenset({tested}),
+        display_qualifications=frozenset({DisplayQualification(tested, 600)}),
+    )
+    return compose(config, database), SourceCollectorContext(
+        config,
+        database,
+        source,
+        HpkeSecretOpener(MappingPrivateKeys({})),
+        ObservationSpool(tmp_path, epoch=source.epoch),
+        lambda: True,
+        HmacObservationFingerprinter(OBSERVATION_KEY, "fixture"),
+    )
+
+
+def qualified(database: Database, harness: Harness, base: str) -> bool:
+    project(database)
+    response = harness.get(base + "/enrollment")
+    return (
+        response.status_code == 200
+        and response.json()["qualified"]
+        and response.json()["reason"] is None
+    )
 
 
 @pytest.mark.integration
@@ -155,41 +200,16 @@ def test_name_read_preview_apply_and_device_readback(
                     }
             source = repository.start_generation(SOURCE, 2)
             network = source.settings.network_id
-            tested = OwnerQualification(transport, mesh_pb2.PORTDUINO, "2.8.3.65961e2", 0)
-            config = Config(
-                database.engine.url,
-                "fixture",
-                fixture_mode=False,
-                owner_qualifications=frozenset({tested}),
-            )
-            services = compose(config, database)
+            services, context = prepare(database, tmp_path, source, transport)
             target = mesh_node_id(network, LOCAL)
             base = f"/nodes/{target}/management"
-            context = SourceCollectorContext(
-                config,
-                database,
-                source,
-                HpkeSecretOpener(MappingPrivateKeys({})),
-                ObservationSpool(tmp_path, epoch=source.epoch),
-                lambda: True,
-                HmacObservationFingerprinter(OBSERVATION_KEY, "fixture"),
-            )
             collector = services.source_providers.create_collector(context)
             assert isinstance(collector, DirectCollector)
             with open_harness(
                 database, owner_management_service=services.owner_management
             ) as harness:
                 async with running(collector) as first:
-
-                    def ready() -> bool:
-                        project(database)
-                        response = harness.get(base + "/enrollment")
-                        return (
-                            response.status_code == 200
-                            and response.json()["qualified"]
-                            and response.json()["reason"] is None
-                        )
-
+                    ready = partial(qualified, database, harness, base)
                     await eventually(ready)
                     assert harness.read(base)["reason"] == "owner_enrollment_required"
                     enroll(harness, base, True)
@@ -262,5 +282,75 @@ def test_name_read_preview_apply_and_device_readback(
                         "get_owner_request",
                     ]
                     assert radio.connections == 1
+
+    asyncio.run(check())
+
+
+@pytest.mark.integration
+def test_display_timeout_survives_the_restart_and_can_be_restored(
+    database: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The fictional radio restarts at once, so the check needs no wait for the firmware's delay.
+    monkeypatch.setattr("bunnyui.storage.owner_management.RESTART_DELAY", timedelta(0))
+
+    async def check() -> None:
+        async with OwnerRadio(disconnect_after_write=False) as radio:
+            repository = seed(database, radio.port)
+            with database.session() as session:
+                session.get_one(RuntimeState, 1).transmissions_paused = False
+            source = repository.start_generation(SOURCE, 2)
+            services, context = prepare(database, tmp_path, source, "tcp")
+            base = f"/nodes/{mesh_node_id(source.settings.network_id, LOCAL)}/management/display"
+            before = config_pb2.Config.DisplayConfig()
+            before.CopyFrom(radio.display)
+
+            async def change(harness: Harness, revision: str, seconds: int) -> str:
+                """Send one change, restart the radio, and let the next connection check it."""
+                nonlocal source
+                edit = {"source_id": SOURCE, "revision": revision, "seconds": seconds}
+                job = post(harness, base + "/changes", edit, 202)
+                path = "/management/operations/" + job["id"]
+                await eventually(lambda: harness.read(path)["state"] == "restarting")
+                writes = radio.requests.count("set_config")
+                await radio.disappear()
+                await asyncio.wait_for(asyncio.shield(current), 8)
+                assert harness.read(path)["state"] == "restarting"
+                await radio.listen()
+                source = repository.start_generation(SOURCE, 2)
+                async with running(collect()):
+                    await eventually(partial(qualified, database, harness, base))
+                    saved = await receipt(harness, job)
+                assert (saved["state"], saved["display"]["seconds"]) == ("verified", seconds)
+                assert radio.requests.count("set_config") == writes
+                assert radio.display.screen_on_secs == seconds and radio.display.flip_screen
+                return saved["display"]["revision"]
+
+            def collect() -> DirectCollector:
+                collector = services.source_providers.create_collector(
+                    replace(context, source=source)
+                )
+                assert isinstance(collector, DirectCollector)
+                return collector
+
+            with open_harness(
+                database, owner_management_service=services.owner_management
+            ) as harness:
+                ready = partial(qualified, database, harness, base)
+                async with running(collect()) as current:
+                    await eventually(ready)
+                    enroll(harness, base, True)
+                    read = post(harness, base + "/reads", {"source_id": SOURCE}, 202)
+                    first = await receipt(harness, read)
+                    assert first["display"]["seconds"] == 600 and radio.requests == [
+                        "get_config_request"
+                    ]
+                    await change(harness, first["display"]["revision"], 45)
+                source = repository.start_generation(SOURCE, 2)
+                async with running(collect()) as current:
+                    await eventually(ready)
+                    read = post(harness, base + "/reads", {"source_id": SOURCE}, 202)
+                    again = await receipt(harness, read)
+                    await change(harness, again["display"]["revision"], 600)
+            assert radio.display == before
 
     asyncio.run(check())

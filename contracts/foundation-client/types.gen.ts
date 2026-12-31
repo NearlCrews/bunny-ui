@@ -1890,6 +1890,105 @@ export type Dispatch = {
 };
 
 /**
+ * DisplayEditInput
+ */
+export type DisplayEditInput = {
+    /**
+     * Revision
+     */
+    revision: string;
+    /**
+     * Seconds
+     *
+     * Seconds until the display turns off, up to 2147483. Zero asks for the firmware's default, and 4294967295 is the protocol's value for always on.
+     */
+    seconds: number;
+    /**
+     * Source Id
+     */
+    source_id: string;
+};
+
+/**
+ * DisplayManagement
+ */
+export type DisplayManagement = {
+    /**
+     * Available
+     */
+    available: boolean;
+    /**
+     * Default Seconds
+     */
+    default_seconds: number | null;
+    /**
+     * Last Operation Id
+     */
+    last_operation_id: string | null;
+    /**
+     * Reason
+     */
+    reason: string | null;
+    snapshot: DisplaySnapshot | null;
+    /**
+     * Source Id
+     */
+    source_id: string | null;
+    /**
+     * Source Name
+     */
+    source_name: string | null;
+    /**
+     * Target Id
+     */
+    target_id: string;
+};
+
+/**
+ * DisplayPreview
+ */
+export type DisplayPreview = {
+    /**
+     * After
+     */
+    after: number;
+    /**
+     * Before
+     */
+    before: number;
+    /**
+     * Revision
+     */
+    revision: string;
+    /**
+     * Source Id
+     */
+    source_id: string;
+    /**
+     * Target Id
+     */
+    target_id: string;
+};
+
+/**
+ * DisplaySnapshot
+ */
+export type DisplaySnapshot = {
+    /**
+     * Read At
+     */
+    read_at: string;
+    /**
+     * Revision
+     */
+    revision: string;
+    /**
+     * Seconds
+     */
+    seconds: number;
+};
+
+/**
  * Enrollment
  */
 export type Enrollment = {
@@ -3940,6 +4039,10 @@ export type OwnerManagement = {
      */
     available: boolean;
     /**
+     * Display Offered
+     */
+    display_offered?: boolean;
+    /**
      * Last Operation Id
      */
     last_operation_id: string | null;
@@ -3969,7 +4072,7 @@ export type OwnerOperation = {
     /**
      * Action
      */
-    action: 'read' | 'rename';
+    action: 'read' | 'rename' | 'display_read' | 'display_change';
     /**
      * Code
      */
@@ -3978,6 +4081,7 @@ export type OwnerOperation = {
      * Created At
      */
     created_at: string;
+    display?: DisplaySnapshot | null;
     /**
      * Expires At
      */
@@ -3994,7 +4098,7 @@ export type OwnerOperation = {
     /**
      * State
      */
-    state: 'queued' | 'reading' | 'writing' | 'checking' | 'verified' | 'rejected' | 'unknown' | 'canceled';
+    state: 'queued' | 'reading' | 'writing' | 'checking' | 'restarting' | 'verified' | 'rejected' | 'unknown' | 'canceled';
     /**
      * Target Id
      */
@@ -14025,6 +14129,396 @@ export type ChangeOwnerApiV1NodesIdManagementChangesPostResponses = {
 };
 
 export type ChangeOwnerApiV1NodesIdManagementChangesPostResponse = ChangeOwnerApiV1NodesIdManagementChangesPostResponses[keyof ChangeOwnerApiV1NodesIdManagementChangesPostResponses];
+
+export type DisplayManagementApiV1NodesIdManagementDisplayGetData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/nodes/{id}/management/display';
+};
+
+export type DisplayManagementApiV1NodesIdManagementDisplayGetErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type DisplayManagementApiV1NodesIdManagementDisplayGetError = DisplayManagementApiV1NodesIdManagementDisplayGetErrors[keyof DisplayManagementApiV1NodesIdManagementDisplayGetErrors];
+
+export type DisplayManagementApiV1NodesIdManagementDisplayGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: DisplayManagement;
+};
+
+export type DisplayManagementApiV1NodesIdManagementDisplayGetResponse = DisplayManagementApiV1NodesIdManagementDisplayGetResponses[keyof DisplayManagementApiV1NodesIdManagementDisplayGetResponses];
+
+export type ChangeDisplayApiV1NodesIdManagementDisplayChangesPostData = {
+    body: DisplayEditInput;
+    headers: {
+        /**
+         * UUID retained for this credential and operation for 24 hours.
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/nodes/{id}/management/display/changes';
+};
+
+export type ChangeDisplayApiV1NodesIdManagementDisplayChangesPostErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type ChangeDisplayApiV1NodesIdManagementDisplayChangesPostError = ChangeDisplayApiV1NodesIdManagementDisplayChangesPostErrors[keyof ChangeDisplayApiV1NodesIdManagementDisplayChangesPostErrors];
+
+export type ChangeDisplayApiV1NodesIdManagementDisplayChangesPostResponses = {
+    /**
+     * Successful Response
+     */
+    202: OwnerOperation;
+};
+
+export type ChangeDisplayApiV1NodesIdManagementDisplayChangesPostResponse = ChangeDisplayApiV1NodesIdManagementDisplayChangesPostResponses[keyof ChangeDisplayApiV1NodesIdManagementDisplayChangesPostResponses];
+
+export type DisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentGetData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/nodes/{id}/management/display/enrollment';
+};
+
+export type DisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentGetErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type DisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentGetError = DisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentGetErrors[keyof DisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentGetErrors];
+
+export type DisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnerEnrollment;
+};
+
+export type DisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentGetResponse = DisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentGetResponses[keyof DisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentGetResponses];
+
+export type SetDisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentPutData = {
+    body: OwnerEnrollmentInput;
+    headers: {
+        /**
+         * UUID retained for this credential and operation for 24 hours.
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/nodes/{id}/management/display/enrollment';
+};
+
+export type SetDisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentPutErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type SetDisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentPutError = SetDisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentPutErrors[keyof SetDisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentPutErrors];
+
+export type SetDisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnerEnrollment;
+};
+
+export type SetDisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentPutResponse = SetDisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentPutResponses[keyof SetDisplayEnrollmentApiV1NodesIdManagementDisplayEnrollmentPutResponses];
+
+export type PreviewDisplayApiV1NodesIdManagementDisplayPreviewsPostData = {
+    body: DisplayEditInput;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/nodes/{id}/management/display/previews';
+};
+
+export type PreviewDisplayApiV1NodesIdManagementDisplayPreviewsPostErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type PreviewDisplayApiV1NodesIdManagementDisplayPreviewsPostError = PreviewDisplayApiV1NodesIdManagementDisplayPreviewsPostErrors[keyof PreviewDisplayApiV1NodesIdManagementDisplayPreviewsPostErrors];
+
+export type PreviewDisplayApiV1NodesIdManagementDisplayPreviewsPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: DisplayPreview;
+};
+
+export type PreviewDisplayApiV1NodesIdManagementDisplayPreviewsPostResponse = PreviewDisplayApiV1NodesIdManagementDisplayPreviewsPostResponses[keyof PreviewDisplayApiV1NodesIdManagementDisplayPreviewsPostResponses];
+
+export type ReadDisplayApiV1NodesIdManagementDisplayReadsPostData = {
+    body: OwnerReadInput;
+    headers: {
+        /**
+         * UUID retained for this credential and operation for 24 hours.
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/nodes/{id}/management/display/reads';
+};
+
+export type ReadDisplayApiV1NodesIdManagementDisplayReadsPostErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type ReadDisplayApiV1NodesIdManagementDisplayReadsPostError = ReadDisplayApiV1NodesIdManagementDisplayReadsPostErrors[keyof ReadDisplayApiV1NodesIdManagementDisplayReadsPostErrors];
+
+export type ReadDisplayApiV1NodesIdManagementDisplayReadsPostResponses = {
+    /**
+     * Successful Response
+     */
+    202: OwnerOperation;
+};
+
+export type ReadDisplayApiV1NodesIdManagementDisplayReadsPostResponse = ReadDisplayApiV1NodesIdManagementDisplayReadsPostResponses[keyof ReadDisplayApiV1NodesIdManagementDisplayReadsPostResponses];
 
 export type OwnerEnrollmentApiV1NodesIdManagementEnrollmentGetData = {
     body?: never;

@@ -12,7 +12,11 @@ from typing import Any
 from bunnyui.domain.direct_sources import DirectSettings
 from bunnyui.domain.ingestion import DecodeResult, IngestionDelivery, MeshObservation
 from bunnyui.domain.observations import utc_now
-from bunnyui.domain.owner_management import OwnerProfile, OwnerQualification
+from bunnyui.domain.owner_management import (
+    DisplayQualification,
+    OwnerProfile,
+    OwnerQualification,
+)
 from bunnyui.domain.runtime_sources import RuntimeSource
 from bunnyui.domain.sources import RadioHealth, SourceError
 from bunnyui.runtime.command_dispatch import CommandDispatcher, uninterrupted
@@ -53,6 +57,7 @@ class DirectCollector(ObservationCollector):
         bluetooth_reserved: bool = False,
         runtime_dir: Path | None = None,
         owner_qualifications: frozenset[OwnerQualification] = frozenset(),
+        display_qualifications: frozenset[DisplayQualification] = frozenset(),
         saved_endpoint: str | None = None,
     ) -> None:
         if not isinstance(source.settings, DirectSettings):
@@ -79,12 +84,15 @@ class DirectCollector(ObservationCollector):
         )
         self._owner_stop: asyncio.Event | None = None
         settings_lock = asyncio.Lock()
-        self._qualified = frozenset(
-            item for item in owner_qualifications if item.transport == self.settings.transport
+        transport = self.settings.transport
+        names = frozenset(item for item in owner_qualifications if item.transport == transport)
+        displays = frozenset(
+            item for item in display_qualifications if item.radio.transport == transport
         )
+        self._qualified = names | {item.radio for item in displays}
         self._owner = (
             LocalOwnerDriver(
-                PostgresOwnerManagement(database, self._qualified),
+                PostgresOwnerManagement(database, names, displays),
                 source.generation,
                 source.epoch,
                 settings_lock,
