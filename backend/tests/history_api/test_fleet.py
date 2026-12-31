@@ -25,6 +25,7 @@ from backend.tests.retention.support import (
     OTHER_NETWORK,
     SENDER,
     SOURCE,
+    open_days,
     packet,
     reception,
 )
@@ -216,6 +217,8 @@ def test_bound_source_before_traffic_fenced_by_generation_network_and_identity(
     old = now - timedelta(minutes=20)
     fresh = now - timedelta(minutes=1)
     with harness.database.session() as session:
+        # Shortly after midnight UTC, this record belongs to yesterday.
+        open_days(session, (old.date(),))
         session.add(
             ObservationHistoryRow(
                 received_at=old,
