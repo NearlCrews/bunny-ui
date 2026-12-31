@@ -4,15 +4,13 @@ from dataclasses import asdict, dataclass
 
 from bunnyui.domain.auth import AuthError
 from bunnyui.domain.observations import NodeNotFound
-from bunnyui.domain.owner_management import OwnerEnrollment, OwnerProfile
+from bunnyui.domain.owner_management import OwnerEnrollment, OwnerProfile, OwnerQualification
 from bunnyui.domain.pages import selection_fingerprint
 from bunnyui.storage.command_tables import OwnerEnrollmentRow
 from bunnyui.storage.fleet_evidence import bindings
 from bunnyui.storage.models import NodeProjection, RuntimeState
 from bunnyui.storage.source_tables import SourceConfigurationRow, SourceHealthRow
 from bunnyui.storage.sql_workspace import storable
-from bunnyui.storage.virtual_node_tables import VirtualNodeRow
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
@@ -60,7 +58,7 @@ class Binding:
 
 
 def _candidate(
-    session: Session, target: str, profiles: tuple[OwnerProfile, ...], state: RuntimeState
+    session: Session, target: str, qualified: frozenset[OwnerQualification], state: RuntimeState
 ) -> tuple[Candidate | None, str | None, str | None, AuthError | None]:
     bound = [item for item in bindings(session) if item.target.id == target]
     if len(bound) != 1:
@@ -114,7 +112,7 @@ def _candidate(
             firmware,
             role,
         )
-        if actual in profiles:
+        if actual.qualification in qualified:
             local = Candidate(actual, config.generation, config.revision)
     refusal = None
     if local is None:
@@ -125,27 +123,16 @@ def _candidate(
         refusal = AuthError("transmissions_paused", 409)
     elif state.fixture_mode:
         refusal = AuthError("fixture_source_active", 409)
-    elif (
-        config.settings.get("mqtt_command_radio")
-        or config.settings.get("mqtt_proxy_enabled")
-        or session.scalar(
-            select(VirtualNodeRow.id)
-            .where(VirtualNodeRow.source_id == config.id, VirtualNodeRow.enabled)
-            .limit(1)
-        )
-        is not None
-    ):
-        refusal = AuthError("owner_connection_in_use", 409)
     return local, source.source_id, source.source_name, refusal
 
 
 def binding(
-    session: Session, target: str, profiles: tuple[OwnerProfile, ...], state: RuntimeState
+    session: Session, target: str, qualified: frozenset[OwnerQualification], state: RuntimeState
 ) -> Binding:
     if len(target) > 120 or not storable(target):
         raise NodeNotFound
     row = session.get(OwnerEnrollmentRow, target)
-    local, source, name, refusal = _candidate(session, target, profiles, state)
+    local, source, name, refusal = _candidate(session, target, qualified, state)
     if (
         row is None
         and source is None
@@ -154,7 +141,7 @@ def binding(
     ):
         raise NodeNotFound
     enrolled = row is not None and row.enabled and row.epoch == state.epoch
-    qualified = local is not None
+    usable = local is not None
     marker = str(row.revision) if row else None
     # A pending enable addresses the live, verified session. A revoke addresses
     # the grant itself and remains valid if that session has since disappeared.
@@ -163,7 +150,7 @@ def binding(
         if local and (
             row.profile != local.fingerprint or row.source_revision != local.config_revision
         ):
-            qualified = False
+            usable = False
             refusal = AuthError("owner_enrollment_mismatch", 409)
         source, name = row.source_id, row.source_name
     elif local:
@@ -171,7 +158,7 @@ def binding(
     revision = selection_fingerprint([str(state.epoch), target, marker, candidate])
     return Binding(
         OwnerEnrollment(
-            target, source, name, qualified, enrolled, revision, refusal.code if refusal else None
+            target, source, name, usable, enrolled, revision, refusal.code if refusal else None
         ),
         local,
         row,

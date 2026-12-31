@@ -9,6 +9,7 @@ from bunnyui.domain.commands import IN_FLIGHT_STATES
 from bunnyui.domain.observations import NodeNotFound, utc_now
 from bunnyui.domain.owner_management import (
     OWNER_OPERATIONS,
+    QUALIFIED_OWNER_RADIOS,
     OwnerAction,
     OwnerEnd,
     OwnerEnrollment,
@@ -17,6 +18,7 @@ from bunnyui.domain.owner_management import (
     OwnerOperation,
     OwnerPreview,
     OwnerProfile,
+    OwnerQualification,
     OwnerSnapshot,
     OwnerStage,
 )
@@ -100,13 +102,17 @@ def _snapshot(
 
 
 class PostgresOwnerManagement:
-    def __init__(self, database: Database, profiles: tuple[OwnerProfile, ...] = ()) -> None:
+    def __init__(
+        self,
+        database: Database,
+        qualified: frozenset[OwnerQualification] = QUALIFIED_OWNER_RADIOS,
+    ) -> None:
         self._database = database
-        self._profiles = profiles
+        self._qualified = qualified
 
     def enrollment(self, target: str) -> OwnerEnrollment:
         with self._database.session("REPEATABLE READ") as session:
-            return binding(session, target, self._profiles, session.get_one(RuntimeState, 1)).view
+            return binding(session, target, self._qualified, session.get_one(RuntimeState, 1)).view
 
     def set_enrollment(
         self, actor: str, key: str, target: str, revision: str, enabled: bool
@@ -122,7 +128,7 @@ class PostgresOwnerManagement:
             state = _state(session, exclusive=True)
             if not permitted(session, actor):
                 raise AuthError("permission_denied", 403)
-            current = binding(session, target, self._profiles, state)
+            current = binding(session, target, self._qualified, state)
             view = current.view
             if prior is not None:
                 return view
@@ -165,12 +171,12 @@ class PostgresOwnerManagement:
                 _audit(session, actor, "enrolled" if enabled else "revoked", target, now)
                 session.flush()
             remember_request(session, scoped, fingerprint, {"target_id": target}, now)
-            return binding(session, target, self._profiles, state).view
+            return binding(session, target, self._qualified, state).view
 
     def management(self, target: str, actor: str) -> OwnerManagement:
         with self._database.session("REPEATABLE READ") as session:
             state = session.get_one(RuntimeState, 1)
-            current = binding(session, target, self._profiles, state)
+            current = binding(session, target, self._qualified, state)
             view = current.view
             reason = view.reason or (None if view.enrolled else "owner_enrollment_required")
             local = current.granted
@@ -189,7 +195,7 @@ class PostgresOwnerManagement:
     def _require_binding(
         self, session: Session, target: str, source: str, state: RuntimeState
     ) -> Local:
-        local = binding(session, target, self._profiles, state).authorized()
+        local = binding(session, target, self._qualified, state).authorized()
         if local.profile.source_id != source:
             raise AuthError("owner_connection_unavailable", 409)
         return local
@@ -387,7 +393,7 @@ class PostgresOwnerManagement:
         return reason is None
 
     def claim(self, profile: OwnerProfile, generation: int, epoch: str) -> OwnerJob | None:
-        if profile not in self._profiles:
+        if profile.qualification not in self._qualified:
             return None
         with self._database.session() as session:
             state = _state(session)

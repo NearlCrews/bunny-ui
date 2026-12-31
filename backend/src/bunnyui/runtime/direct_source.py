@@ -12,7 +12,7 @@ from typing import Any
 from bunnyui.domain.direct_sources import DirectSettings
 from bunnyui.domain.ingestion import DecodeResult, IngestionDelivery, MeshObservation
 from bunnyui.domain.observations import utc_now
-from bunnyui.domain.owner_management import OwnerProfile
+from bunnyui.domain.owner_management import OwnerProfile, OwnerQualification
 from bunnyui.domain.runtime_sources import RuntimeSource
 from bunnyui.domain.sources import RadioHealth, SourceError
 from bunnyui.runtime.command_dispatch import CommandDispatcher, uninterrupted
@@ -52,7 +52,8 @@ class DirectCollector(ObservationCollector):
         fingerprinter: HmacObservationFingerprinter,
         bluetooth_reserved: bool = False,
         runtime_dir: Path | None = None,
-        owner_profiles: tuple[OwnerProfile, ...] = (),
+        owner_qualifications: frozenset[OwnerQualification] = frozenset(),
+        saved_endpoint: str | None = None,
     ) -> None:
         if not isinstance(source.settings, DirectSettings):
             raise SourceError("source_kind_mismatch")
@@ -69,6 +70,8 @@ class DirectCollector(ObservationCollector):
             fingerprinter=fingerprinter,
         )
         self.settings = source.settings
+        # A container can reach a port at another path. An enrollment names the saved one.
+        self._saved_endpoint = saved_endpoint or self.settings.endpoint
         self.bluetooth_reserved = bluetooth_reserved and self.settings.transport == "ble"
         self._session = RadioSession(
             self.settings.expected_node_id,
@@ -76,19 +79,21 @@ class DirectCollector(ObservationCollector):
         )
         self._owner_stop: asyncio.Event | None = None
         settings_lock = asyncio.Lock()
-        self._profiles = tuple(
-            profile for profile in owner_profiles if profile.source_id == source.id
+        self._qualified = frozenset(
+            item for item in owner_qualifications if item.transport == self.settings.transport
         )
         self._owner = (
             LocalOwnerDriver(
-                PostgresOwnerManagement(database, self._profiles),
+                PostgresOwnerManagement(database, self._qualified),
                 source.generation,
                 source.epoch,
                 settings_lock,
                 self._owner_binding,
                 lambda: self._session.local_public_key,
+                waiting=lambda: self._apps.editing,
+                changed=lambda: self._apps.changed(),
             )
-            if self._profiles and source.epoch
+            if self._qualified and source.epoch
             else None
         )
         commands = PostgresCommandRepository(database)
@@ -125,32 +130,27 @@ class DirectCollector(ObservationCollector):
             not self._owned()
             or self._owner_stop is None
             or self._owner_stop.is_set()
-            or self._apps.serving
             or not session.ready
             or session.pending_probe
             or session.node_id is None
             or session.board is None
             or session.firmware is None
-            or self.settings.mqtt_proxy_enabled
-            or self.settings.mqtt_command_radio
+            or session.role is None
+            or f"!{session.node_id:08x}" != self.settings.expected_node_id
         ):
             return None
-        return next(
-            (
-                profile
-                for profile in self._profiles
-                if profile.network_id == self.settings.network_id
-                and profile.native_id == f"!{session.node_id:08x}"
-                and profile.native_id == self.settings.expected_node_id
-                and profile.endpoint == self.settings.endpoint
-                and profile.port == self.settings.port
-                and profile.transport == self.settings.transport
-                and profile.board == session.board
-                and profile.firmware == session.firmware
-                and profile.role == session.role
-            ),
-            None,
+        profile = OwnerProfile(
+            self.source.id,
+            self.settings.network_id,
+            self.settings.expected_node_id,
+            self.settings.transport,
+            self._saved_endpoint,
+            self.settings.port,
+            session.board,
+            session.firmware,
+            session.role,
         )
+        return profile if profile.qualification in self._qualified else None
 
     @property
     def serves_apps(self) -> bool:

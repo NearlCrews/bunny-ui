@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from bunnyui.domain.auth import digest
-from bunnyui.domain.owner_management import OwnerProfile
+from bunnyui.domain.owner_management import QUALIFIED_OWNER_RADIOS, OwnerQualification
 from bunnyui.security.observation_fingerprints import HmacObservationFingerprinter
 from bunnyui.storage.accounts import Account
 from sqlalchemy.engine import URL
@@ -260,8 +260,10 @@ class Config:
     database_volume_path: Path | None = None
     virtual_node_lan_address: str | None = None
     virtual_node_tailnet_address: str | None = None
-    # A qualification applies to one complete source and device binding.
-    owner_profiles: tuple[OwnerProfile, ...] = field(default=(), repr=False)
+    # Tests supply fictional combinations. An installation uses the tested ones it shipped with.
+    owner_qualifications: frozenset[OwnerQualification] = field(
+        default=QUALIFIED_OWNER_RADIOS, repr=False
+    )
 
     @classmethod
     def from_env(

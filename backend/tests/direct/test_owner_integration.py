@@ -7,7 +7,8 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from bunnyui.domain.owner_management import OwnerProfile
+from bunnyui.domain.direct_sources import DirectSettings
+from bunnyui.domain.owner_management import OwnerQualification
 from bunnyui.domain.sources import mesh_node_id
 from bunnyui.runtime.composition import compose
 from bunnyui.runtime.config import Config
@@ -18,7 +19,9 @@ from bunnyui.security.observation_fingerprints import HmacObservationFingerprint
 from bunnyui.security.secrets import HpkeSecretOpener, MappingPrivateKeys
 from bunnyui.storage.database import Database
 from bunnyui.storage.models import RuntimeState
+from bunnyui.storage.source_tables import SourceConfigurationRow
 from bunnyui_meshtastic.generated.meshtastic import admin_pb2, config_pb2, mesh_pb2, portnums_pb2
+from bunnyui_meshtastic_direct.transport import TcpByteStream
 
 from backend.tests.direct.fake_gateway import LOCAL, FakeGateway
 from backend.tests.direct.test_runtime import (
@@ -85,6 +88,23 @@ class OwnerRadio(FakeGateway):
         await self.reply(writer, [frame])
 
 
+def map_serial_port(monkeypatch: pytest.MonkeyPatch, port: int) -> str:
+    """Give the loopback radio a USB name that a container reaches at another path."""
+    saved, mapped = "/dev/serial/by-id/usb-Fictional-if00", "/dev/host/usb-Fictional-if00"
+
+    def mapped_path(_config: Config, endpoint: str) -> str:
+        assert endpoint == saved
+        return mapped
+
+    async def stream(settings: DirectSettings) -> TcpByteStream:
+        assert settings.endpoint == mapped
+        return TcpByteStream(*await asyncio.open_connection("127.0.0.1", port))
+
+    monkeypatch.setattr("bunnyui.runtime.source_providers.serial_path", mapped_path)
+    monkeypatch.setattr("bunnyui_meshtastic_direct.transport._serial_stream", stream)
+    return saved
+
+
 def post(harness: Harness, path: str, value: dict[str, str], status: int) -> dict[str, Any]:
     reply = harness.client.post(
         "/api/v1" + path,
@@ -112,30 +132,35 @@ async def receipt(harness: Harness, job: dict[str, Any]) -> dict[str, Any]:
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("outcome", ["readback", "lost-reply", "revoke-before-write"])
+@pytest.mark.parametrize(
+    "outcome", ["readback", "lost-reply", "revoke-before-write", "mapped-serial-port"]
+)
 def test_name_read_preview_apply_and_device_readback(
-    database: Database, tmp_path: Path, outcome: str
+    database: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     async def check() -> None:
         async with OwnerRadio(outcome == "lost-reply") as radio:
             repository = seed(database, radio.port)
-            source = repository.start_generation(SOURCE, 2)
+            transport = "tcp"
             with database.session() as session:
                 session.get_one(RuntimeState, 1).transmissions_paused = False
+                if outcome == "mapped-serial-port":
+                    transport = "serial"
+                    endpoint = map_serial_port(monkeypatch, radio.port)
+                    saved_source = session.get_one(SourceConfigurationRow, SOURCE)
+                    saved_source.settings = {
+                        **saved_source.settings,
+                        "transport": transport,
+                        "endpoint": endpoint,
+                    }
+            source = repository.start_generation(SOURCE, 2)
             network = source.settings.network_id
-            profile = OwnerProfile(
-                SOURCE,
-                network,
-                f"!{LOCAL:08x}",
-                "tcp",
-                "127.0.0.1",
-                radio.port,
-                mesh_pb2.PORTDUINO,
-                "2.8.3.65961e2",
-                0,
-            )
+            tested = OwnerQualification(transport, mesh_pb2.PORTDUINO, "2.8.3.65961e2", 0)
             config = Config(
-                database.engine.url, "fixture", fixture_mode=False, owner_profiles=(profile,)
+                database.engine.url,
+                "fixture",
+                fixture_mode=False,
+                owner_qualifications=frozenset({tested}),
             )
             services = compose(config, database)
             target = mesh_node_id(network, LOCAL)

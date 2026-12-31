@@ -15,7 +15,28 @@ OWNER_OPERATIONS = ("owner_read", "owner_rename")
 
 
 @dataclass(frozen=True)
+class OwnerQualification:
+    """One tested combination. It names no radio, so it holds for every installation."""
+
+    transport: str
+    board: int
+    firmware: str
+    role: int
+
+
+# Add a combination only after its hardware acceptance run. The compatibility table in
+# docs/plans/node-management/implementation.md records each run.
+QUALIFIED_OWNER_RADIOS = frozenset(
+    {
+        OwnerQualification("serial", 110, "2.8.4.069a8b4", 0),  # Heltec V4, client
+    }
+)
+
+
+@dataclass(frozen=True)
 class OwnerProfile:
+    """One physical radio on one configured source, as an owner's enrollment names it."""
+
     source_id: str
     network_id: str
     native_id: str
@@ -25,6 +46,10 @@ class OwnerProfile:
     board: int
     firmware: str
     role: int
+
+    @property
+    def qualification(self) -> OwnerQualification:
+        return OwnerQualification(self.transport, self.board, self.firmware, self.role)
 
 
 @dataclass(frozen=True)

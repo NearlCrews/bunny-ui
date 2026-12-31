@@ -75,4 +75,20 @@ Opening **Radio name access** reads the saved state. Enrollment binds the name o
 
 Revocation works from a bookmarked access page while the source is offline. A queued edit is rejected. If a write may already have been sent, its receipt records an unknown outcome. Re-enrolling requires a new read, including when the owner record itself has not changed. A restored installation also requires new enrollment.
 
-The contributor checks passed 3,350 backend unit cases and 814 web unit cases. The production bundle measured 223,455 initial JavaScript bytes (77,159 gzip) and 2,844,495 in total. The Docker installation passed setup, backup, restore, and owner recovery. The isolated PostgreSQL and adapter checks passed 445 cases. The compiled fleet and name suites passed 25 browser cases, including keyboard approval, stale consent on a changed connection, and offline revocation at 320 pixels. The loopback firmware simulator supplied the expected board, role, and build, accepted a temporary name, and restored the complete original owner record. Physical qualification remains open.
+The contributor checks passed 3,350 backend unit cases and 814 web unit cases. The production bundle measured 223,455 initial JavaScript bytes (77,159 gzip) and 2,844,495 in total. The Docker installation passed setup, backup, restore, and owner recovery. The isolated PostgreSQL and adapter checks passed 445 cases. The compiled fleet and name suites passed 25 browser cases, including keyboard approval, stale consent on a changed connection, and offline revocation at 320 pixels. The loopback firmware simulator supplied the expected board, role, and build, accepted a temporary name, and restored the complete original owner record.
+
+### Sharing the connection
+
+A name read or change can use a source that also serves phone apps or MQTT. All of them write through the collector, one at a time. While an app has an open batch of edits, the collector starts no name operation, because firmware saves nothing until the batch ends. After a change it reads the radio's settings again, so apps see the new name. An integration case covers an open batch, a rename beside a connected app, and the name that the app sees next.
+
+### Tested radios
+
+BunnyUI ships a list of tested combinations in `QUALIFIED_OWNER_RADIOS`. A combination is a connection type, board, firmware build, and role. It names no radio or installation, so it applies to every owner. Each owner still enrolls their own radio, and that enrollment stays bound to one source, network, radio ID, and port.
+
+| Board | Firmware | Role | Connection | Operation | Result |
+| --- | --- | --- | --- | --- | --- |
+| Heltec V4 | 2.8.4.069a8b4 | Client | USB | Read and change the long name | Passed on 2026-12-30 |
+
+The [hardware check](../../../experiments/hardware-qualification/README.md) used the HTTP API, PostgreSQL, and the production collector. It read the name, previewed and applied a temporary one, confirmed it on the radio, and restored the original over a second connection. The owner record and all 36 configuration, module, and channel sections matched the private baseline afterward. The connection stayed open for 20 seconds after each change. Radios with an older owner ID, other builds, TCP, and Bluetooth remain untested on hardware.
+
+The check exposed a defect in container installations. The collector opened a USB port by its mapped path, while the enrollment named the saved path, so a queued read could never start. Both now use the saved path, and an integration case covers a mapped port.

@@ -18,6 +18,8 @@ from typing import Self
 import pytest
 from bunnyui.domain.commands import Command, CommandState
 from bunnyui.domain.observations import utc_now
+from bunnyui.domain.owner_management import OwnerJob, OwnerProfile, OwnerQualification
+from bunnyui.domain.sources import mesh_node_id
 from bunnyui.domain.virtual_nodes import VirtualNode, VirtualNodeSettings
 from bunnyui.runtime import direct_source, virtual_node_link, virtual_node_source
 from bunnyui.runtime.config import Config
@@ -28,11 +30,13 @@ from bunnyui.runtime.virtual_node_link import LinkMessage, encode, socket_path
 from bunnyui.runtime.virtual_node_process import VirtualNodeKeeper, serve
 from bunnyui.runtime.virtual_node_server import VirtualNodeServer
 from bunnyui.security.observation_fingerprints import HmacObservationFingerprinter
+from bunnyui.services.owner_management import OwnerService
 from bunnyui.storage.auth_tables import AuditRow
 from bunnyui.storage.commands import PostgresCommandRepository
 from bunnyui.storage.database import Database
 from bunnyui.storage.message_tables import ConversationRow, MessageRow
 from bunnyui.storage.messages import PostgresMessageRepository
+from bunnyui.storage.owner_management import PostgresOwnerManagement
 from bunnyui.storage.projector import Projector
 from bunnyui.storage.source_runtime import SourceRuntimeRepository
 from bunnyui.storage.source_tables import SourceHealthRow
@@ -48,12 +52,14 @@ from sqlalchemy import select, text
 
 from backend.tests.commands.test_command_gateway import prepared
 from backend.tests.direct.fake_gateway import LOCAL, PEER, FakeGateway
+from backend.tests.direct.test_owner_integration import enroll, post, receipt
 from backend.tests.direct.test_runtime import (
     OBSERVATION_KEY,
     SOURCE,
     observation_key_file,
     seed,
 )
+from backend.tests.history_api.support import open_harness
 
 from .app_client import App, eventually
 from .test_session_service import free_port
@@ -143,7 +149,9 @@ class Bench:
     collection: asyncio.Task[None] | None = None
 
     @asynccontextmanager
-    async def source(self, revision: int = 2) -> AsyncGenerator[DirectCollector]:
+    async def source(
+        self, revision: int = 2, qualified: frozenset[OwnerQualification] = frozenset()
+    ) -> AsyncGenerator[DirectCollector]:
         if self.collection is not None:
             # A new generation starts only after the last report of the one before.
             await asyncio.wait_for(asyncio.shield(self.collection), 10)
@@ -155,6 +163,7 @@ class Bench:
             lambda: self.owned[0],
             fingerprinter=HmacObservationFingerprinter(OBSERVATION_KEY, "fictional-v1"),
             runtime_dir=self.directory,
+            owner_qualifications=qualified,
         )
         stop = asyncio.Event()
         task = self.collection = asyncio.create_task(worker.run(stop, lambda: None))
@@ -687,3 +696,161 @@ async def _until(predicate: Callable[[], bool], timeout: float) -> None:
 
 def test_the_app_request_limits() -> None:
     assert virtual_node_source.CLIENT_EXPIRY.total_seconds() == 60
+
+
+NAMEABLE = OwnerQualification("tcp", mesh_pb2.PORTDUINO, "2.8.3.65961e2", 0)
+
+
+class NamedRadio(AppRadio):
+    """An app radio that also reads and stores its own name."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.owner = mesh_pb2.User(
+            id=f"!{LOCAL:08x}", long_name="Meadow", short_name="MDW", public_key=bytes(range(32))
+        )
+
+    def _handshake(self, nonce: int) -> list[mesh_pb2.FromRadio]:
+        values = super()._handshake(nonce)
+        for value in values:
+            if value.HasField("metadata"):
+                value.metadata.hw_model = mesh_pb2.PORTDUINO
+                value.metadata.firmware_version = NAMEABLE.firmware
+            elif value.HasField("node_info") and value.node_info.num == LOCAL:
+                value.node_info.user.CopyFrom(self.owner)
+        device = mesh_pb2.FromRadio()
+        device.config.device.role = config_pb2.Config.DeviceConfig.CLIENT
+        values.insert(1, device)
+        return values
+
+    async def on_command(self, writer: asyncio.StreamWriter, packet: mesh_pb2.MeshPacket) -> None:
+        if packet.decoded.portnum != portnums_pb2.ADMIN_APP:
+            await super().on_command(writer, packet)
+            return
+        self.packets.append(packet)
+        admin = admin_pb2.AdminMessage.FromString(packet.decoded.payload)
+        answer = mesh_pb2.FromRadio()
+        setattr(answer.packet, "from", LOCAL)
+        answer.packet.to, answer.packet.decoded.request_id = LOCAL, packet.id
+        if admin.get_owner_request:
+            answer.packet.decoded.portnum = portnums_pb2.ADMIN_APP
+            answer.packet.decoded.payload = admin_pb2.AdminMessage(
+                get_owner_response=self.owner
+            ).SerializeToString()
+        else:
+            if admin.HasField("set_owner"):
+                self.owner.CopyFrom(admin.set_owner)
+            answer.packet.decoded.portnum = portnums_pb2.ROUTING_APP
+            answer.packet.decoded.payload = mesh_pb2.Routing(
+                error_reason=ERROR.NONE
+            ).SerializeToString()
+        await self.reply(writer, [answer])
+
+    def administered(self) -> list[str | None]:
+        return [
+            admin_pb2.AdminMessage.FromString(item.decoded.payload).WhichOneof("payload_variant")
+            for item in self.packets
+            if item.decoded.portnum == portnums_pb2.ADMIN_APP
+        ]
+
+
+def test_a_name_change_shares_the_radio_with_an_app_and_waits_for_its_batch(
+    database: Database,
+) -> None:
+    async def scenario() -> None:
+        qualified = frozenset({NAMEABLE})
+        async with bench(database, NamedRadio) as b, b.source(qualified=qualified) as worker:
+            radio = b.radio
+            assert isinstance(radio, NamedRadio)
+            target = mesh_node_id(worker.settings.network_id, LOCAL)
+            base = f"/nodes/{target}/management"
+            b.nodes.set_administration(b.node.id, b.node.revision, True, "admin", "allow")
+            with open_harness(
+                database,
+                owner_management_service=OwnerService(PostgresOwnerManagement(database, qualified)),
+            ) as api:
+                async with App(b.port) as app:
+                    await app.handshake()
+                    assert worker.serves_apps
+                    enroll(api, base, True)
+                    await asyncio.sleep(0.6)
+                    await app.admin(admin_pb2.AdminMessage(begin_edit_settings=True), 4201, LOCAL)
+                    await eventually(lambda: radio.administered() == ["begin_edit_settings"])
+                    reading = post(api, base + "/reads", {"source_id": SOURCE}, 202)
+                    await asyncio.sleep(2.5)
+                    assert api.read("/management/operations/" + reading["id"])["state"] == "queued"
+                    assert radio.administered() == ["begin_edit_settings"]
+                    await app.admin(admin_pb2.AdminMessage(commit_edit_settings=True), 4202, LOCAL)
+                    read = await receipt(api, reading)
+                    assert read["state"] == "verified", read
+                    edit = {
+                        "source_id": SOURCE,
+                        "revision": read["snapshot"]["revision"],
+                        "long_name": "Meadow Base",
+                    }
+                    saved = await receipt(api, post(api, base + "/changes", edit, 202))
+                    assert saved["state"] == "verified", saved
+                    assert radio.owner.long_name == "Meadow Base"
+                    # The app keeps its connection, and none of the private replies reach it.
+                    await app.text(WORDS, 4203, to=PEER)
+                    await eventually(lambda: app.results(4203) == [ERROR.NONE])
+                    assert all(
+                        item.packet.decoded.portnum != portnums_pb2.ADMIN_APP
+                        for item in app.received
+                    )
+
+                async def shown() -> str:
+                    async with App(b.port) as later:
+                        await later.handshake()
+                        return next(
+                            item.node_info.user.long_name
+                            for item in later.received
+                            if item.HasField("node_info") and item.node_info.num == LOCAL
+                        )
+
+                deadline = time.monotonic() + 8
+                while (name := await shown()) != "Meadow Base":
+                    assert time.monotonic() < deadline, name
+                    await asyncio.sleep(0.5)
+
+    asyncio.run(scenario())
+
+
+def test_an_app_can_change_settings_while_the_collector_looks_for_a_name_change(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looking, answered = Event(), Event()
+    claim = PostgresOwnerManagement.claim
+
+    def slow_claim(
+        self: PostgresOwnerManagement, profile: OwnerProfile, generation: int, epoch: str
+    ) -> OwnerJob | None:
+        looking.set()
+        answered.wait(10)
+        return claim(self, profile, generation, epoch)
+
+    async def scenario() -> None:
+        qualified = frozenset({NAMEABLE})
+        async with (
+            bench(database, NamedRadio) as b,
+            b.source(qualified=qualified),
+            App(b.port) as app,
+        ):
+            radio = b.radio
+            assert isinstance(radio, NamedRadio)
+            await app.handshake()
+            b.nodes.set_administration(b.node.id, b.node.revision, True, "admin", "allow")
+            # The service reads the permission with its next plan.
+            await asyncio.sleep(0.6)
+            monkeypatch.setattr(PostgresOwnerManagement, "claim", slow_claim)
+            try:
+                await eventually(looking.is_set)
+                await app.admin(admin_pb2.AdminMessage(begin_edit_settings=True), 4201, LOCAL)
+                await asyncio.sleep(0.5)
+                assert app.results(4201) == []
+                assert radio.administered() == []
+            finally:
+                answered.set()
+            await eventually(lambda: radio.administered() == ["begin_edit_settings"])
+
+    asyncio.run(scenario())

@@ -257,6 +257,7 @@ DETAILS = {
     "owner_rate_limited": (
         "This radio has handled several recent operations. Try again in one minute."
     ),
+    # Only receipts that version 0.1.4 saved can still hold this code.
     "owner_connection_in_use": "A phone endpoint or MQTT integration is using this connection.",
     "owner_service_unavailable": "Radio management is unavailable.",
     "installation_restored": (

@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from bunnyui.domain.command_routing import CommandRadio, CommandRequest, CommandTarget, Operation
 from bunnyui.domain.observations import Protocol, utc_now
-from bunnyui.domain.owner_management import OwnerProfile
+from bunnyui.domain.owner_management import OwnerProfile, OwnerQualification
 from bunnyui.domain.sources import SourceHealth, mesh_node_id
 from bunnyui.services.commands import CommandService
 from bunnyui.services.owner_management import OwnerService
@@ -29,6 +29,10 @@ from backend.tests.direct.fake_gateway import LOCAL, PEER
 from backend.tests.direct.test_runtime import SOURCE, project, seed
 from backend.tests.evidence.support import downgrade
 from backend.tests.history_api.support import ORIGIN, Harness, open_harness
+
+# A tested combination names no source, network, radio, or port. The fixture radio qualifies
+# through these four facts alone, as any other owner's radio would.
+QUALIFIED = frozenset({OwnerQualification("tcp", 17, "2.8.9.fixture", 0)})
 
 
 @dataclass
@@ -103,7 +107,7 @@ def candidate(database: Database) -> Iterator[OwnerHarness]:
     )
     project(database)
     target = mesh_node_id(current.settings.network_id, LOCAL)
-    store = PostgresOwnerManagement(database, (profile,))
+    store = PostgresOwnerManagement(database, QUALIFIED)
     with open_harness(
         database,
         owner_management_service=OwnerService(store),
@@ -147,12 +151,12 @@ def test_qualification_cannot_enroll_and_enrollment_cannot_qualify(candidate: Ow
     key = str(uuid4())
     granted = h.set_enrollment(True, initial["revision"], key=key).json()
     assert granted["enrolled"] and granted["revision"] != initial["revision"]
-    assert PostgresOwnerManagement(h.api.database, (h.profile,)).enrollment(h.target).enrolled
+    assert PostgresOwnerManagement(h.api.database, QUALIFIED).enrollment(h.target).enrolled
     assert (
         h.set_enrollment(False, initial["revision"]).json()["code"] == "owner_enrollment_conflict"
     )
-    # The production default has no qualified profile, even with a stored fixture grant.
-    empty = PostgresOwnerManagement(h.api.database).enrollment(h.target)
+    # A stored grant cannot stand in for a tested combination.
+    empty = PostgresOwnerManagement(h.api.database, frozenset()).enrollment(h.target)
     assert empty.enrolled and not empty.qualified and empty.reason == "owner_profile_unqualified"
     cleared = h.set_enrollment(False, granted["revision"]).json()
     assert not cleared["enrolled"] and cleared["revision"] != initial["revision"]
@@ -195,6 +199,7 @@ def test_revoke_and_reenroll_stop_an_edit_and_invalidate_its_read(
     [
         ("radio_node_id", f"!{PEER:08x}", "owner_connection_unavailable"),
         ("radio_firmware", "2.8.9.different", "owner_profile_unqualified"),
+        ("radio_board", 18, "owner_profile_unqualified"),
         ("radio_role", 2, "owner_profile_unqualified"),
         ("radio_role", None, "owner_profile_unqualified"),
     ],

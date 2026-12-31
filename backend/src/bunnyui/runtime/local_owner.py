@@ -27,10 +27,14 @@ class LocalOwnerDriver:
         lock: asyncio.Lock,
         binding: Callable[[], OwnerProfile | None],
         local_public_key: Callable[[], bytes | None],
+        *,
+        waiting: Callable[[], bool],
+        changed: Callable[[], None],
     ) -> None:
         self._repo, self._generation, self._epoch = repository, generation, epoch
         self._lock, self._binding = lock, binding
         self._local_public_key = local_public_key
+        self._waiting, self._changed = waiting, changed
         self._key = b""
         self._next_poll = self._deadline = 0.0
         self._profile: OwnerProfile | None = None
@@ -55,7 +59,8 @@ class LocalOwnerDriver:
             if now >= self._deadline or self._profile != self._binding():
                 await self.close()
             return
-        if now < self._next_poll or self._lock.locked():
+        # A change inside an app's batch would look saved before the radio stored it.
+        if now < self._next_poll or self._lock.locked() or self._waiting():
             return
         self._next_poll = now + 1
         profile = self._binding()
@@ -101,6 +106,8 @@ class LocalOwnerDriver:
         assert self._exchange is not None
         self._sent.append((int(self._profile.native_id[1:], 16), self._exchange.pending_id))
         await writer.write(body)
+        if stage == "writing":
+            self._changed()
 
     async def receive(self, writer: CommandWriter, raw: bytes) -> bool:
         """Keep owner replies, including late local replies, out of observation and phone feeds."""

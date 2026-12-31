@@ -67,6 +67,10 @@ MAX_REQUESTS = 64
 CLIENT_EXPIRY = timedelta(seconds=60)
 # Time for the radio to store a change before BunnyUI reads its settings again.
 APPLY_SECONDS = 2.0
+# Looking for the next job holds the settings for a moment. Only real work outlasts this.
+BUSY_SECONDS = 2.0
+# The firmware saves an abandoned batch of edits 60 seconds after its last one.
+BATCH_SECONDS = 75.0
 _ENDED = frozenset({CommandState.REJECTED, CommandState.EXPIRED, CommandState.CANCELED})
 
 
@@ -126,6 +130,16 @@ class VirtualNodeSource:
         self._service_generation = 0
         self.wake = asyncio.Event()
         self.reread_at: float | None = None
+        self._batch_until = 0.0
+
+    @property
+    def editing(self) -> bool:
+        """Whether an app has begun a batch of edits. Until it ends, the radio saves nothing."""
+        return time.monotonic() < self._batch_until
+
+    def changed(self) -> None:
+        """Read the settings again once the radio had time to store a change."""
+        self.reread_at = time.monotonic() + APPLY_SECONDS
 
     # What the radio sends
 
@@ -213,10 +227,15 @@ class VirtualNodeSource:
             if isinstance(parsed, Transmission):
                 await self._submit(link, request, parsed)
             elif isinstance(parsed, Administration):
-                if self._settings_lock.locked():
-                    raise CommandError("radio_busy", 409)
-                async with self._settings_lock:
+                try:
+                    async with asyncio.timeout(BUSY_SECONDS):
+                        await self._settings_lock.acquire()
+                except TimeoutError:
+                    raise CommandError("radio_busy", 409) from None
+                try:
                     await self._administer(link, request, parsed)
+                finally:
+                    self._settings_lock.release()
             else:
                 raise CommandError("invalid_request")
         except (CommandError, VirtualNodeError, SourceError) as error:
@@ -320,7 +339,12 @@ class VirtualNodeSource:
         # The next save can come before the settings are read again. It must restore this value.
         self._stored.written(message, known=True, reading=self._session.pending_probe)
         self._report(link, request.token, "sent")
-        self.reread_at = time.monotonic() + APPLY_SECONDS
+        kind = message.WhichOneof("payload_variant")
+        if kind == "commit_edit_settings":
+            self._batch_until = 0.0
+        elif kind == "begin_edit_settings" or self.editing:
+            self._batch_until = time.monotonic() + BATCH_SECONDS
+        self.changed()
 
     async def _end_waiting(self) -> None:
         """Report each request that the queue ended before the radio had it."""

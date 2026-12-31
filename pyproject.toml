@@ -55,6 +55,6 @@ pythonVersion = "3.14"
 typeCheckingMode = "strict"
 venvPath = "."
 venv = ".venv"
-include = ["backend/src", "backend/tests", "plugins/fixture", "plugins/meshtastic_mqtt", "plugins/meshtastic", "plugins/meshtastic_direct", "plugins/radio_io", "plugins/meshcore", "experiments/protocol/src", "experiments/protocol/tests", "experiments/service-contracts/src", "experiments/service-contracts/tests", "experiments/firmware-simulator", "scripts/*.py", "deploy"]
+include = ["backend/src", "backend/tests", "plugins/fixture", "plugins/meshtastic_mqtt", "plugins/meshtastic", "plugins/meshtastic_direct", "plugins/radio_io", "plugins/meshcore", "experiments/protocol/src", "experiments/protocol/tests", "experiments/service-contracts/src", "experiments/service-contracts/tests", "experiments/firmware-simulator", "experiments/hardware-qualification", "scripts/*.py", "deploy"]
 exclude = ["**/generated", "**/vendor"]
 extraPaths = ["backend/src", "plugins/fixture", "plugins/meshtastic_mqtt", "plugins/meshtastic", "plugins/meshtastic_direct", "plugins/radio_io", "plugins/meshcore", "experiments/protocol/src", "experiments/service-contracts/src"]

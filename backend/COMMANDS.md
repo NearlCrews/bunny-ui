@@ -62,9 +62,10 @@ Find a target in the [read-only radio fleet](WORKSPACE.md#radio-fleet). Use its 
 
 `GET /api/v1/nodes/{id}/management` requires `admin`. It returns stored
 availability, the selected source, the latest safe name and revision where
-available, and the caller's latest operation ID. Production currently has no
-qualified owner-name profile. The accepted test path uses an explicitly injected
-fictional source, network, native identity, endpoint, transport, board, firmware, and device role. The [firmware simulator](../experiments/firmware-simulator/README.md#verify-a-local-radio-name-change) independently verifies the owner exchange.
+available, and the caller's latest operation ID. A radio qualifies
+when its transport, board, firmware build, and role match a
+[tested combination](../docs/plans/node-management/implementation.md#tested-radios).
+Tests inject fictional combinations. The [firmware simulator](../experiments/firmware-simulator/README.md#verify-a-local-radio-name-change) independently verifies the owner exchange.
 
 An administrator can inspect name access with `GET /api/v1/nodes/{id}/management/enrollment`.
 The response identifies the source, whether its profile is qualified, whether the owner

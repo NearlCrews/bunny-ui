@@ -13,9 +13,11 @@ Select a radio to see its identity and the evidence behind each fact.
 
 ## Allowing name access
 
-The local Meshtastic name editor has been tested with a simulated radio. The shipping configuration has no hardware-qualified name editor yet. A radio can be connected and appear here while its settings remain unavailable. MeshCore radios and radios heard through MQTT can be inspected in the fleet.
+BunnyUI can change the name of a Heltec V4 with Meshtastic 2.8.4.069a8b4 and the client role, connected by USB. That exact combination was tested on a physical radio. Other boards, firmware builds, roles, and connection types show why the name is read-only. A radio can be connected and appear here while its settings remain unavailable. MeshCore radios and radios heard through MQTT can be inspected in the fleet.
 
 From the live Meshtastic radio’s details, open **Radio name access**. Check the radio and the named connection. If the connection is unavailable, the page explains why. When BunnyUI has verified that exact hardware, firmware, and connection, an administrator with radio command permission can choose **Allow name reads and changes**. This saves permission in BunnyUI. It sends no command to the radio.
+
+The radio can keep serving a phone app or MQTT meanwhile. If the app is in the middle of saving several settings, a name read or change waits until it finishes. A request that waits longer than a minute expires without changing the radio.
 
 To revoke permission, open **Radio name access → Remove name access**. You can remove permission while the radio is disconnected. A bookmark to its access page also works if the radio leaves the fleet. If the connection or permission changes while you are reviewing it, BunnyUI shows the updated access. Review the connection again before choosing an action.
 
