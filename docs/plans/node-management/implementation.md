@@ -172,12 +172,14 @@ The [hardware checks](../../../experiments/hardware-qualification/README.md) use
 The other Meshtastic checks compared the same record and sections, and found no difference:
 
 - **Display timeout:** 600 seconds to 45, and back. BunnyUI noticed each restart after about 19 seconds and confirmed each value within 28.
-- **Modem preset:** Long Fast to Medium Fast, and back. The radio confirmed each change after 2 seconds and did not restart.
+- **Modem preset:** Long Fast to Medium Fast, and back. The radio confirmed each change after about 2 seconds, and its counted starts did not change.
 - **Restart:** BunnyUI confirmed the new start after 29 seconds.
 
 The repeater check read the name through its console, compared it with a direct reading, and confirmed that BunnyUI refuses to change it.
 
-Still untested on hardware are a name over the mesh, MeshCore companions, radios with an older owner ID, other boards and builds, TCP, and Bluetooth.
+A name change over the mesh has not passed yet. The first pair of radios shared an MQTT broker, so the sender knew the target only through MQTT, and BunnyUI offered no remote name. The check now requires that at least one of the two radios has MQTT turned off.
+
+Still untested on hardware are MeshCore companions, radios with an older owner ID, other boards and builds, TCP, and Bluetooth.
 
 The check exposed a defect in container installations. The collector opened a USB port by its mapped path, while the enrollment named the saved path, so a queued read could never start. Both now use the saved path, and an integration case covers a mapped port.
 

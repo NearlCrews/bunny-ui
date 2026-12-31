@@ -11,16 +11,12 @@ from pathlib import Path
 from bunnyui.domain.modem_presets import CUSTOM, OFFERED
 from bunnyui.storage.database import Database
 from bunnyui_meshtastic.generated.meshtastic import config_pb2
-from bunnyui_meshtastic.local_preset import LocalPresetExchange
 from usb_radio import Radio, arguments, change_and_restore, run
 
 
 def saved_preset(radio: Radio) -> int:
-    lora = config_pb2.Config.FromString(radio.settings["config.lora"]).lora
-    preset = lora.modem_preset if lora.use_preset else CUSTOM
-    if preset not in OFFERED:
-        raise SystemExit("BunnyUI can only read this radio's preset. Nothing was written.")
-    return preset
+    lora = radio.section["lora"].lora
+    return lora.modem_preset if lora.use_preset else CUSTOM
 
 
 async def qualify(
@@ -31,7 +27,7 @@ async def qualify(
         database,
         directory,
         "preset",
-        LocalPresetExchange,
+        "lora",
         saved_preset,
         args.temporary_preset,
     )

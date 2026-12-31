@@ -9,13 +9,11 @@ import argparse
 from pathlib import Path
 
 from bunnyui.storage.database import Database
-from bunnyui_meshtastic.generated.meshtastic import config_pb2
-from bunnyui_meshtastic.local_display import LocalDisplayExchange
 from usb_radio import Radio, arguments, change_and_restore, run
 
 
 def saved_seconds(radio: Radio) -> int:
-    return config_pb2.Config.FromString(radio.settings["config.display"]).display.screen_on_secs
+    return radio.section["display"].display.screen_on_secs
 
 
 async def qualify(
@@ -26,7 +24,7 @@ async def qualify(
         database,
         directory,
         "display",
-        LocalDisplayExchange,
+        "display",
         saved_seconds,
         args.temporary_seconds,
     )

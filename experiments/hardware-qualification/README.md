@@ -1,6 +1,6 @@
 # Check setting changes on a physical radio
 
-These checks run one setting's workflow on one radio over USB, and restore the original value. Get the owner's permission for that radio and that setting first.
+These checks run one setting's workflow on a radio over USB, and restore the original value. Get the owner's permission for that radio and that setting first.
 
 | Check | What it does to the radio |
 | --- | --- |
@@ -8,11 +8,12 @@ These checks run one setting's workflow on one radio over USB, and restore the o
 | `display_timeout` | Changes how long the display stays on to 45 seconds, and back. The radio restarts after each change and hears nothing meanwhile. |
 | `modem_preset` | Moves the radio to Medium Fast for less than a minute, and back. The radio leaves its mesh meanwhile. |
 | `restart` | Restarts the radio once. It hears nothing meanwhile. |
+| `remote_name` | Changes the long name of a second radio over the mesh, and back. That radio restarts after each change. If the radios use different presets or slots, it leaves its mesh for the length of the run. |
 | `meshcore_name` | Reads the name of a MeshCore repeater. It changes nothing. |
 
 ## Before you start
 
-- Close every other connection to the port. `--pause-container` stops one named container for the run and always starts it again.
+- Close every other connection to the port. `--pause-container` stops one named container for the run and always starts it again. Repeat it for another container.
 - Create an owned test database as for the [integration tests](../../CONTRIBUTING.md#choose-checks-for-your-change), and set `BUNNY_UI_TEST_DATABASE_CONFIG`.
 - Choose a private directory outside the repository. The baseline can hold channel keys and Wi-Fi credentials.
 
@@ -32,7 +33,9 @@ The run stops before any write if the radio reports another name, or if its stor
 
 The display check follows the same order. It also requires the radio to restart after each change, and confirms the timeout over the next connection. Watch the screen during the run to confirm that it turns off after 45 seconds, because the radio reports only the saved value.
 
-The preset check needs a radio with a preset that BunnyUI offers, and stops before any write on another one. It also confirms that the radio does not restart. Use `--temporary-preset` if the radio already has Medium Fast. The restart check has nothing to restore, so it only compares the radio with the baseline.
+The preset check needs a radio with a preset that BunnyUI offers, and stops before any write on another one. It also compares the counted starts to confirm that the radio did not restart. A board that restarts whenever its port opens therefore fails this check. Use `--temporary-preset` if the radio already has Medium Fast. The restart check has nothing to restore, so it only compares the radio with the baseline.
+
+The check over the mesh needs two radios on USB: the sender under `--port`, and the target under `--target-port`, `--target-expect-name`, and `--target-private-dir`. The target must list the sender's key as an administrator, and the sender must have heard the target by radio. At most one of the two can use MQTT, because BunnyUI accepts no answer that arrived that way. The target takes the sender's preset and frequency slot for the run. Afterward, the script restores both over USB, together with the name if that is still necessary.
 
 The repeater check compares the name from BunnyUI with a direct reading, and confirms that a change is refused.
 

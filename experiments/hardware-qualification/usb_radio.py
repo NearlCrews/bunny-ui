@@ -11,14 +11,14 @@ import json
 import os
 import subprocess
 import time
-from collections.abc import AsyncGenerator, Callable, Coroutine, Generator
+from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Iterable
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 
 from bunnyui.domain.direct_sources import DirectSettings
 from bunnyui.domain.owner_management import (
@@ -51,6 +51,7 @@ from bunnyui_meshtastic.local_exchange import LocalExchange
 from bunnyui_meshtastic.local_owner import LocalOwnerExchange
 from bunnyui_meshtastic.local_section import LocalSectionExchange
 from bunnyui_meshtastic_direct.transport import RadioLink, RadioTransportError, open_link
+from google.protobuf.message import Message
 
 from backend.tests.conftest import isolated_database
 from backend.tests.direct.test_owner_integration import enroll, post, receipt
@@ -63,6 +64,8 @@ SOURCE = "qualification-source"
 UNKNOWN_NODE = "!00000001"
 # Firmware schedules a restart after it stores a setting. USB disappears and comes back.
 RESTART_SECONDS = 40
+# The firmware restarts up to seven seconds after it answered.
+RESTART_DELAY = 15
 # What the tested client builds use for a display timeout of zero.
 DEFAULT_SECONDS = 600
 
@@ -74,6 +77,7 @@ class Radio:
     node: int = 0
     firmware: str = ""
     board: int = 0
+    starts: int = 0
     role: int | None = None
     owner: mesh_pb2.User = field(default_factory=mesh_pb2.User)
     public_key: bytes = b""
@@ -82,6 +86,57 @@ class Radio:
     @property
     def id(self) -> str:
         return f"!{self.node:08x}"
+
+    @property
+    def section(self) -> dict[str, config_pb2.Config]:
+        """The configuration sections by name."""
+        return {
+            key.removeprefix("config."): config_pb2.Config.FromString(value)
+            for key, value in self.settings.items()
+            if key.startswith("config.")
+        }
+
+    def qualification(self, transport: str) -> OwnerQualification:
+        if self.role is None:
+            raise SystemExit("The radio did not report its device role. Nothing was written.")
+        return OwnerQualification(transport, self.board, self.firmware, self.role)
+
+
+class SavedSection(LocalSectionExchange[Message]):
+    """Write one complete section, whatever the radio has now. Its value is whether they match."""
+
+    def __init__(
+        self,
+        node: int,
+        wanted: config_pb2.Config,
+        *,
+        revision_key: bytes,
+        expected_revision: str | None = None,
+    ) -> None:
+        self._name = str(wanted.WhichOneof("payload_variant"))
+        self._wanted: Message = getattr(wanted, self._name)
+        kinds = admin_pb2.AdminMessage.ConfigType
+        self.request = cast(
+            admin_pb2.AdminMessage.ConfigType, kinds.Value(f"{self._name.upper()}_CONFIG")
+        )
+        super().__init__(
+            node,
+            revision_key=revision_key,
+            expected_revision=expected_revision,
+            value=None if expected_revision is None else 1,
+        )
+
+    def _require(self, value: int) -> None:
+        assert value == 1
+
+    def _part(self, config: config_pb2.Config) -> Message | None:
+        return getattr(config, self._name) if config.HasField(self._name) else None
+
+    def _get(self, section: Message) -> int:
+        return int(section == self._wanted)
+
+    def _set(self, section: Message, value: int) -> None:
+        section.CopyFrom(self._wanted)
 
 
 def settings_for(port: str, node: str = UNKNOWN_NODE) -> DirectSettings:
@@ -146,6 +201,7 @@ async def inspect(link: RadioLink) -> Radio:
             variant = message.WhichOneof("payload_variant")
             if variant == "my_info":
                 radio.node = message.my_info.my_node_num
+                radio.starts = message.my_info.reboot_count
             elif variant == "metadata":
                 radio.firmware = message.metadata.firmware_version
                 radio.board = message.metadata.hw_model
@@ -196,24 +252,29 @@ def save_private(directory: Path, name: str, radio: Radio) -> None:
 
 
 @contextmanager
-def paused(container: str | None) -> Generator[None]:
-    """Give this run the only connection, and always hand the port back."""
-    if container is None:
+def paused(containers: Iterable[str]) -> Generator[None]:
+    """Give this run the only connection, and always hand every port back."""
+    with contextlib.ExitStack() as stack:
+        for name in containers:
+            stack.callback(
+                subprocess.run, ["docker", "start", name], check=True, stdout=subprocess.DEVNULL
+            )
+            subprocess.run(["docker", "stop", name], check=True, stdout=subprocess.DEVNULL)
         yield
-        return
-    try:
-        subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
-        yield
-    finally:
-        subprocess.run(["docker", "start", container], check=True, stdout=subprocess.DEVNULL)
 
 
 class Workflow:
     """The installed services against a disposable database, and one physical radio."""
 
-    def __init__(self, database: Database, port: str, radio: Radio, directory: Path) -> None:
-        assert radio.role is not None
-        tested = OwnerQualification("serial", radio.board, radio.firmware, radio.role)
+    def __init__(
+        self,
+        database: Database,
+        port: str,
+        radio: Radio,
+        directory: Path,
+        remote: Radio | None = None,
+    ) -> None:
+        tested = radio.qualification("serial")
         self.database, self.directory = database, directory
         self.config = Config(
             database.engine.url,
@@ -224,6 +285,7 @@ class Workflow:
                 "display": {tested: DEFAULT_SECONDS},
                 "preset": {tested: None},
                 "restart": {tested: None},
+                "remote": {tested: None, remote.qualification("mesh"): None} if remote else {},
             },
             serial_devices=(port,),
         )
@@ -244,7 +306,8 @@ class Workflow:
         )
         self.port = port
         self.runtime = SourceRuntimeRepository(database)
-        self.target = mesh_node_id(network.id, radio.node)
+        # A setting of the remote radio, if there is one, and otherwise of the connected one.
+        self.target = mesh_node_id(network.id, (remote or radio).node)
         self.base = f"/nodes/{self.target}/management"
 
     @asynccontextmanager
@@ -275,18 +338,24 @@ class Workflow:
                     and reply.json()["reason"] is None
                 )
 
-            await eventually(ready, 75)
+            try:
+                await eventually(ready, 75)
+            except AssertionError:
+                access = harness.read(base + "/enrollment")
+                raise AssertionError(f"Not offered: {access['explanation']}") from None
             if not harness.read(base + "/enrollment")["enrolled"]:
                 enroll(harness, base, True)
             yield task
 
 
-async def settled(harness: Harness, path: str, states: set[str]) -> dict[str, Any]:
+async def settled(
+    harness: Harness, path: str, states: set[str], seconds: int = 60
+) -> dict[str, Any]:
     """Wait until the receipt leaves these states, within the request limit of the API."""
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + seconds
     while (receipt := harness.read(path))["state"] in states:
         assert time.monotonic() < deadline, f"The change is still {receipt['state']}"
-        await asyncio.sleep(1)
+        await asyncio.sleep(seconds / 60)
     return receipt
 
 
@@ -327,8 +396,9 @@ async def change(
             assert saved["state"] == "verified", (saved["state"], saved["code"])
             assert saved["reading"]["value"] == wanted
             confirmed = time.monotonic()
-            # The firmware must not restart later either, so watch for longer than its delay.
-            await asyncio.wait({task}, timeout=15)
+            # Wait for longer than the firmware's delay. A board that keeps its USB connection
+            # open can still have restarted, so the caller also compares the counted starts.
+            await asyncio.wait({task}, timeout=RESTART_DELAY)
             assert not task.done(), "The connection ended after the change"
             return {"confirm_seconds": round(confirmed - applying, 1)}
         accepted = await settled(harness, path, moving)
@@ -349,36 +419,25 @@ async def change(
         }
 
 
-async def put_section_back(
-    port: str,
-    original: Radio,
-    kind: type[LocalSectionExchange[Any]],
-    saved: Callable[[Radio], int],
-) -> bool:
-    """Restore one setting directly if the workflow could not. Return whether it had to."""
+async def write_section(port: str, radio: Radio, wanted: config_pb2.Config) -> bool:
+    """Give the radio one complete section directly. Return whether it had to change."""
     async with direct(port) as link:
         now = await inspect(link)
-        if now.node != original.node:
+        if now.node != radio.node:
             raise SystemExit("Another radio answered on this port. Nothing was written.")
-        if saved(now) == saved(original):
-            return False
         key = os.urandom(32)
-        read = await exchange(link, now, kind(original.node, revision_key=key))
+        read = await exchange(link, now, SavedSection(radio.node, wanted, revision_key=key))
+        if read.value == 1:
+            return False
         result = await exchange(
             link,
             now,
-            kind(
-                original.node,
-                revision_key=key,
-                expected_revision=read.revision,
-                value=saved(original),
-            ),
+            SavedSection(radio.node, wanted, revision_key=key, expected_revision=read.revision),
         )
-        if result.state not in {"restarting", "verified"}:
-            raise SystemExit("RESTORE FAILED. Set the original value in the Meshtastic app.")
-    if result.state == "restarting":
-        # The comparison that follows has to read the radio after its restart.
-        await asyncio.sleep(15)
+        if result.state != "verified":
+            raise SystemExit("WRITE FAILED. Compare the radio with its baseline in --private-dir.")
+    # The radio can restart after its answer, and the next reading needs the restarted one.
+    await asyncio.sleep(RESTART_DELAY)
     return True
 
 
@@ -387,7 +446,7 @@ async def change_and_restore(
     database: Database,
     directory: Path,
     setting: RadioSetting,
-    kind: type[LocalSectionExchange[Any]],
+    section: str,
     saved: Callable[[Radio], int],
     temporary: int,
 ) -> dict[str, object]:
@@ -399,6 +458,8 @@ async def change_and_restore(
         return {**report, "result": "read only"}
     if original == temporary:
         raise SystemExit("Choose another temporary value. Nothing was written.")
+    if setting not in RESTARTING_SETTINGS and not before.starts:
+        raise SystemExit("This radio does not count its starts. Nothing was written.")
     try:
         workflow = Workflow(database, args.port, before, directory)
         with open_harness(
@@ -409,9 +470,9 @@ async def change_and_restore(
     finally:
         await asyncio.sleep(1)
         report["restored_directly"] = await retry(
-            partial(put_section_back, args.port, before, kind, saved)
+            partial(write_section, args.port, before, before.section[section])
         )
-    await compare(args, before, report)
+    await compare(args, before, report, may_restart=setting in RESTARTING_SETTINGS)
     return report
 
 
@@ -434,20 +495,26 @@ async def baseline(args: argparse.Namespace) -> tuple[Radio, dict[str, object]]:
     save_private(args.private_dir, "before", before)
     if before.owner.long_name != args.expect_name:
         raise SystemExit("This radio has another name than --expect-name. Nothing was written.")
-    if before.role is None:
-        raise SystemExit("The radio did not report its device role. Nothing was written.")
+    found = before.qualification("serial")
+    assert before.role is not None
     return before, {
-        "transport": "serial",
+        "transport": found.transport,
         "board": mesh_pb2.HardwareModel.Name(before.board),
-        "board_number": before.board,
-        "firmware": before.firmware,
+        "board_number": found.board,
+        "firmware": found.firmware,
         "role": config_pb2.Config.DeviceConfig.Role.Name(before.role),
-        "role_number": before.role,
+        "role_number": found.role,
         "canonical_owner_id": before.owner.id == before.id,
     }
 
 
-async def compare(args: argparse.Namespace, before: Radio, report: dict[str, object]) -> None:
+async def compare(
+    args: argparse.Namespace,
+    before: Radio,
+    report: dict[str, object],
+    *,
+    may_restart: bool = True,
+) -> None:
     """Read everything again, and pass only if the radio is exactly as it was."""
     async with direct(args.port) as link:
         after = await inspect(link)
@@ -459,8 +526,21 @@ async def compare(args: argparse.Namespace, before: Radio, report: dict[str, obj
         for key in before.settings.keys() | after.settings.keys()
         if before.settings.get(key) != after.settings.get(key)
     )
-    passed = report["owner_identical"] and not report["settings_changed"]
+    report["counted_starts"] = after.starts - before.starts
+    stayed = after.starts == before.starts
+    passed = (
+        report["owner_identical"] and not report["settings_changed"] and (may_restart or stayed)
+    )
     report["result"] = "passed" if passed and not report["restored_directly"] else "failed"
+
+
+def pausing(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--pause-container",
+        action="append",
+        default=[],
+        help="A container to stop for the length of the run. Repeat it for another one",
+    )
 
 
 def arguments(description: str | None) -> argparse.ArgumentParser:
@@ -468,7 +548,7 @@ def arguments(description: str | None) -> argparse.ArgumentParser:
     parser.add_argument("--port", required=True, help="The radio's /dev/serial/by-id/ path")
     parser.add_argument("--expect-name", required=True, help="The long name it must report")
     parser.add_argument("--private-dir", required=True, type=Path)
-    parser.add_argument("--pause-container", help="A container to stop for the length of the run")
+    pausing(parser)
     parser.add_argument("--read-only", action="store_true", help="Stop after the baseline")
     return parser
 
@@ -480,8 +560,10 @@ def run(
     ],
 ) -> None:
     args = parser.parse_args()
-    if not args.port.startswith("/dev/serial/by-id/"):
-        parser.error("--port must name one radio by its USB serial number")
+    # A restarted radio can get another number, but never another one of these paths.
+    for port in (args.port, getattr(args, "target_port", args.port)):
+        if not port.startswith("/dev/serial/by-id/"):
+            parser.error("Each port must name one radio by its USB serial number")
     with (
         isolated_database(os.environ["BUNNY_UI_TEST_DATABASE_CONFIG"]) as database,
         TemporaryDirectory() as directory,

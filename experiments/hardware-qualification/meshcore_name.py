@@ -32,6 +32,7 @@ from usb_radio import (
     enroll,
     eventually,
     open_harness,
+    pausing,
     post,
     project,
     receipt,
@@ -173,6 +174,6 @@ async def qualify(
 if __name__ == "__main__":
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument("--port", required=True, help="The radio's /dev/serial/by-id/ path")
-    options.add_argument("--pause-container", help="A container to stop for the length of the run")
+    pausing(options)
     options.add_argument("--read-only", action="store_true", help="Stop after the identity")
     run(options, qualify)
