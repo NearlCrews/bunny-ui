@@ -112,6 +112,8 @@ class ScriptedSession:
         self.public_key: str | None = None
         self.firmware: str | None = None
         self.firmware_reported_at: datetime | None = None
+        self.board = self.role = None
+        self.outstanding = 0
         self.last_reason: str | None = None
         self.liveness_sequence = 0
         self.invalid_records = self.startup_dropped = self.packet_log_records_seen = 0

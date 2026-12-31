@@ -16,6 +16,8 @@ For an unqualified radio, explain what prevents enrollment. For an eligible radi
 
 The protected name editor loads separately from the observer view. Getting a summary reads cached state. A separate button initiates a radio read. A named physical source, fresh target revision, and available capability are required. Use the existing confirmation dialog to show the old name, new name, source, and possible announcement. A result distinguishes a confirmed readback, a refusal, and an uncertain outcome. Opening a bookmarked receipt or returning after a network error queries only saved state. Keep pending requests recoverable by the original actor and request key.
 
+A MeshCore radio uses the same editor. Its hint gives the longer limit and says how much of the name fits in an announcement with a location. A repeater's name can be read, and the page says that BunnyUI cannot change it.
+
 ## Display timeout
 
 The timeout uses the same access page, editor, confirmation, and receipt as the name, with its own words. Each setting needs its own permission, so an owner who allowed names has not allowed a change that restarts the radio. Its links appear only for a radio that BunnyUI has tested with this setting.

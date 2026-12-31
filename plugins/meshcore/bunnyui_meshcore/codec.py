@@ -34,6 +34,7 @@ MAX_NAME_BYTES = 32
 
 SELF_INFO_BYTES = 58
 DEVICE_INFO_BYTES = 82
+BOARD_BYTES = slice(20, 60)
 CONTACT_BYTES = 148
 # Protocol 10 introduced the 82-byte DEVICE_INFO layout. The release string, not
 # this number, sets the supported range, because the two change independently.
@@ -129,6 +130,7 @@ class SelfInfo:
 class DeviceInfo:
     firmware: str
     protocol: int
+    board: str | None = None
 
 
 @dataclass(frozen=True)
@@ -162,6 +164,12 @@ def display_name(value: object) -> str | None:
     ):
         return None
     return name or None
+
+
+def board_name(raw: bytes) -> str | None:
+    """Return the manufacturer text that names a board, as far as it is plain ASCII."""
+    name = raw.decode("ascii", "replace").strip()
+    return name if 0 < len(name) <= 40 and name.isascii() and name.isprintable() else None
 
 
 def _position(latitude: object, longitude: object, origin: str) -> PositionSample | None:
@@ -228,7 +236,7 @@ async def parse_device_info(frame: bytes) -> DeviceInfo:
     version = fields.get("ver")
     if not isinstance(version, str) or not supported_release(version):
         raise CodecError("unsupported_firmware")
-    return DeviceInfo(version, frame[1])
+    return DeviceInfo(version, frame[1], board_name(frame[BOARD_BYTES].partition(b"\0")[0]))
 
 
 async def parse_contact(frame: bytes, expected: EventType) -> Contact:

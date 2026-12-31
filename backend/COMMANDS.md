@@ -127,7 +127,7 @@ or that its owner allowed. Permission for one setting never includes another.
 
 | Setting | Accepted values |
 | --- | --- |
-| `name` | A Meshtastic name of up to 24 UTF-8 bytes |
+| `name` | A Meshtastic name of up to 24 UTF-8 bytes, or a MeshCore name of up to 31. The routes from version 0.1.4 accept only a Meshtastic name. |
 | `display` | 0 to 2,147,483 seconds, and 4,294,967,295 for as long as the firmware allows. A zero selects the firmware default. |
 
 A change of the display timeout restarts the radio. Its receipt has the state `restarting` until a

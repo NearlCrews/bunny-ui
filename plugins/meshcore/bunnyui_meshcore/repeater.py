@@ -16,6 +16,7 @@ from bunnyui.domain.ingestion import MeshObservation, PublicKeyClaim, TelemetryV
 
 from bunnyui_meshcore.codec import (
     MAX_PACKET,
+    board_name,
     decode_packet,
     display_name,
     full_public_key,
@@ -36,10 +37,10 @@ Outcome = Literal["value", "rejected", "unanswered"]
 # The firmware matches some commands by prefix, and sibling "get" commands return
 # passwords and the private key. Only these exact requests are ever produced.
 VERSION, PUBLIC_KEY, ROLE = "ver", "get public.key", "get role"
-NAME, REPEAT = "get name", "get repeat"
+NAME, REPEAT, BOARD = "get name", "get repeat", "board"
 CORE_STATS, RADIO_STATS, PACKET_STATS = "stats-core", "stats-radio", "stats-packets"
 REQUIRED_QUERIES = (VERSION, PUBLIC_KEY, ROLE)
-QUERIES = (*REQUIRED_QUERIES, NAME, REPEAT, CORE_STATS, RADIO_STATS, PACKET_STATS)
+QUERIES = (*REQUIRED_QUERIES, NAME, REPEAT, CORE_STATS, RADIO_STATS, PACKET_STATS, BOARD)
 
 _VERSION_REPLY = re.compile(r"(\S{1,48}) \(Build: [0-9A-Za-z :.-]{1,32}\)")
 _ERROR_REPLIES = ("Unknown command", "??:", "Error", "ERR", "Err")
@@ -102,6 +103,13 @@ def _stats_text(reply: str) -> str | None:
     return reply if reply.startswith("{") and reply.endswith("}") else None
 
 
+def _board(reply: str) -> str | None:
+    """The only reply without a shape of its own, so it must not look like another one."""
+    if reply.startswith((*_ERROR_REPLIES, "> ", "{")):
+        return None
+    return board_name(reply.encode())
+
+
 def _reply_value(query: str, reply: str) -> str | None:
     """Return the reply text only when it has the shape this query produces."""
     shape: Callable[[str], str | None] = _setting
@@ -109,6 +117,8 @@ def _reply_value(query: str, reply: str) -> str | None:
         shape = _version
     elif query in _STATS:
         shape = _stats_text
+    elif query == BOARD:
+        shape = _board
     return shape(reply)
 
 
@@ -164,6 +174,7 @@ class RepeaterSession:
         self.firmware: str | None = None
         self.firmware_reported_at: datetime | None = None
         self.role: str | None = None
+        self.board: str | None = None
         self.repeat_enabled: bool | None = None
         self.last_reason: str | None = None
         self.liveness_sequence = 0
@@ -318,7 +329,8 @@ class RepeaterSession:
             self.last_reason = "unrequested_line_discarded"
             return ()
         query = self._queries[0]
-        value = _reply_value(query, reply)
+        # Any printed line could pass for a board, so only a marked reply names one.
+        value = _reply_value(query, reply) if replied or query != BOARD else None
         if value is not None:
             return self._resolve("value", value, at)
         # Only a serial greeting waits for the version alone. An error then can answer
@@ -346,6 +358,8 @@ class RepeaterSession:
                 self._fail("repeater_identity_unavailable")
         elif query in REQUIRED_QUERIES:
             self._verify(query, value, at)
+        elif query == BOARD:
+            self.board = value
         elif query == REPEAT:
             self.repeat_enabled = {"on": True, "off": False}.get(value)
         elif query in _STATS:

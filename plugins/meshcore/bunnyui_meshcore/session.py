@@ -167,6 +167,7 @@ class CompanionSession:
         self.ready = False
         self.public_key: str | None = None
         self.firmware: str | None = None
+        self.board: str | None = None
         self.firmware_reported_at: datetime | None = None
         self.last_reason: str | None = None
         self.liveness_sequence = 0
@@ -175,6 +176,16 @@ class CompanionSession:
         self.packet_log_records_seen = 0
         self.malformed_frames = 0
         self.unknown_frames = 0
+
+    @property
+    def role(self) -> str:
+        """The firmware type that this protocol belongs to."""
+        return "companion"
+
+    @property
+    def outstanding(self) -> int:
+        """Count the requests that still wait for an answer."""
+        return int(self._pending or self.listing_contacts)
 
     @property
     def pending_probe(self) -> bool:
@@ -345,6 +356,7 @@ class CompanionSession:
                 if self.firmware not in {None, device.firmware}:
                     self._fail("radio_firmware_changed")
                 self.firmware, self._device_info = device.firmware, device
+                self.board = device.board
                 self.firmware_reported_at = at
         except CodecError as error:
             # An unsupported release is a readable reply, not a damaged one.

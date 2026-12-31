@@ -21,6 +21,7 @@ QUERIES = (
     b"stats-core\r",
     b"stats-radio\r",
     b"stats-packets\r",
+    b"board\r",
 )
 VERSION = (b"ver", b"  -> v1.19.0 (Build: 03-Dec-2026)")
 KEY = (b"get public.key", b"  -> > " + LOCAL.upper().encode())
@@ -40,8 +41,9 @@ PACKETS = (
     b'  -> {"recv":9,"sent":4,"flood_tx":3,"direct_tx":1,"flood_rx":7,"direct_rx":2,'
     b'"recv_errors":5}',
 )
+BOARD = (b"board", b"  -> Fictional board")
 IDENTITY = (*VERSION, *KEY, *ROLE)
-HANDSHAKE = (*IDENTITY, *NAME, *REPEAT, *CORE, *RADIO, *PACKETS)
+HANDSHAKE = (*IDENTITY, *NAME, *REPEAT, *CORE, *RADIO, *PACKETS, *BOARD)
 PACKET = b"0900" + b"opaque".hex().encode()
 
 
@@ -98,7 +100,8 @@ def test_handshake_reports_identity_then_status() -> None:
     assert (identity.key_claim.name, identity.key_claim.role) == ("Hilltop", "repeater")
     assert feed(session, REPEAT) == ()
     assert session.repeat_enabled is True
-    core, radio, packets = feed(session, (*CORE, *RADIO, *PACKETS))
+    core, radio, packets = feed(session, (*CORE, *RADIO, *PACKETS, *BOARD))
+    assert session.board == "Fictional board"
     assert {value.name: (round(value.value, 6), value.unit) for value in core.telemetry} == {
         "voltage": (4.1, "V"),
         "uptime": (3600.0, "s"),
@@ -315,6 +318,22 @@ def test_console_noise_answers_nothing() -> None:
     assert session.outstanding == len(QUERIES)
     feed(session, IDENTITY)
     assert session.ready
+
+
+@pytest.mark.parametrize(
+    ("line", "board"),
+    [
+        (b"  -> Fictional board", "Fictional board"),
+        (b"Fictional board", None),
+        (b"  -> Unknown command: board", None),
+        (b"  -> > on", None),
+        (b"  -> " + b"x" * 41, None),
+    ],
+)
+def test_only_a_marked_reply_names_the_board(line: bytes, board: str | None) -> None:
+    session = started()
+    feed(session, (*HANDSHAKE[:-2], b"board", line))
+    assert session.board == board and session.ready
 
 
 def test_missing_optional_replies_do_not_block_identity() -> None:

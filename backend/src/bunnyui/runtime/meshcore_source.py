@@ -17,13 +17,17 @@ from typing import Protocol
 from bunnyui.domain.ingestion import DecodeResult, MeshObservation
 from bunnyui.domain.meshcore_sources import MeshCoreSettings
 from bunnyui.domain.observations import utc_now
+from bunnyui.domain.owner_management import OwnerProfile, TestedRadios, qualified_radios
 from bunnyui.domain.runtime_sources import RuntimeSource
 from bunnyui.domain.sources import SourceError
+from bunnyui.runtime.command_dispatch import uninterrupted
+from bunnyui.runtime.local_meshcore import MeshCoreSettingDriver
 from bunnyui.runtime.observation_collector import QUEUE_CAPACITY, ObservationCollector
 from bunnyui.runtime.spool import ObservationSpool
 from bunnyui.security.observation_fingerprints import HmacObservationFingerprinter
 from bunnyui.storage.database import Database
 from bunnyui.storage.ingestion import PostgresIngestionRepository
+from bunnyui.storage.owner_management import PostgresOwnerManagement
 from bunnyui.storage.source_runtime import SourceRuntimeRepository
 from bunnyui_meshcore.repeater import RepeaterSession
 from bunnyui_meshcore.session import CompanionSession, ContactState
@@ -76,6 +80,14 @@ class MeshCoreSession(Protocol):
     @property
     def firmware_reported_at(self) -> datetime | None: ...
     @property
+    def board(self) -> str | None: ...
+    @property
+    def role(self) -> str | None: ...
+
+    # Requests that still wait for an answer.
+    @property
+    def outstanding(self) -> int: ...
+    @property
     def liveness_sequence(self) -> int: ...
 
     # Cumulative counts, which stay readable after consume raises.
@@ -125,6 +137,8 @@ class MeshCoreCollector(ObservationCollector):
         *,
         fingerprinter: HmacObservationFingerprinter,
         bluetooth_reserved: bool = False,
+        tested_radios: TestedRadios | None = None,
+        saved_endpoint: str | None = None,
     ) -> None:
         if not isinstance(source.settings, MeshCoreSettings):
             raise SourceError("source_kind_mismatch")
@@ -159,11 +173,62 @@ class MeshCoreCollector(ObservationCollector):
         self._contact_deadline = self._contact_progress_at = 0.0
         self._contact_progress: tuple[ContactState, int] | None = None
         self._traffic_observed = False
+        # A container can reach a port at another path. An enrollment names the saved one.
+        self._saved_endpoint = saved_endpoint or self.settings.endpoint
+        self._stop: asyncio.Event | None = None
+        self._name_changed = False
+        tested = tested_radios or {}
+        self._qualified = qualified_radios(tested, self.settings.transport)
+        self._owner = (
+            MeshCoreSettingDriver(
+                PostgresOwnerManagement(database, tested),
+                source.generation,
+                source.epoch,
+                asyncio.Lock(),
+                self._owner_binding,
+                # The protocol has no request numbers, so an exchange needs a quiet radio.
+                waiting=lambda: bool(self._outbound or self._session.outstanding),
+                changed=self._reread,
+            )
+            if self._qualified and source.epoch
+            else None
+        )
         self.health = replace(
             self.health,
             transport=self.settings.transport,
             note="Waiting for a verified MeshCore session.",
         )
+
+    def _reread(self) -> None:
+        """Let the next probe start soon, so that every view gets the new name."""
+        self._name_changed = True
+
+    def _owner_binding(self) -> OwnerProfile | None:
+        session = self._session
+        if (
+            not self.admission_allowed()
+            or self._stop is None
+            or self._stop.is_set()
+            or not session.ready
+            or self.health.probe_active
+            or session.public_key is None
+            or session.board is None
+            or session.firmware is None
+            or session.role is None
+        ):
+            return None
+        profile = OwnerProfile(
+            self.source.id,
+            self.settings.network_id,
+            session.public_key,
+            self.settings.transport,
+            self._saved_endpoint,
+            self.settings.port,
+            session.board,
+            session.firmware,
+            session.role,
+        )
+        return profile if profile.qualification in self._qualified else None
 
     async def _send(self, link: MeshCoreLink) -> None:
         """Write queued requests in order, spaced for a line-based console."""
@@ -324,6 +389,9 @@ class MeshCoreCollector(ObservationCollector):
                 raise SourceError("supervisor_ownership_lost", 409)
             # A radio can notify while its link is still opening.
             self._opened_at = utc_now()
+            self._stop = stop
+            if self._owner is not None:
+                self._owner.new_connection()
             async with open_link(
                 self.settings,
                 ble_recovery_allowed=(lambda: not stop.is_set() and self.admission_allowed())
@@ -362,7 +430,13 @@ class MeshCoreCollector(ObservationCollector):
                         requested = now
                         self._outbound.clear()
                         self._outbound.extend(_requests(session.retry_start))
-                    if not self._contacts_progressing(now) and now >= next_probe:
+                    managing = False
+                    if self._owner is not None:
+                        await self._owner.poll(link)
+                        managing = self._owner.active
+                        if self._name_changed and not managing:
+                            self._name_changed, next_probe = False, now
+                    if not managing and not self._contacts_progressing(now) and now >= next_probe:
                         self._outbound.extend(_requests(session.probe))
                         next_probe = float("inf")
                         started = now
@@ -393,6 +467,8 @@ class MeshCoreCollector(ObservationCollector):
                             reader = None
                         received_at = utc_now()
                         observations = await self._consume(raw, received_at)
+                        if self._owner is not None:
+                            await self._owner.answer(link, raw)
                         if follow_up := session.follow_up():
                             self._outbound.extend(follow_up)
                             requested = time.monotonic()
@@ -420,6 +496,8 @@ class MeshCoreCollector(ObservationCollector):
                         else None,
                         radio_firmware=session.firmware,
                         radio_firmware_reported_at=session.firmware_reported_at,
+                        radio_board=session.board,
+                        radio_role=session.role,
                         radio_verified_at=verified_at,
                         code=code,
                         note=note,
@@ -441,6 +519,7 @@ class MeshCoreCollector(ObservationCollector):
             # both before any await, because this task can already be canceled.
             session.close()
             self._account_session()
+            self._stop = None
             if opened is not None:
                 unread = (
                     reader is not None
@@ -455,6 +534,8 @@ class MeshCoreCollector(ObservationCollector):
                 await asyncio.gather(reader, return_exceptions=True)
             stopping.cancel()
             await asyncio.gather(stopping, return_exceptions=True)
+            if self._owner is not None:
+                await uninterrupted(self._owner.close())
             if stop.is_set():
                 self.transport_state = "stopped"
                 self.health = replace(self.health, probe_active=False)

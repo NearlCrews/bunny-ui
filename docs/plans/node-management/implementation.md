@@ -93,6 +93,18 @@ Metadata does not report whether a radio has a display. Support therefore comes 
 
 The [firmware simulator](../../../experiments/firmware-simulator/README.md#verify-a-display-timeout-change) refused a stale edit, restarted 7.2 seconds after each change, kept the value, and restored the complete original section. Tests with fictional radios cover limits, special values, untested radios, stale readings, unknown fields, a lost check, a mismatch, and a radio that never returns. The [hardware check](../../../experiments/hardware-qualification/README.md) for the display is ready and needs an owner's permission for one radio.
 
+### MeshCore names
+
+A MeshCore name uses the same routes, queue, receipts, and pages. Migration 32 accepts MeshCore radio IDs for enrollment. The radio reports its board as text, so a tested combination names the board, the complete firmware build, and the role in words.
+
+A **companion** reports its name together with its full public key. BunnyUI asks for both, compares the name with the one that the owner reviewed, sends the new name, and waits for the radio to accept it. It then asks again. Only a second report from the same key with the same name counts as verified. The firmware keeps 31 bytes and would cut a longer name without saying so, so BunnyUI refuses one. An announcement that carries a location has room for 23 bytes.
+
+The protocol gives no number to a request or its reply. BunnyUI therefore starts only while no other request waits for an answer, and it holds its own probes until the exchange ends. Packets that arrive in between are collected as usual. If the connection drops after the name was sent, the outcome is unknown, and nothing sends it again.
+
+A **repeater** is read through its console, after `get public.key` returned the expected key. The value stays read-only, because a console can be shared through a gateway and its replies name no sender. A **room server** has no connection type in BunnyUI, so its name is unavailable.
+
+To know the board of a repeater, the startup and each probe now also ask `board`. This command reads one fixed text. The list of tested MeshCore radios is empty, so no installation offers the setting yet. Fictional TCP radios cover a read, a change, a radio that drops the connection after the write, another key, a refusal, and a repeater that can only be read.
+
 ### Words and choices from the server
 
 Each setting's labels, limits, choices, and explanations live in the [server's forms](../../../backend/src/bunnyui/domain/setting_forms.py). One set of routes and one page serve every setting. The browser keeps only a title and an address for each one, so another setting costs a few bytes of JavaScript. This matters because the production bundle has little room left under its size limit.

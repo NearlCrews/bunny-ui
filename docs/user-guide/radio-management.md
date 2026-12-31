@@ -13,9 +13,11 @@ Select a radio to see its identity and the evidence behind each fact.
 
 ## Allowing name access
 
-BunnyUI can change the name of a Heltec V4 with Meshtastic 2.8.4.069a8b4 and the client role, connected by USB. That exact combination was tested on a physical radio. Other boards, firmware builds, roles, and connection types show why the name is read-only. A radio can be connected and appear here while its settings remain unavailable. MeshCore radios and radios heard through MQTT can be inspected in the fleet.
+BunnyUI can change the name of a Heltec V4 with Meshtastic 2.8.4.069a8b4 and the client role, connected by USB. That exact combination was tested on a physical radio. Other boards, firmware builds, roles, and connection types show why the name is read-only. A radio can be connected and appear here while its settings remain unavailable. Radios heard through MQTT can be inspected in the fleet.
 
-From the live Meshtastic radio’s details, open **Radio name access**. Check the radio and the named connection. If the connection is unavailable, the page explains why. When BunnyUI has verified that exact hardware, firmware, and connection, an administrator with radio command permission can choose **Allow reads and changes**. This saves permission in BunnyUI. It sends no command to the radio.
+BunnyUI can also change the name of a MeshCore companion and read the name of a MeshCore repeater. No MeshCore radio has passed the test on real hardware yet, so their names are read-only for now. The [list of tested radios](../plans/node-management/implementation.md#tested-radios) shows the current state.
+
+From the live radio’s details, open **Radio name access**. Check the radio and the named connection. If the connection is unavailable, the page explains why. When BunnyUI has verified that exact hardware, firmware, and connection, an administrator with radio command permission can choose **Allow reads and changes**. This saves permission in BunnyUI. It sends no command to the radio.
 
 The radio can keep serving a phone app or MQTT meanwhile. If the app is in the middle of saving several settings, a name read or change waits until it finishes. A request that waits longer than a minute expires without changing the radio. A name change also expires when the name that you read is more than five minutes old.
 

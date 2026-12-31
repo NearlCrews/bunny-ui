@@ -654,3 +654,29 @@ test("keeps name access read-only for a historical selection and an administrato
   ).toHaveCount(0);
   expect(checks).toBe(1);
 });
+
+test("reads a MeshCore repeater in its own words and offers no change", async ({
+  page,
+}) => {
+  const words = {
+    ...form,
+    label: "Name",
+    hint: "Use up to 31 UTF-8 bytes.",
+    saved: "Saved name",
+  };
+  const blocked = "BunnyUI can only read this setting on this radio.";
+  await fakeSetting(
+    page,
+    "name",
+    { form: words, reports: radio.name },
+    { saved: "Ridge", blocked },
+  );
+  await page.route("**/api/v1/fleet/meadow", (route) =>
+    route.fulfill({ json: { ...radio, protocol: "meshcore" } }),
+  );
+  await page.goto(home);
+  await page.getByRole("link", { name: "Radio name", exact: true }).click();
+  await expect(page.getByText("Saved name", { exact: true })).toBeVisible();
+  await expect(page.getByText(blocked)).toBeVisible();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveCount(0);
+});

@@ -242,6 +242,8 @@ def create_meshcore_collector(context: SourceCollectorContext) -> ConfiguredSour
         context.admission_allowed,
         fingerprinter=context.fingerprinter,
         bluetooth_reserved=reserved,
+        tested_radios=context.config.tested_radios,
+        saved_endpoint=context.source.settings.endpoint,
     )
 
 

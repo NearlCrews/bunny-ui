@@ -35,6 +35,7 @@ CLI_QUERIES = frozenset(
         "stats-core",
         "stats-radio",
         "stats-packets",
+        "board",
     }
 )
 
@@ -121,6 +122,7 @@ def console_response(query: str, index: int) -> bytes:
             '{"recv":5,"sent":2,"flood_tx":1,"direct_tx":1,'
             '"flood_rx":5,"direct_rx":0,"recv_errors":0}'
         ),
+        "board": "Synthetic fixture",
     }
     setting = "> " if query.startswith("get ") else ""
     return b"  -> " + setting.encode() + values[query].encode() + b"\r\n"

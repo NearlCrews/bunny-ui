@@ -54,6 +54,7 @@ CONSOLE: dict[bytes, tuple[bytes, ...]] = {
     b"stats-core\r": (b"stats-core", b'  -> {"battery_mv":4100}'),
     b"stats-radio\r": (b"stats-radio", b'  -> {"noise_floor":-112}'),
     b"stats-packets\r": (b"stats-packets", b'  -> {"recv":9}'),
+    b"board\r": (b"board", b"  -> Fictional board"),
 }
 PACKET = b"\x09\x00opaque"
 
@@ -242,7 +243,8 @@ def test_restarting_serial_repeater_recovers_on_the_same_connection(
             await eventually(lambda: worker.transport_state == "connected")
             assert harness.clock.monotonic() - started < 30
             await eventually(lambda: worker.health.received == 4)
-            assert harness.link.writes == [VERSION] * (lost + truncated) + list(CONSOLE)
+            expected = [VERSION] * (lost + truncated) + list(CONSOLE)
+            await eventually(lambda: harness.link.writes == expected)
             assert harness.link.opened == 1 and not task.done()
             assert worker.health.radio_node_id == "meshcore:" + KEY
             assert worker.health.invalid == 0 and worker.health.traffic_received == 0
