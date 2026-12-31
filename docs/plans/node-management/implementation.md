@@ -63,7 +63,7 @@ The first increment adds passive fleet routes, source and sender attribution, an
 
 The Meshtastic schema and MeshCore companion opcode inventory have executable drift checks. A fictional TCP radio exercised a read, an offline preview, one write, and a separate verification read through the HTTP API, PostgreSQL, and the registered source provider. A second integration case interrupts the connection immediately after the setter and checks that a replacement collector reports the stored outcome without replaying the write. The [pinned firmware simulator](../../../experiments/firmware-simulator/README.md#verify-a-local-radio-name-change) independently verified a rename and restoration of the complete baseline record. The firmware can normalize the owner ID as part of the setter. BunnyUI reads a legacy owner when its public key matches the connected radio's handshake and keeps renaming unavailable if the setter would change its stored ID. [Pinned firmware implementation](https://github.com/meshtastic/firmware/blob/65961e2cd524f1746e855357c1991a9d3f639892/src/modules/AdminModule.cpp#L759-L815)
 
-Physical Meshtastic settings, MeshCore writes, remote administration on hardware, and disruptive maintenance on hardware still require the corresponding qualification in the table above.
+The [table of tested radios](#tested-radios) lists what passed on hardware. A name change on a MeshCore companion, a name read or change over the mesh, and every other board, build, role, and connection type still require the corresponding qualification in the table above.
 
 The v0.1.3 baseline was 223,995 bytes initially and 2,829,713 bytes in total. The new aggregate allowance is 2,845,000 bytes. The initial limits remain 224,000 bytes raw and 80,000 gzip. Both new lazy views are checked against the existing 50,000 raw and 16,000 gzip limits. Only the bundled map worker receives an additional minification pass. The reviewed production build measured 223,524 bytes initially (77,087 gzip) and 2,840,626 bytes in total. The fleet added 15,464 bytes (6,914 gzip) beyond the initial graph and the name editor added 18,891 bytes (7,568 gzip). Those lazy graphs share code, so their sizes cannot be added to calculate the total.
 
@@ -89,9 +89,9 @@ The setting is `config.display.screen_on_secs`. The pinned firmware compares the
 
 A change therefore ends in two connections. The first one reads the complete section, compares its revision, changes only the timeout, and sends the section. When the radio accepts it, the receipt becomes `restarting` and keeps a digest of the section that the radio should report. A later connection, at least ten seconds after the acceptance, reads the section and compares the digest. A match is verified. A difference is rejected as a mismatch, and the receipt shows the value that the radio reported. After three minutes without a reading, the outcome is unknown. A lost check can be repeated. The write never is.
 
-Metadata does not report whether a radio has a display. Support therefore comes only from the tested list, the `display` part of `TESTED_RADIOS`, which also records what a zero means on that build. **That part is empty**, so no installation offers the setting yet.
+Metadata does not report whether a radio has a display. Support therefore comes only from the tested list, the `display` part of `TESTED_RADIOS`, which also records what a zero means on that build. One [tested combination](#tested-radios) offers the setting.
 
-The [firmware simulator](../../../experiments/firmware-simulator/README.md#verify-a-display-timeout-change) refused a stale edit, restarted 7.2 seconds after each change, kept the value, and restored the complete original section. Tests with fictional radios cover limits, special values, untested radios, stale readings, unknown fields, a lost check, a mismatch, and a radio that never returns. The [hardware check](../../../experiments/hardware-qualification/README.md) for the display is ready and needs an owner's permission for one radio.
+The [firmware simulator](../../../experiments/firmware-simulator/README.md#verify-a-display-timeout-change) refused a stale edit, restarted 7.2 seconds after each change, kept the value, and restored the complete original section. Tests with fictional radios cover limits, special values, untested radios, stale readings, unknown fields, a lost check, a mismatch, and a radio that never returns. A Heltec V4 then passed the [hardware check](#tested-radios).
 
 ### MeshCore names
 
@@ -103,7 +103,7 @@ The protocol gives no number to a request or its reply. BunnyUI therefore starts
 
 A **repeater** is read through its console, after `get public.key` returned the expected key. The value stays read-only, because a console can be shared through a gateway and its replies name no sender. A **room server** has no connection type in BunnyUI, so its name is unavailable.
 
-To know the board of a repeater, the startup and each probe now also ask `board`. This command reads one fixed text. The list of tested MeshCore radios is empty, so no installation offers the setting yet. Fictional TCP radios cover a read, a change, a radio that drops the connection after the write, another key, a refusal, and a repeater that can only be read.
+To know the board of a repeater, the startup and each probe now also ask `board`. This command reads one fixed text. One repeater has passed the [hardware check](#tested-radios). No companion has, so their names stay read-only. Fictional TCP radios cover a read, a change, a radio that drops the connection after the write, another key, a refusal, and a repeater that can only be read.
 
 ### Remote names
 
@@ -126,13 +126,13 @@ The [firmware simulator](../../../experiments/firmware-simulator/README.md#verif
 
 ### Settings that can cut off access
 
-Two settings of a connected Meshtastic radio can take it off its mesh or stop it: the modem preset, and a restart. Each one has its own enrollment and its own part in the list of tested radios. **Both parts are empty**, so no installation offers them yet.
+Two settings of a connected Meshtastic radio can take it off its mesh or stop it: the modem preset, and a restart. Each one has its own enrollment and its own part in the list of tested radios. One [tested combination](#tested-radios) offers both.
 
 Both need more than a click. The access page and the confirmation say what stops working and how to get the radio back. The person then types the last four characters of the radio's ID. The server checks that text and refuses the change without it, so a script cannot send one by accident.
 
-**Modem preset.** The setting is `config.lora.modem_preset`. BunnyUI offers Long Moderate, Long Fast, Medium Slow, Medium Fast, Short Slow, and Short Fast. It offers no turbo preset, because some regions do not allow one, and neither of the two deprecated ones. A radio with its own bandwidth and spreading factor, or with a preset that belongs to one region, can only be read. The firmware would move such a radio to another region together with the preset. The firmware applies a new preset at once and without a restart. BunnyUI reads the complete LoRa section, compares its revision, changes one field, and reads the section again on the same connection. Any other difference, such as a corrected region, is a mismatch. If the connection drops after the write, the outcome is unknown, and a new read shows the preset that the radio kept.
+**Modem preset.** The setting is `config.lora.modem_preset`. BunnyUI offers Long Moderate, Long Fast, Medium Slow, Medium Fast, Short Slow, and Short Fast. It offers no turbo preset, because some regions do not allow one, and neither of the two deprecated ones. A radio with any other preset, or with its own bandwidth and spreading factor, can only be read. BunnyUI could not bring such a radio back to its mesh. The firmware also changes the region together with a preset that belongs to one region. The firmware applies a new preset at once and without a restart. BunnyUI reads the complete LoRa section, compares its revision, changes one field, and reads the section again on the same connection. Any other difference, such as a corrected region, is a mismatch. If the connection drops after the write, the outcome is unknown, and a new read shows the preset that the radio kept.
 
-**Restart.** The value is the number of starts that the radio counted. The radio reports it when a connection opens. A restart asks for the next number, and the receipt stays `restarting` until a later connection to the same radio reports at least that number. A connection that returns with the old number proves no restart, and the request is rejected. If another radio answers on the port, nothing settles, and the outcome is unknown after three minutes. Some builds do not count starts, including the simulated one. BunnyUI can then only show that, because it could not confirm the result.
+**Restart.** The value is the number of starts that the radio counted. The radio reports it when a connection opens. A restart asks for the next number, and the receipt stays `restarting` until a later connection to the same radio reports at least that number. A connection that returns with the old number proves no restart, and the request is rejected. Some boards keep their USB connection open while they restart, and then stay silent. BunnyUI therefore asks the radio for its state again 15 seconds after the first check, notices the new start, and connects again. If another radio answers on the port, nothing settles, and the outcome is unknown after three minutes. Some builds do not count starts, including the simulated one. BunnyUI can then only show that, because it could not confirm the result.
 
 | If this happens | How the owner gets the radio back |
 | --- | --- |
@@ -162,7 +162,23 @@ BunnyUI ships a list of tested combinations in `TESTED_RADIOS`, with a part for 
 | Board | Firmware | Role | Connection | Operation | Result |
 | --- | --- | --- | --- | --- | --- |
 | Heltec V4 | 2.8.4.069a8b4 | Client | USB | Read and change the long name | Passed on 2026-12-30 |
+| Heltec V4 | 2.8.4.069a8b4 | Client | USB | Read and change the display timeout | Passed on 2026-12-31 |
+| Heltec V4 | 2.8.4.069a8b4 | Client | USB | Read and change the modem preset | Passed on 2026-12-31 |
+| Heltec V4 | 2.8.4.069a8b4 | Client | USB | Restart | Passed on 2026-12-31 |
+| RAK 3401 | MeshCore v1.19.0-a292187 | Repeater | USB | Read the name | Passed on 2026-12-31 |
 
-The [hardware check](../../../experiments/hardware-qualification/README.md) used the HTTP API, PostgreSQL, and the production collector. It read the name, previewed and applied a temporary one, confirmed it on the radio, and restored the original over a second connection. The owner record and all 36 configuration, module, and channel sections matched the private baseline afterward. The USB connection stayed open for 20 seconds after each change, although this firmware also restarts after one. Radios with an older owner ID, other builds, TCP, and Bluetooth remain untested on hardware.
+The [hardware checks](../../../experiments/hardware-qualification/README.md) used the HTTP API, PostgreSQL, and the production collector. The name check read the name, previewed and applied a temporary one, confirmed it on the radio, and restored the original over a second connection. The owner record and all 36 configuration, module, and channel sections matched the private baseline afterward. The USB connection stayed open for 20 seconds after each change, although this firmware also restarts after one.
+
+The other Meshtastic checks compared the same record and sections, and found no difference:
+
+- **Display timeout:** 600 seconds to 45, and back. BunnyUI noticed each restart after about 19 seconds and confirmed each value within 28.
+- **Modem preset:** Long Fast to Medium Fast, and back. The radio confirmed each change after 2 seconds and did not restart.
+- **Restart:** BunnyUI confirmed the new start after 29 seconds.
+
+The repeater check read the name through its console, compared it with a direct reading, and confirmed that BunnyUI refuses to change it.
+
+Still untested on hardware are a name over the mesh, MeshCore companions, radios with an older owner ID, other boards and builds, TCP, and Bluetooth.
 
 The check exposed a defect in container installations. The collector opened a USB port by its mapped path, while the enrollment named the saved path, so a queued read could never start. Both now use the saved path, and an integration case covers a mapped port.
+
+The later checks exposed two more. A radio with a preset that BunnyUI does not offer, such as Long Turbo, could be changed and not set back. BunnyUI now only reads such a preset. A restart also stayed unnoticed for up to a minute, because the USB connection of the Heltec V4 stays open. The second probe described under [settings that can cut off access](#settings-that-can-cut-off-access) finds it sooner.

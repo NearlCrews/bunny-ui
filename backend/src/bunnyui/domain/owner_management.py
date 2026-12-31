@@ -68,10 +68,16 @@ type TestedRadios = Mapping[RadioSetting, Mapping[OwnerQualification, int | None
 
 # Add a combination only after its hardware acceptance run. The compatibility table in
 # docs/plans/node-management/implementation.md records each run.
+_HELTEC_V4_CLIENT = OwnerQualification("serial", 110, "2.8.4.069a8b4", 0)
 TESTED_RADIOS: TestedRadios = {
     "name": {
-        OwnerQualification("serial", 110, "2.8.4.069a8b4", 0): None,  # Heltec V4, client
+        _HELTEC_V4_CLIENT: None,
+        # BunnyUI only reads the name of a repeater.
+        OwnerQualification("serial", "RAK 3401", "v1.19.0-a292187", "repeater"): None,
     },
+    "display": {_HELTEC_V4_CLIENT: 600},
+    "preset": {_HELTEC_V4_CLIENT: None},
+    "restart": {_HELTEC_V4_CLIENT: None},
 }
 
 

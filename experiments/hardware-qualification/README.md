@@ -1,11 +1,14 @@
 # Check setting changes on a physical radio
 
-These checks run one setting's workflow on one Meshtastic radio over USB, and restore the original value. Get the owner's permission for that radio and that setting first.
+These checks run one setting's workflow on one radio over USB, and restore the original value. Get the owner's permission for that radio and that setting first.
 
 | Check | What it does to the radio |
 | --- | --- |
-| `owner_name.py` | Changes the long name for less than a minute. The radio announces both names to its mesh. |
-| `display_timeout.py` | Changes how long the display stays on to 45 seconds, and back. The radio restarts after each change and hears nothing meanwhile. |
+| `owner_name` | Changes the long name for less than a minute. The radio announces both names to its mesh. |
+| `display_timeout` | Changes how long the display stays on to 45 seconds, and back. The radio restarts after each change and hears nothing meanwhile. |
+| `modem_preset` | Moves the radio to Medium Fast for less than a minute, and back. The radio leaves its mesh meanwhile. |
+| `restart` | Restarts the radio once. It hears nothing meanwhile. |
+| `meshcore_name` | Reads the name of a MeshCore repeater. It changes nothing. |
 
 ## Before you start
 
@@ -15,10 +18,10 @@ These checks run one setting's workflow on one Meshtastic radio over USB, and re
 
 ## Run it
 
-Start with `--read-only`. It saves the baseline and prints the board, firmware, and role without writing to the radio. Both checks take the same options.
+Start with `--read-only`. It saves the baseline and prints the board, firmware, and role without writing to the radio. The Meshtastic checks take the same options. `meshcore_name` takes only `--port`, `--pause-container`, and `--read-only`, and keeps no baseline.
 
 ```sh
-uv run --locked python experiments/hardware-qualification/owner_name.py \
+uv run --locked python experiments/hardware-qualification owner_name \
   --port /dev/serial/by-id/usb-EXAMPLE-if00 \
   --expect-name "Fictional Meadow" \
   --private-dir ~/.local/state/bunny-ui-qualification/meadow \
@@ -28,5 +31,9 @@ uv run --locked python experiments/hardware-qualification/owner_name.py \
 The run stops before any write if the radio reports another name, or if its stored owner ID would change with the name. Repeat the command without `--read-only` for the complete check. It renames the radio, confirms the name on the radio, restores the original over a new connection, and compares every settings section with the baseline. If the workflow stops halfway, the script restores the name directly.
 
 The display check follows the same order. It also requires the radio to restart after each change, and confirms the timeout over the next connection. Watch the screen during the run to confirm that it turns off after 45 seconds, because the radio reports only the saved value.
+
+The preset check needs a radio with a preset that BunnyUI offers, and stops before any write on another one. It also confirms that the radio does not restart. Use `--temporary-preset` if the radio already has Medium Fast. The restart check has nothing to restore, so it only compares the radio with the baseline.
+
+The repeater check compares the name from BunnyUI with a direct reading, and confirms that a change is refused.
 
 A `passed` result qualifies only the printed connection type, board, firmware, and role. Add it to the part of `TESTED_RADIOS` for that setting, a display result with the duration that its firmware uses for a zero, and to the [table of tested radios](../../docs/plans/node-management/implementation.md#tested-radios). Never commit the baseline, node ID, or serial number.

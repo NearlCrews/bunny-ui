@@ -15,7 +15,7 @@ Select a radio to see its identity and the evidence behind each fact.
 
 BunnyUI can change the name of a Heltec V4 with Meshtastic 2.8.4.069a8b4 and the client role, connected by USB. That exact combination was tested on a physical radio. Other boards, firmware builds, roles, and connection types show why the name is read-only. A radio can be connected and appear here while its settings remain unavailable. Radios heard through MQTT can be inspected in the fleet.
 
-BunnyUI can also change the name of a MeshCore companion and read the name of a MeshCore repeater. No MeshCore radio has passed the test on real hardware yet, so their names are read-only for now. The [list of tested radios](../plans/node-management/implementation.md#tested-radios) shows the current state.
+BunnyUI can also read the name of a MeshCore repeater. This was tested on a RAK 3401 with MeshCore v1.19.0-a292187, connected by USB. It can change the name of a MeshCore companion too, but no companion has passed the test on real hardware yet, so their names are read-only for now. The [list of tested radios](../plans/node-management/implementation.md#tested-radios) shows the current state.
 
 From the live radio’s details, open **Radio name access**. Check the radio and the named connection. If the connection is unavailable, the page explains why. When BunnyUI has verified that exact hardware, firmware, and connection, an administrator with radio command permission can choose **Allow reads and changes**. This saves permission in BunnyUI. It sends no command to the radio.
 
@@ -46,9 +46,9 @@ A request over the mesh uses airtime and can take two minutes. A radio that is o
 
 ## Changing the display timeout
 
-The display timeout is how long the radio’s screen stays on. BunnyUI can read and change it, but no radio has passed the test on real hardware yet. Until one does, radio details show no **Display timeout** link. The [list of tested radios](../plans/node-management/implementation.md#tested-radios) shows the current state.
+The display timeout is how long the radio’s screen stays on. BunnyUI can read and change it on the Heltec V4 combination that was tested for names. Details of other radios show no **Display timeout** link. The [list of tested radios](../plans/node-management/implementation.md#tested-radios) shows the current state.
 
-On a tested radio, the steps match a name change:
+The steps match a name change:
 
 1. Open **Display timeout access** and choose **Allow reads and changes**. Name access does not include this permission.
 2. Return to the radio’s details, and choose **Display timeout → Read timeout from radio**.
@@ -61,11 +61,11 @@ The radio restarts to apply the change. It hears and sends nothing until it is b
 
 ## Changing the modem preset or restarting a radio
 
-These two changes can take a radio off its mesh or stop it for a moment. No radio has passed their tests on real hardware yet. Until one does, radio details show no **Modem preset** or **Restart** link. The [list of tested radios](../plans/node-management/implementation.md#tested-radios) shows the current state.
+These two changes can take a radio off its mesh or stop it for a moment. They work on the Heltec V4 combination that was tested for names. Details of other radios show no **Modem preset** or **Restart** link. The [list of tested radios](../plans/node-management/implementation.md#tested-radios) shows the current state.
 
 Each one has its own access page. The confirmation says what stops working and how to get the radio back. To continue, type the last four characters of the radio’s ID.
 
-**Modem preset.** All radios of one mesh need the same preset. After a change, the radio hears only radios with the new preset. The connection to BunnyUI keeps working, because it does not use the radio path. To return to the mesh, choose the earlier preset again. If you want to move a whole mesh, change the radios that you reach over the mesh first, and the connected radio last.
+**Modem preset.** All radios of one mesh need the same preset. After a change, the radio hears only radios with the new preset. The connection to BunnyUI keeps working, because it does not use the radio path. To return to the mesh, choose the earlier preset again. BunnyUI can only read a preset that it does not offer, such as Long Turbo, because it could not set the radio back to it. If you want to move a whole mesh, change the radios that you reach over the mesh first, and the connected radio last.
 
 **Restart.** The radio keeps its settings. It hears and sends nothing until it is back, usually within a minute. BunnyUI connects again and checks that the radio counted a new start. If the radio does not come back, disconnect its power and its cable, wait a few seconds, and connect them again. If it then has another port, choose that port in the settings of the connection.
 

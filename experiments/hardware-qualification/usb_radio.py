@@ -10,65 +10,54 @@ import contextlib
 import json
 import os
 import subprocess
-import sys
 import time
 from collections.abc import AsyncGenerator, Callable, Coroutine, Generator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [
-    str(ROOT / path)
-    for path in (
-        ".",
-        "backend/src",
-        "plugins/meshtastic",
-        "plugins/meshtastic_mqtt",
-        "plugins/meshtastic_direct",
-        "plugins/radio_io",
-        "plugins/meshcore",
-        "plugins/fixture",
-        # The test support imports its neighbors by their short names.
-        "backend/tests",
-    )
-]
-
-from bunnyui.domain.direct_sources import DirectSettings  # noqa: E402
-from bunnyui.domain.owner_management import OwnerQualification  # noqa: E402
-from bunnyui.domain.setting_exchange import ExchangeResult  # noqa: E402
-from bunnyui.domain.sources import mesh_node_id  # noqa: E402
-from bunnyui.runtime.composition import compose  # noqa: E402
-from bunnyui.runtime.config import Config  # noqa: E402
-from bunnyui.runtime.direct_source import DirectCollector  # noqa: E402
-from bunnyui.runtime.source_providers import SourceCollectorContext  # noqa: E402
-from bunnyui.runtime.spool import ObservationSpool  # noqa: E402
-from bunnyui.security.observation_fingerprints import HmacObservationFingerprinter  # noqa: E402
-from bunnyui.security.secrets import HpkeSecretOpener, MappingPrivateKeys  # noqa: E402
-from bunnyui.services.sources import SourceService  # noqa: E402
-from bunnyui.storage.database import Database  # noqa: E402
-from bunnyui.storage.models import RuntimeState  # noqa: E402
-from bunnyui.storage.source_runtime import SourceRuntimeRepository  # noqa: E402
-from bunnyui.storage.sources import PostgresSourceRepository  # noqa: E402
-from bunnyui_meshtastic.generated.meshtastic import (  # noqa: E402
+from bunnyui.domain.direct_sources import DirectSettings
+from bunnyui.domain.owner_management import (
+    RESTARTING_SETTINGS,
+    OwnerQualification,
+    RadioSetting,
+)
+from bunnyui.domain.setting_exchange import ExchangeResult
+from bunnyui.domain.sources import mesh_node_id
+from bunnyui.runtime.composition import compose
+from bunnyui.runtime.config import Config
+from bunnyui.runtime.direct_source import DirectCollector
+from bunnyui.runtime.source_providers import SourceCollectorContext
+from bunnyui.runtime.spool import ObservationSpool
+from bunnyui.security.observation_fingerprints import HmacObservationFingerprinter
+from bunnyui.security.secrets import HpkeSecretOpener, MappingPrivateKeys
+from bunnyui.services.sources import SourceService
+from bunnyui.storage.database import Database
+from bunnyui.storage.models import RuntimeState
+from bunnyui.storage.source_runtime import SourceRuntimeRepository
+from bunnyui.storage.sources import PostgresSourceRepository
+from bunnyui_meshtastic.generated.meshtastic import (
     admin_pb2,
     config_pb2,
     mesh_pb2,
     portnums_pb2,
 )
-from bunnyui_meshtastic.identify import ONLY_CONFIGURATION, IdentityReader  # noqa: E402
-from bunnyui_meshtastic.local_exchange import LocalExchange  # noqa: E402
-from bunnyui_meshtastic.local_owner import LocalOwnerExchange  # noqa: E402
-from bunnyui_meshtastic_direct.transport import RadioLink, RadioTransportError, open_link  # noqa: E402
+from bunnyui_meshtastic.identify import ONLY_CONFIGURATION, IdentityReader
+from bunnyui_meshtastic.local_exchange import LocalExchange
+from bunnyui_meshtastic.local_owner import LocalOwnerExchange
+from bunnyui_meshtastic.local_section import LocalSectionExchange
+from bunnyui_meshtastic_direct.transport import RadioLink, RadioTransportError, open_link
 
-from backend.tests.conftest import isolated_database  # noqa: E402
-from backend.tests.direct.test_owner_integration import enroll, post, receipt  # noqa: E402
-from backend.tests.direct.test_runtime import OBSERVATION_KEY, eventually, project, running  # noqa: E402
-from backend.tests.history_api.support import Harness, open_harness  # noqa: E402
+from backend.tests.conftest import isolated_database
+from backend.tests.direct.test_owner_integration import enroll, post, receipt
+from backend.tests.direct.test_runtime import OBSERVATION_KEY, eventually, project, running
+from backend.tests.history_api.support import ORIGIN, Harness, open_harness
 
-__all__ = ["Harness", "open_harness", "post", "receipt"]
+__all__ = ["ORIGIN", "Harness", "open_harness", "post", "receipt"]
 
 SOURCE = "qualification-source"
 UNKNOWN_NODE = "!00000001"
@@ -230,7 +219,12 @@ class Workflow:
             database.engine.url,
             "fixture",
             fixture_mode=False,
-            tested_radios={"name": {tested: None}, "display": {tested: DEFAULT_SECONDS}},
+            tested_radios={
+                "name": {tested: None},
+                "display": {tested: DEFAULT_SECONDS},
+                "preset": {tested: None},
+                "restart": {tested: None},
+            },
             serial_devices=(port,),
         )
         self.services = compose(self.config, database)
@@ -285,6 +279,140 @@ class Workflow:
             if not harness.read(base + "/enrollment")["enrolled"]:
                 enroll(harness, base, True)
             yield task
+
+
+async def settled(harness: Harness, path: str, states: set[str]) -> dict[str, Any]:
+    """Wait until the receipt leaves these states, within the request limit of the API."""
+    deadline = time.monotonic() + 60
+    while (receipt := harness.read(path))["state"] in states:
+        assert time.monotonic() < deadline, f"The change is still {receipt['state']}"
+        await asyncio.sleep(1)
+    return receipt
+
+
+async def change(
+    workflow: Workflow,
+    harness: Harness,
+    setting: RadioSetting,
+    before: int | None,
+    after: int | None,
+) -> dict[str, float]:
+    """Read, preview, apply, and confirm one setting. A restart counts from the read itself."""
+    base = f"{workflow.base}/settings/{setting}"
+    async with workflow.connected(harness, base) as task:
+        read = await receipt(harness, post(harness, base + "/reads", {"source_id": SOURCE}, 202))
+        assert read["state"] == "verified", (read["state"], read["code"])
+        saved_value = read["reading"]["value"]
+        assert read["reading"]["blocked"] is None, read["reading"]["blocked"]
+        assert before is None or saved_value == before, "The radio reports another value"
+        wanted = saved_value + 1 if after is None else after
+        edit = {
+            "source_id": SOURCE,
+            "revision": read["reading"]["revision"],
+            "value": wanted,
+        }
+        preview = post(harness, base + "/previews", edit, 200)
+        assert (preview["before"], preview["after"]) == (saved_value, wanted)
+        confirm = harness.read(base)["form"]["confirm"]
+        if confirm is not None:
+            refused = post(harness, base + "/changes", edit, 422)
+            assert refused["code"] == "owner_confirmation_required"
+            edit["confirmation"] = confirm
+        applying = time.monotonic()
+        job = post(harness, base + "/changes", edit, 202)
+        path = "/management/operations/" + job["id"]
+        moving = {"queued", "reading", "writing", "checking"}
+        if setting not in RESTARTING_SETTINGS:
+            saved = await settled(harness, path, moving)
+            assert saved["state"] == "verified", (saved["state"], saved["code"])
+            assert saved["reading"]["value"] == wanted
+            confirmed = time.monotonic()
+            # The firmware must not restart later either, so watch for longer than its delay.
+            await asyncio.wait({task}, timeout=15)
+            assert not task.done(), "The connection ended after the change"
+            return {"confirm_seconds": round(confirmed - applying, 1)}
+        accepted = await settled(harness, path, moving)
+        assert accepted["state"] == "restarting", (accepted["state"], accepted["code"])
+        await asyncio.wait({task}, timeout=RESTART_SECONDS)
+        assert task.done(), "The radio did not restart"
+        restarted = time.monotonic()
+    await asyncio.sleep(2)
+    async with workflow.connected(harness, base):
+        saved = await settled(harness, path, {"restarting"})
+        assert saved["state"] == "verified", (saved["state"], saved["code"])
+        value = saved["reading"]["value"]
+        # Opening the port can start some boards once more.
+        assert value >= wanted if setting == "restart" else value == wanted
+        return {
+            "restarted_after_seconds": round(restarted - applying, 1),
+            "confirm_seconds": round(time.monotonic() - applying, 1),
+        }
+
+
+async def put_section_back(
+    port: str,
+    original: Radio,
+    kind: type[LocalSectionExchange[Any]],
+    saved: Callable[[Radio], int],
+) -> bool:
+    """Restore one setting directly if the workflow could not. Return whether it had to."""
+    async with direct(port) as link:
+        now = await inspect(link)
+        if now.node != original.node:
+            raise SystemExit("Another radio answered on this port. Nothing was written.")
+        if saved(now) == saved(original):
+            return False
+        key = os.urandom(32)
+        read = await exchange(link, now, kind(original.node, revision_key=key))
+        result = await exchange(
+            link,
+            now,
+            kind(
+                original.node,
+                revision_key=key,
+                expected_revision=read.revision,
+                value=saved(original),
+            ),
+        )
+        if result.state not in {"restarting", "verified"}:
+            raise SystemExit("RESTORE FAILED. Set the original value in the Meshtastic app.")
+    if result.state == "restarting":
+        # The comparison that follows has to read the radio after its restart.
+        await asyncio.sleep(15)
+    return True
+
+
+async def change_and_restore(
+    args: argparse.Namespace,
+    database: Database,
+    directory: Path,
+    setting: RadioSetting,
+    kind: type[LocalSectionExchange[Any]],
+    saved: Callable[[Radio], int],
+    temporary: int,
+) -> dict[str, object]:
+    """Try another value of one setting, restore the original, and compare the whole radio."""
+    before, report = await baseline(args)
+    original = saved(before)
+    report["saved_value"] = original
+    if args.read_only:
+        return {**report, "result": "read only"}
+    if original == temporary:
+        raise SystemExit("Choose another temporary value. Nothing was written.")
+    try:
+        workflow = Workflow(database, args.port, before, directory)
+        with open_harness(
+            database, owner_management_service=workflow.services.owner_management
+        ) as harness:
+            report["change"] = await change(workflow, harness, setting, original, temporary)
+            report["restore"] = await change(workflow, harness, setting, temporary, original)
+    finally:
+        await asyncio.sleep(1)
+        report["restored_directly"] = await retry(
+            partial(put_section_back, args.port, before, kind, saved)
+        )
+    await compare(args, before, report)
+    return report
 
 
 async def retry(action: Callable[[], Coroutine[None, None, bool]]) -> bool:
