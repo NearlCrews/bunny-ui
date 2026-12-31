@@ -222,6 +222,11 @@ export function prepareScene(scene: Scene, mode: RenderMode) {
     }
     candidates = [...ordinary.values()];
   }
+  // The choices hide lines, and the legend says out of how many.
+  const known =
+    mode === "map" && eligible.length < compatible.length
+      ? mergeLines(compatible)
+      : candidates;
   const showsAll =
     scene.showAllLinks ??
     candidates.filter(drawable).length <=
@@ -256,8 +261,12 @@ export function prepareScene(scene: Scene, mode: RenderMode) {
     (node) => !hasPosition(node),
   ).length;
   const isolated = index.size - connected.size;
+  const hasOwn = scene.nodes.some((node) => node.own);
+  const chosenLines = hasOwn
+    ? " of your own radio and the one that you chose"
+    : " of the radio or link that you chose";
   const messages = [
-    `Showing ${links.length.toLocaleString()} of ${count(available.length, "line", "lines")}${showsAll ? "" : " of your own radio and the one that you chose"}, at most ${edgeLimit.toLocaleString()} at a time.`,
+    `Showing ${links.length.toLocaleString()} of ${count(available.length, "line", "lines")}${showsAll ? "" : chosenLines}, at most ${edgeLimit.toLocaleString()} at a time.`,
   ];
   if (available.length > edgeLimit)
     messages.push("Filter the radios to see the other lines.");
@@ -296,9 +305,8 @@ export function prepareScene(scene: Scene, mode: RenderMode) {
     leftOut: index.size - nodes.length,
     incompatible,
     showsAll,
-    /** Before the limit of lines at a time. */
-    drawableLinkCount: available.length,
-    hasOwn: scene.nodes.some((node) => node.own),
+    drawableLinkCount: known.filter(drawable).length,
+    hasOwn,
     message: messages.join(" "),
   };
 }

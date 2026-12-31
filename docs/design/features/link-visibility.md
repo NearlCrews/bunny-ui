@@ -41,7 +41,7 @@ Age the directional evidence that determines the line. Use the report that suppl
 | Direct or gateway reception         | 1 hour                                | 2 hours                            |
 | Reported neighbor, interval known   | One reported interval plus 30 minutes | Two reported intervals plus 1 hour |
 | Reported neighbor, interval unknown | 6½ hours                              | 13 hours                           |
-| Traceroute hop, including MQTT      | 12 hours                              | 24 hours                           |
+| Traceroute hop by radio             | 12 hours                              | 24 hours                           |
 
 Use full opacity until halfway through the freshness window, then reduce it linearly to 72% at the existing stale threshold. For example, a neighbor reporting every four hours starts fading at four and a half hours and reaches the floor at nine hours. At that floor, the least contrasting of the measured theme pairings is 3.65:1 against the opaque casing. Leave the stroke at the floor while its evidence remains in the chosen time range. During packet playback, cap the stroke at the playback opacity and use the same floor. Width continues to represent signal throughout the fade.
 

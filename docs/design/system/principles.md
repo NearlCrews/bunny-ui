@@ -162,10 +162,10 @@ BunnyUI reports what radios heard. A simple sentence must be as true as the deta
 
 | Color | It means | It never means |
 | --- | --- | --- |
-| Jade | You can select this, or it is selected. On the map also: heard lately, or a line of the radio you opened | Healthy, or approved |
+| Jade | You can select this, or it is selected. On the map also: heard lately, or a line of your own radio or the radio you opened | Healthy, or approved |
 | Amber | This needs a look | A kind of radio |
 | Red | It failed, or it will delete something | A weak signal |
-| White, or black in the light theme | Your own radio and its lines | Anything else on the map |
+| White, or black in the light theme | Your own radio | Anything else on the map |
 | Blue | A line between other radios. On the map also: water | A protocol |
 | Orange | A traceroute | This needs a look |
 | Gray | Supporting text, or old information | Switched off, without a word that says so |

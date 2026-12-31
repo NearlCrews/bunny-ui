@@ -4,6 +4,7 @@ import { rendererFixture } from "./fixtures";
 import { lineStrength } from "./link-signal";
 import {
   formatMapLabel,
+  labelTop,
   linkData,
   mapLabelLimit,
   placeMapLabels,
@@ -565,8 +566,13 @@ describe("renderer evidence admission", () => {
     const large = graph(graphLineLimit + 1);
     const hidden = prepareScene(large, "topology");
     expect(hidden.links).toEqual([]);
-    expect(hidden).toMatchObject({ showsAll: false, drawableLinkCount: 0 });
-    expect(hidden.message).toContain("of your own radio and the one that");
+    expect(hidden).toMatchObject({
+      showsAll: false,
+      drawableLinkCount: 501,
+    });
+    expect(hidden.message).toContain(
+      "Showing 0 of 0 lines of the radio or link that you chose, at most",
+    );
     const shown = prepareScene({ ...large, showAllLinks: true }, "topology");
     expect(shown.links).toHaveLength(501);
     const chosen = prepareScene({ ...large, selected: "a" }, "topology");
@@ -821,6 +827,19 @@ describe("lines and names beside groups", () => {
     expect(stepAside(mark, 30, [mark])).toEqual([0, -30]);
   });
 
+  it("puts a name above its marker at the lower edge, and leaves it out without room", () => {
+    const current = { ...scene, nodes: [at("low", 0)], links: [] };
+    const place = (y: number, height: number) =>
+      placeMapLabels(
+        rankMapLabels(current, prepareScene(current, "map")),
+        () => ({ x: 200, y }),
+        { width: 400, height },
+      ).map((name) => labelTop(name));
+    expect(place(200, 400)).toEqual([14]);
+    expect(place(390, 400)).toEqual([-38]);
+    expect(place(30, 60)).toEqual([]);
+  });
+
   it("never lets a name cover a marker that must stay visible", () => {
     const own = { ...at("own", 0), own: true };
     // The name below this marker would lie over the own one.
@@ -834,10 +853,13 @@ describe("lines and names beside groups", () => {
         rankMapLabels(current, prepareScene(current, "map")),
         (longitude, latitude) => ({ x: 200 + longitude, y: 200 - latitude }),
         { width: 400, height: 400 },
-      ).map(({ id }) => id);
+      ).map(({ id, above = false }) => [id, above]);
     };
-    expect(names([own, above])).toEqual(["own"]);
-    expect(names([above])).toEqual(["above"]);
+    expect(names([own, above])).toEqual([
+      ["own", false],
+      ["above", true],
+    ]);
+    expect(names([above])).toEqual([["above", false]]);
   });
 });
 
@@ -949,6 +971,17 @@ describe("geographic map traffic visibility", () => {
     expect(prepareScene(shown, "map").links.map(({ id }) => id)).toEqual(
       prepareScene(baseScene, "map").links.map(({ id }) => id),
     );
+  });
+
+  it("counts each known pair once, also when a switch hides its line", () => {
+    const count = (trafficVisibility: Scene["trafficVisibility"]) =>
+      prepareScene({ ...baseScene, trafficVisibility }, "map")
+        .drawableLinkCount;
+    const known = count({ radio: true, mqtt: true });
+    expect(known).toBeGreaterThan(0);
+    expect(count({ radio: true, mqtt: false })).toBe(known);
+    expect(count({ radio: false, mqtt: true })).toBe(known);
+    expect(count({ radio: false, mqtt: false })).toBe(known);
   });
 
   it("does not alter topology mode when trafficVisibility is set", () => {
@@ -1117,7 +1150,8 @@ describe("all known connections", () => {
           mesh(lines - 1, choice),
           mode,
         );
-        expect(drawableLinkCount).toBe(links.length);
+        // The legend says how many of all these lines are drawn.
+        expect(drawableLinkCount).toBe(lines);
         return [links.length, showsAll];
       };
       expect(shown(limit, null)).toEqual([limit, true]);

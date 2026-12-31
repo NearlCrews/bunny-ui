@@ -140,6 +140,14 @@
     inset-block-end: calc(100% + var(--space-3));
     inset-inline-end: auto;
   }
+  /* This menu stands at the top, so what it opens goes below it. */
+  .renderer-tools-menu .renderer-controls [data-tip]::after {
+    inset-block: 100% auto;
+    inset-inline: 0 auto;
+  }
+  .renderer-tools-menu .renderer-pan {
+    inset-block: calc(100% + var(--space-3)) auto;
+  }
 }
 /* Here only the places stand below the map. Keep the disclosure above its row. */
 @media (max-width: 47.999rem) and (max-height: 31.999rem) {

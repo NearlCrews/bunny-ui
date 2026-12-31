@@ -24,7 +24,7 @@ Each value is the lowest one over all backgrounds of its pair. The generator ref
 | Selection mark | 4.23:1 on `map.water` | 7.64:1 on `map.water` | 3:1 |
 | Own radio marker | 10.88:1 on `map.water` | 11.79:1 on `map.water` | 3:1 |
 | Radio marker | 4.23:1 on `map.water` | 7.64:1 on `map.water` | 3:1 |
-| Line of the person's own radio | 10.88:1 on `map.water` | 8.64:1 on `map.road` | 3:1 |
+| Line of the person's own radio | 6.62:1 on `map.water` | 4.84:1 on `map.road` | 3:1 |
 | Line of the radio that is open | 4.23:1 on `map.water` | 5.59:1 on `map.road` | 3:1 |
 | Line between other radios | 6.97:1 on `map.water` | 3.06:1 on `map.road` | 3:1 |
 | Line of a traceroute | 3.32:1 on `map.water` | 3.61:1 on `map.road` | 3:1 |

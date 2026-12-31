@@ -191,6 +191,8 @@ export function routeWords(
 export interface HopSignal {
   text: string;
   mqtt: boolean;
+  /** A radio at one end is not named, so the map draws a question there. */
+  unnamed: boolean;
 }
 
 /** The signal of each hop of one direction. One hop needs no names. */
@@ -202,10 +204,20 @@ export function routeSignals(
   const signals = route.snr_db ?? [];
   const overMqtt = (index: number): boolean => route.mqtt?.[index] === true;
   if (!signals.some((snr, index) => snr !== null || overMqtt(index)))
-    return [{ text: "Signal unknown", mqtt: false }];
+    return [
+      {
+        text: "Signal unknown",
+        mqtt: false,
+        unnamed: route.nodes.includes(null),
+      },
+    ];
   if (signals.length === 1)
     return [
-      { text: sentenceCase(signalWords(signals[0] ?? null)), mqtt: false },
+      {
+        text: sentenceCase(signalWords(signals[0] ?? null)),
+        mqtt: false,
+        unnamed: route.nodes.includes(null),
+      },
     ];
   const nameAt = (index: number): string => {
     const node = route.nodes[index];
@@ -216,6 +228,7 @@ export function routeSignals(
     return {
       text: `${sentenceCase(nameAt(index))} to ${nameAt(index + 1)}: ${mqtt ? "over MQTT" : signalWords(snr)}`,
       mqtt,
+      unnamed: !route.nodes[index] || !route.nodes[index + 1],
     };
   });
 }

@@ -77,7 +77,7 @@ export interface RenderState {
   renderedRevision: number;
   /** What is in effect, also when the person did not choose. */
   showsAll: boolean;
-  /** How many lines there are to draw. At most 5,000 of them are visible. */
+  /** The known lines between drawn radios, before a choice or the limit hides some. */
   drawableLinkCount: number;
   /** One of the radios is the person's own. */
   hasOwn: boolean;

@@ -2,6 +2,7 @@
   import Button from "../ui/Button.svelte";
   import type { LineOwner, RenderMode, RenderState, Scene } from "./contracts";
   import LineSample from "./LineSample.svelte";
+  import { GRAPH_WIDTHS } from "./line-look";
   import { automaticLineLimit, graphLineLimit } from "./scene";
   import {
     DEFAULT_TRAFFIC_VISIBILITY,
@@ -89,6 +90,7 @@
       sentences.push(
         "No lines yet. Open a radio, or turn on All known connections.",
       );
+    else sentences.push("There are no connections to draw.");
     if (scene.reports)
       sentences.push(
         `Showing connections from ${scene.reports.loaded.toLocaleString()} of ${scene.reports.total.toLocaleString()} reports.`,
@@ -113,7 +115,8 @@
 
   function reset(): void {
     const chosen = map && !(traffic.radio && traffic.mqtt);
-    if (!chosen && scene.showAllLinks === null) return;
+    // Without a change, no new picture comes that could announce the result.
+    if (!chosen && (!onshowall || scene.showAllLinks === null)) return;
     choose(() => {
       if (chosen) ontraffic({ ...DEFAULT_TRAFFIC_VISIBILITY });
       onshowall?.(null);
@@ -127,7 +130,7 @@
       {#if map}<LineSample lines={[owner]} />{:else}<LineSample
           lines={[owner]}
           solid
-          width={owner === "own" ? 2.5 : 1.5}
+          width={GRAPH_WIDTHS[owner]}
         />{/if}{NAMES[owner]}
     </li>{/each}
   {#if map}<li><LineSample lines={owners} mqtt />Over MQTT</li>
@@ -135,7 +138,7 @@
 </ul>
 <p class="metadata">
   {map
-    ? "Thicker means a stronger signal. A question mark means the way is not known yet. Select a line for details."
+    ? "Thicker means a stronger signal. Dots have the color of the radio they belong to. A question mark means the way is not known yet. Select a line for details."
     : "Broken lines are neighbor reports, route hops, or guesses. Select a line for details."}
 </p>
 {#if switches.length}<fieldset class="legend-switches" disabled={fixed}>

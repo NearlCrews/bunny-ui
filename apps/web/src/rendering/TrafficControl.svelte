@@ -15,11 +15,7 @@
 </script>
 
 <details data-floating-layer bind:open>
-  <summary
-    bind:this={summary}
-    aria-label={name}
-    data-tip="What the lines mean, and which to show"
-  >
+  <summary bind:this={summary} aria-label={name} data-tip={name}>
     <Icon name="lines" />
   </summary>
   {#if open}<div class="renderer-popover">

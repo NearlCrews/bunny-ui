@@ -83,7 +83,7 @@
       "building": "{palette.map.building}",
       "road": "{palette.map.road}",
       "border": "{palette.map.border}",
-      "line": "{palette.neutral.0}",
+      "line": "{palette.jade.300}",
       "lineOpened": "{palette.jade.200}",
       "lineOther": "{palette.cobalt.300}",
       "lineTrace": "{palette.copper.300}",

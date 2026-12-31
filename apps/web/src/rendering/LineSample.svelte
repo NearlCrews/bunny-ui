@@ -6,13 +6,16 @@
   let {
     lines,
     mqtt = false,
+    unnamed = false,
     solid = false,
-    width = mqtt ? 3.8 : 4,
+    width = mqtt && !unnamed ? 3.8 : 4,
     length = 48,
   }: {
-    /** One kind of line, or for dots over MQTT, each owner with two dots. */
+    /** One kind of line, or for dots over MQTT, each owner with equal dots. */
     lines: readonly Line[];
     mqtt?: boolean;
+    /** A traced hop past a radio without a name: broken, with a question mark. */
+    unnamed?: boolean;
     /** In the graph a dash says how a line is known, and not whose it is. */
     solid?: boolean;
     width?: number;
@@ -25,14 +28,27 @@
     trace: "var(--color-map-lineTrace)",
   };
   const dots = $derived(mqttDash(width));
-  const pair = $derived(2 * (dots[1] ?? 0));
+  const step = $derived(dots[1] ?? 0);
+  /** The dots of each owner. Together they fill the sample. */
+  const each = $derived(Math.floor(length / step / lines.length));
+  const middle = $derived(length / 2);
+  const end = $derived(length - width / 2);
   const dashOf = (line: Line): string =>
-    (mqtt
+    (mqtt && !unnamed
       ? dots
       : solid || line === "trace"
         ? []
         : radioDash(line, width)
     ).join(" ");
+  function pathOf(line: Line, index: number): string {
+    const start = width / 2 + index * each * step;
+    if (lines.length > 1) return `M${start} 8H${start + (each - 0.75) * step}`;
+    // The question mark and the arrow each keep their place clear.
+    if (unnamed) return `M${start} 8h3M${end} 8h-3`;
+    if (mqtt && line === "trace")
+      return `M${start} 8H${middle - 4}M${end} 8h0.01`;
+    return `M${start} 8H${end}`;
+  }
 </script>
 
 <!-- The words beside it say the same. -->
@@ -43,15 +59,17 @@
   aria-hidden="true"
 >
   {#each lines as line, index (line)}
-    {const start = $derived(width / 2 + index * pair)}
     <g style:--line={COLORS[line]}>
       <path
-        d={`M${start} 8H${lines.length > 1 ? start + 0.75 * pair : length - width / 2}`}
+        d={pathOf(line, index)}
         stroke-width={width}
         stroke-dasharray={dashOf(line) || undefined}
       />
-      {#if line === "trace"}<path
-          d={`M${length / 2 - 4} 2.5l8 5.5-8 5.5`}
+      {#if unnamed}<path
+          d={`M${middle - 3} 5.5a3 3 0 1 1 4.6 2.5q-1.6 1-1.6 2.2M${middle} 13.6v0.01`}
+          stroke-width="2.2"
+        />{:else if line === "trace"}<path
+          d={`M${middle - 4} 2.5l8 5.5-8 5.5`}
           stroke-width="3"
         />{/if}
     </g>

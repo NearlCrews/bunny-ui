@@ -30,7 +30,7 @@ import {
 } from "./link-signal";
 import {
   aroundOwn,
-  labelOffset,
+  labelTop,
   linkData,
   offlineStyle,
   type ProjectedPoint,
@@ -79,6 +79,7 @@ interface LabelMarkerEntry {
   text: HTMLElement;
   textValue: string;
   selected: boolean;
+  top: number;
   state: MarkerState;
   longitude: number;
   latitude: number;
@@ -329,7 +330,7 @@ export function createMap(
     }
     for (const item of placed) {
       const existing = labelMarkers.get(item.id);
-      const offset: [number, number] = [0, labelOffset(item.selected)];
+      const offset: [number, number] = [0, labelTop(item)];
       if (existing) {
         if (existing.textValue !== item.text) {
           existing.text.textContent = item.text;
@@ -337,8 +338,11 @@ export function createMap(
         }
         if (existing.selected !== item.selected) {
           existing.element.dataset.selected = String(item.selected);
-          existing.marker.setOffset(offset);
           existing.selected = item.selected;
+        }
+        if (existing.top !== offset[1]) {
+          existing.marker.setOffset(offset);
+          existing.top = offset[1];
         }
         if (existing.state !== item.state) {
           existing.element.dataset.state = item.state;
@@ -377,6 +381,7 @@ export function createMap(
         text,
         textValue: item.text,
         selected: item.selected,
+        top: offset[1],
         state: item.state,
         longitude: item.longitude,
         latitude: item.latitude,
@@ -944,7 +949,7 @@ export function createMap(
             filter: ["==", ["get", "owner"], owner],
             layout: {
               "line-cap": "round",
-              // Dots lie below the lines by radio, and the open line above all.
+              // Among the lines of one owner, dots lie lowest and the open line on top.
               "line-sort-key": [
                 "case",
                 ["get", "selected"],

@@ -30,6 +30,8 @@ export interface MapLabelCandidate {
   longitude: number;
   latitude: number;
   selected: boolean;
+  /** The name stands above its marker, because there is no room below. */
+  above?: boolean;
   state: MarkerState;
   priority: number;
   lastHeard: number;
@@ -271,10 +273,19 @@ export function stepAside(
 /** Half the size of a marker that a name must not cover. */
 const MARKER_HALF = 9;
 const PINNED_PRIORITY = 3;
+const NAME_HEIGHT = 24;
 
 /** The space between the middle of a marker and the name below it. */
 export const labelOffset = (selected: boolean): number => (selected ? 18 : 14);
 
+/** How far the top of a name is below the middle of its marker. */
+export const labelTop = ({
+  selected,
+  above,
+}: Pick<MapLabelCandidate, "selected" | "above">): number =>
+  above ? -labelOffset(selected) - NAME_HEIGHT : labelOffset(selected);
+
+/** Names go below their markers, or above where there is no room below. */
 export function placeMapLabels(
   candidates: ReadonlyArray<MapLabelCandidate>,
   project: (longitude: number, latitude: number) => ProjectedPoint,
@@ -284,51 +295,46 @@ export function placeMapLabels(
 ): MapLabelCandidate[] {
   const placed: MapLabelCandidate[] = [];
   const boxes: ScreenBox[] = [...obstacles];
+  const { padding } = viewport;
   const pinned = candidates.flatMap(({ id, priority, longitude, latitude }) => {
     if (priority > PINNED_PRIORITY) return [];
     const { x, y } = project(longitude, latitude);
     return Number.isFinite(x) && Number.isFinite(y) ? [{ id, x, y }] : [];
   });
+  const isFree = (box: ScreenBox, own: string): boolean =>
+    box.left >= (padding?.left ?? 0) &&
+    box.right <= viewport.width - (padding?.right ?? 0) &&
+    box.top >= (padding?.top ?? 0) &&
+    box.bottom <= viewport.height - (padding?.bottom ?? 0) &&
+    !boxes.some((existing) => overlaps(box, existing)) &&
+    !pinned.some(
+      ({ id, x, y }) =>
+        id !== own &&
+        x + MARKER_HALF > box.left &&
+        x - MARKER_HALF < box.right &&
+        y + MARKER_HALF > box.top &&
+        y - MARKER_HALF < box.bottom,
+    );
   for (const candidate of candidates) {
     if (placed.length >= limit) break;
     const point = project(candidate.longitude, candidate.latitude);
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
     const width = Math.min(208, Math.max(48, candidate.text.length * 7.5 + 16));
-    const height = 24;
-    const offset = labelOffset(candidate.selected);
-    const box: ScreenBox = {
-      left: point.x - width / 2 - 4,
-      right: point.x + width / 2 + 4,
-      top: point.y + offset - 4,
-      bottom: point.y + offset + height + 4,
-    };
-    if (candidate.selected) {
-      placed.push(candidate);
+    for (const above of [false, true]) {
+      const name = above ? { ...candidate, above } : candidate;
+      const top = point.y + labelTop(name);
+      const box: ScreenBox = {
+        left: point.x - width / 2 - 4,
+        right: point.x + width / 2 + 4,
+        top: top - 4,
+        bottom: top + NAME_HEIGHT + 4,
+      };
+      // The selected radio always has its name.
+      if (!candidate.selected && !isFree(box, candidate.id)) continue;
+      placed.push(name);
       boxes.push(box);
-      continue;
+      break;
     }
-    const { padding } = viewport;
-    if (
-      box.left < (padding?.left ?? 0) ||
-      box.right > viewport.width - (padding?.right ?? 0) ||
-      box.top < (padding?.top ?? 0) ||
-      box.bottom > viewport.height - (padding?.bottom ?? 0)
-    )
-      continue;
-    if (boxes.some((existing) => overlaps(box, existing))) continue;
-    if (
-      pinned.some(
-        ({ id, x, y }) =>
-          id !== candidate.id &&
-          x + MARKER_HALF > box.left &&
-          x - MARKER_HALF < box.right &&
-          y + MARKER_HALF > box.top &&
-          y - MARKER_HALF < box.bottom,
-      )
-    )
-      continue;
-    placed.push(candidate);
-    boxes.push(box);
   }
   return placed;
 }

@@ -306,11 +306,11 @@ describe("topology theme changes", () => {
 
 describe("lines in the topology", () => {
   it.each([
-    [3, 2.5, 1.5],
-    [101, 2, 1],
+    [3, 2.5, 2, 1.5],
+    [101, 2, 1.5, 1],
   ])(
     "shows with %i lines whose they are, and marks only the selected one",
-    (count, own, others) => {
+    (count, own, opened, others) => {
       const { renderer, sigma, worker } = fixture();
       const radios = ["own", "opened", "third", "fourth"];
       const link = (
@@ -361,7 +361,7 @@ describe("lines in the topology", () => {
           return [style.color(attributes), style.size(attributes)];
         };
         expect(look("far")).toEqual(["other line", others]);
-        expect(look("open")).toEqual(["opened line", others]);
+        expect(look("open")).toEqual(["opened line", opened]);
         expect(look("guess")[0]).toBe("guess");
         if (count === 3) {
           expect(look("mine")).toEqual(["own line", own]);

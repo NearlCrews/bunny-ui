@@ -99,7 +99,8 @@
   let search = $state("");
   let chosenPixels = $state(readGrouping());
   let grouping = $state.raw<Grouping | null>(null);
-  let openControl = $state<"group" | "legend" | null>(null);
+  type OpenControl = "group" | "legend" | "pan";
+  let openControl = $state<OpenControl | null>(null);
   let traffic = $state<TrafficVisibility>(readTrafficVisibility());
   let choices = $state.raw<Point | null>(null);
   let MapChoices = $state.raw<typeof import("./MapChoices.svelte").default>();
@@ -387,18 +388,11 @@
     storeTrafficVisibility(next);
   }
 
-  const isGroupOpen = (): boolean => openControl === "group";
-  function setGroupOpen(next: boolean): void {
-    openControl = next ? "group" : openControl === "group" ? null : openControl;
-  }
-
-  const isLegendOpen = (): boolean => openControl === "legend";
-  function setLegendOpen(next: boolean): void {
-    openControl = next
-      ? "legend"
-      : openControl === "legend"
-        ? null
-        : openControl;
+  /** One popover at a time, because they share a place. */
+  const isOpen = (control: OpenControl): boolean => openControl === control;
+  function setOpen(control: OpenControl, next: boolean): void {
+    if (next) openControl = control;
+    else if (openControl === control) openControl = null;
   }
 
   function openChoices(point: Point): void {
@@ -440,14 +434,17 @@
   >
     {#if mode === "map"}
       {#if !small}<GroupControl
-          bind:open={isGroupOpen, setGroupOpen}
+          bind:open={() => isOpen("group"), (next) => setOpen("group", next)}
           pixels={chosenPixels}
           {grouping}
           onchange={setGrouping}
         />{/if}
     {:else if !blank}
-      <details data-floating-layer>
-        <summary aria-label={`Move the ${what}`} data-tip="Move">
+      <details
+        data-floating-layer
+        bind:open={() => isOpen("pan"), (next) => setOpen("pan", next)}
+      >
+        <summary aria-label={`Move the ${what}`} data-tip={`Move the ${what}`}>
           <Icon name="move" />
         </summary>
         <div class="renderer-pan">
@@ -468,7 +465,7 @@
         onclick={() => renderer?.zoom(1)}
         disabled={!controlsEnabled}
         aria-label={`Zoom in ${what}`}
-        data-tip="Zoom in"
+        data-tip={`Zoom in ${what}`}
       >
         <Icon name="plus" />
       </Button>
@@ -476,12 +473,12 @@
         onclick={() => renderer?.zoom(-1)}
         disabled={!controlsEnabled}
         aria-label={`Zoom out ${what}`}
-        data-tip="Zoom out"
+        data-tip={`Zoom out ${what}`}
       >
         <Icon name="minus" />
       </Button>{/if}
     {#if !blank}<TrafficControl
-        bind:open={isLegendOpen, setLegendOpen}
+        bind:open={() => isOpen("legend"), (next) => setOpen("legend", next)}
         {mode}
         scene={effectiveScene}
         drawing={renderState}
@@ -494,16 +491,14 @@
         onclick={onpackets}
         aria-label="Show packets"
         aria-pressed={packets}
-        data-tip={packets ? "Hide moving packets" : "Show moving packets"}
+        data-tip="Show packets"
       >
         <Icon name="packets" />
       </Button>{/if}
     {#if onpause}<Button
         onclick={onpause}
         aria-label={paused ? "Resume live updates" : "Pause live updates"}
-        data-tip={paused
-          ? `Resume live ${what} updates`
-          : `Pause live ${what} updates`}
+        data-tip={paused ? "Resume live updates" : "Pause live updates"}
       >
         <Icon name={paused ? "play" : "pause"} />
       </Button>{/if}

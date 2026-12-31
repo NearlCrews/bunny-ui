@@ -292,9 +292,34 @@ it("names MQTT for a hop that no radio heard, in place of a signal", () => {
       radios.name,
     ),
   ).toEqual([
-    { text: "Harbor Light to Cadillac Summit: signal unknown", mqtt: false },
-    { text: "Cadillac Summit to Boathouse: over MQTT", mqtt: true },
+    {
+      text: "Harbor Light to Cadillac Summit: signal unknown",
+      mqtt: false,
+      unnamed: false,
+    },
+    {
+      text: "Cadillac Summit to Boathouse: over MQTT",
+      mqtt: true,
+      unnamed: false,
+    },
   ]);
+});
+
+it.each<[string, (string | null)[], (number | null)[], boolean[]]>([
+  ["between named radios", ["own", "hill", "seal"], [4, 5], [false, false]],
+  [
+    "on each side of an unnamed one",
+    ["own", null, "hill", "seal"],
+    [4, null, 5],
+    [true, true, false],
+  ],
+  ["past an unnamed one without signals", ["own", null, "seal"], [], [true]],
+])("knows a hop %s", (_, nodes, snr_db, unnamed) => {
+  expect(
+    routeSignals({ ...way("forward", nodes), snr_db }, radios.name).map(
+      (hop) => hop.unnamed,
+    ),
+  ).toEqual(unnamed);
 });
 
 it("marks only the hops over MQTT, and not a hop past an unknown radio", () => {

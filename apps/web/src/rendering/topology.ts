@@ -28,7 +28,7 @@ import {
   placeNames,
 } from "./graph-view";
 import type { LayoutPoint, LayoutRequest, LayoutResponse } from "./layout";
-import { OWNER_COLORS } from "./line-look";
+import { GRAPH_WIDTHS, OWNER_COLORS } from "./line-look";
 import { GRAPH_TOO_LARGE, stopped } from "./messages";
 import { FrameProgress } from "./progress";
 import {
@@ -108,7 +108,7 @@ function topologyStyles(
       size: (attributes) =>
         attributes.chosen
           ? 3
-          : (attributes.owner === "own" ? 2.5 : 1.5) -
+          : GRAPH_WIDTHS[attributes.owner as LineOwner] -
             (graph.size > MANY_LINES ? 0.5 : 0),
       path: "line",
       parallelPath: "curved",

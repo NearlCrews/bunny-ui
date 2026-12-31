@@ -39,7 +39,7 @@
   <summary
     bind:this={summary}
     aria-label="Group radios"
-    data-tip="Adjust how nearby radios are grouped"
+    data-tip="Group radios"
   >
     <Icon name="group" />
   </summary>

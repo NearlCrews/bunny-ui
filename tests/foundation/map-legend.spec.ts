@@ -1,6 +1,7 @@
 import {
   type APIRequestContext,
   expect,
+  type Locator,
   type Page,
   test,
 } from "@playwright/test";
@@ -50,7 +51,7 @@ test.afterEach(async ({ page }) => {
 const surface = (page: Page) => page.getByTestId("renderer-surface");
 const popover = (page: Page) =>
   page
-    .locator("details")
+    .locator(".renderer-controls > details")
     .filter({ has: legendButton(page) })
     .locator(".renderer-popover");
 const key = (page: Page) => popover(page).locator(".legend-key > li");
@@ -127,7 +128,7 @@ test("explains the lines of the map, and keeps the choice to show all of them", 
   await expect(all(page)).toHaveAccessibleDescription(
     "Off shows your radios, the one you open, and reports you asked for. Until you choose, a map of up to 25 lines shows all.",
   );
-  await expect(popover(page)).toContainText("Drawing 2 of 2 lines.");
+  await expect(popover(page)).toContainText("Drawing 2 of 31 lines.");
   await expect(announcement(page)).toBeEmpty();
   await expectAccessible(page);
 
@@ -287,6 +288,61 @@ test("hides the lines of other radios in a small mesh, and says what to do witho
   );
 });
 
+test("says that a mesh without connections has none to draw", async ({
+  page,
+}) => {
+  await serve(page, { nodes: [own, barn], links: [] });
+  await openMap(page);
+  await openLegend(page);
+  await expect(popover(page)).toContainText(
+    "There are no connections to draw.",
+  );
+});
+
+// A shorter window has no room for the map above the details, so the menu rests there.
+for (const size of [
+  { width: 320, height: 560 },
+  { width: 640, height: 560 },
+  { width: 390, height: 844 },
+])
+  test(`keeps what the Tools menu opens on the screen at ${size.width} by ${size.height}`, async ({
+    page,
+  }) => {
+    const inside = async (item: Locator) => {
+      await expect(item).toBeVisible();
+      await expect
+        .poll(async () => {
+          const box = await item.boundingBox();
+          return (
+            box !== null &&
+            box.x >= 0 &&
+            box.y >= 0 &&
+            box.x + box.width <= size.width &&
+            box.y + box.height <= size.height
+          );
+        })
+        .toBe(true);
+    };
+    await page.setViewportSize(size);
+    await serve(page, large());
+    await page.goto("/map?selected_kind=node&selected=far-10");
+    await expect(selectionHeading(page)).toHaveText("Station 10");
+    await page.getByLabel("Map tools", { exact: true }).click();
+    await openLegend(page);
+    await inside(popover(page));
+    const done = popover(page).getByRole("button", { name: "Done" });
+    await done.scrollIntoViewIfNeeded();
+    await inside(done);
+    await done.click();
+    await expect(popover(page)).toHaveCount(0);
+
+    await page.goto("/topology?selected_kind=node&selected=far-10");
+    await expect(surface(page)).toHaveAttribute("data-ready", "true");
+    await page.getByLabel("Graph tools", { exact: true }).click();
+    await page.getByLabel("Move the graph", { exact: true }).click();
+    await inside(page.locator(".renderer-pan"));
+  });
+
 test("explains the lines of the graph without the parts that only a map has", async ({
   page,
 }) => {
@@ -314,6 +370,12 @@ test("explains the lines of the graph without the parts that only a map has", as
   await expect(lineSwitch(page, "Radio lines")).toHaveCount(0);
   await expect(lineSwitch(page, "MQTT lines")).toHaveCount(0);
   await captureReference(page, "map-legend", "graph", false);
+  // Both open at the same place, so only one is open at a time.
+  await page.getByLabel("Move the graph", { exact: true }).click();
+  await expect(page.locator(".renderer-pan")).toBeVisible();
+  await expect(popover(page)).toHaveCount(0);
+  await openLegend(page);
+  await expect(page.locator(".renderer-pan")).toBeHidden();
   await all(page).uncheck();
   await lines(page, 1);
   await expectAccessible(page);

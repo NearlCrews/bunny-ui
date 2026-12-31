@@ -79,6 +79,9 @@
   .ui-switch > input:checked {
     background: Highlight;
   }
+  .ui-switch > input:checked::after {
+    background: HighlightText;
+  }
   .ui-switch > input:disabled {
     border-color: GrayText;
     background: ButtonFace;

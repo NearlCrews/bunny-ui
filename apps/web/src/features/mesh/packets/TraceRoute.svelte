@@ -102,8 +102,8 @@
               mqtt
               length={28}
             />{/if}{line(route)}
-          {#each signals as { text, mqtt }, index (index)}<p class="metadata">
-              <LineSample lines={["trace"]} {mqtt} length={28} />{text}
+          {#each signals as { text, ...way }, index (index)}<p class="metadata">
+              <LineSample lines={["trace"]} {...way} length={28} />{text}
             </p>{/each}
         </li>
       {/each}

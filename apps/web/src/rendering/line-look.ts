@@ -7,6 +7,13 @@ export const OWNER_COLORS = {
   other: "lineOther",
 } as const satisfies Record<LineOwner, string>;
 
+/** The width of each owner's lines in the graph, where a dash has another meaning. */
+export const GRAPH_WIDTHS = {
+  own: 2.5,
+  opened: 2,
+  other: 1.5,
+} as const satisfies Record<LineOwner, number>;
+
 /** What an eye sees of a dashed line, in screen pixels: painted, then clear. */
 const DASHES = { opened: [20, 7], other: [10, 6] } as const;
 
