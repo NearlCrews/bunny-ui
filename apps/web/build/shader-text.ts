@@ -1,13 +1,15 @@
 import type { Plugin } from "vite";
 
-/** Line breaks, and the statements between them. A directive keeps its spaces, which can matter. */
-const STATEMENTS = /\\n(?!#)[^"\n\\]*[;{}](?=\\n)/g;
+/**
+ * Statements on lines of their own. A directive needs its line and its spaces, and a comment
+ * would swallow the statement after it.
+ */
+const STATEMENTS = /(?:\\n(?!#)(?:(?!\/\/)[^"\n\\])*[;{}])+(?=\\n)/g;
 
 /**
  * Sigma ships its shaders as string literals with escaped line breaks, so the
- * minifier must preserve their comments and indentation. GLSL ignores both,
- * and the spaces around most signs.
- * Every remaining line keeps its break, because directives need one.
+ * minifier must preserve their comments, indentation, and line breaks. GLSL
+ * ignores them between statements, and the spaces around most signs.
  */
 export function compactShaderText(code: string): string {
   return (
@@ -20,9 +22,15 @@ export function compactShaderText(code: string): string {
       )
       .replace(/(?:\\n[ \t]*)+(?=\\n)/g, "")
       .replace(/\\n[ \t]+/g, "\\n")
-      // Not around + and -, because "a - -b" needs its space.
-      .replace(STATEMENTS, (line) =>
-        line.replace(/ *([=*,;{}()<>?:]) */g, "$1"),
+      .replace(
+        STATEMENTS,
+        (lines) =>
+          "\\n" +
+          lines
+            .replaceAll("\\n", "")
+            .replace(/ *([=*/%&|,;{}()<>?:]) */g, "$1")
+            // Not beside another sign, because "a - -b" needs its space.
+            .replace(/(?<![-+ ]) ([-+]) (?![-+ ])/g, "$1"),
       )
   );
 }

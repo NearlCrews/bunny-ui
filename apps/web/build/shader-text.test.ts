@@ -19,12 +19,14 @@ it("drops comments, blank lines, and indentation from shader literals", () => {
   );
 });
 
-it("keeps the spaces that a shader needs", () => {
+it("keeps the spaces and line breaks that a shader needs", () => {
   const shader = literal([
     "",
     "#define HALF (0.5)",
     "in vec2 a_size;",
     "float x = a - -b;",
+    "float y = a / 2.0 - b % c + d;",
+    "#define TWICE (2.0 * HALF)",
     "if (x > 1.0) {",
     "return max( x, HALF );",
     "}",
@@ -34,11 +36,9 @@ it("keeps the spaces that a shader needs", () => {
     literal([
       "",
       "#define HALF (0.5)",
-      "in vec2 a_size;",
-      "float x=a - -b;",
-      "if(x>1.0){",
-      "return max(x,HALF);",
-      "}",
+      "in vec2 a_size;float x=a - -b;float y=a/2.0-b%c+d;",
+      "#define TWICE (2.0 * HALF)",
+      "if(x>1.0){return max(x,HALF);}",
       "",
     ]),
   );
@@ -52,4 +52,11 @@ it("leaves a comment that continues in another literal", () => {
 it("leaves an address in a message", () => {
   const code = literal(["Failed.", "See https://example.org/a", "for help."]);
   expect(compactShaderText(code)).toBe(code);
+});
+
+it("keeps the line break after a comment that has to stay", () => {
+  const code = String.raw`"\nfloat a;\n} // ".concat(name, "\nfloat b;\nfloat c;\n")`;
+  expect(compactShaderText(code)).toBe(
+    String.raw`"\nfloat a;\n} // ".concat(name, "\nfloat b;float c;\n")`,
+  );
 });

@@ -1,17 +1,17 @@
 import { minify } from "terser";
 import type { Plugin } from "vite";
 
-/** Compact the bundled MapLibre worker and retain its license notice. */
-export function compactMapWorker(): Plugin {
+/** Compact each chunk before the bundler minifies it, which finds more together. License notices stay. */
+export function compactChunks(): Plugin {
   return {
-    name: "compact-map-worker",
+    name: "compact-chunks",
     apply: "build",
     renderChunk: {
       order: "post",
-      async handler(code, chunk) {
-        if (chunk.name !== "maplibre-gl-worker") return;
+      async handler(code) {
         const result = await minify(code, {
           ecma: 2022,
+          module: true,
           compress: { passes: 3 },
           format: { comments: "some" },
         });
