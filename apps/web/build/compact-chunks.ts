@@ -8,10 +8,11 @@ export function compactChunks(): Plugin {
     apply: "build",
     renderChunk: {
       order: "post",
-      async handler(code) {
+      async handler(code, _chunk, { format }) {
         const result = await minify(code, {
           ecma: 2022,
-          module: true,
+          // A worker is a classic script.
+          module: format === "es",
           compress: { passes: 3 },
           format: { comments: "some" },
         });
