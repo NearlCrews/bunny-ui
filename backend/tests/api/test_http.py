@@ -101,7 +101,7 @@ def test_readiness_and_protocol_error_have_the_documented_responses(harness: Har
     assert list(missing) == ["application/problem+json"]
     response = harness.client.post("/healthz", headers={"Origin": ORIGIN})
     assert response.status_code == 405
-    assert response.headers["allow"] == "GET"
+    assert response.headers["allow"] == "GET, HEAD"
     assert response.headers["content-type"].startswith("application/problem+json")
     with harness.database.session() as session:
         session.execute(text("UPDATE alembic_version SET version_num='future'"))
@@ -129,6 +129,8 @@ def test_unclaimed_surface_and_secure_cookie(harness: Harness) -> None:
         assert response.status_code == 401, path
         assert response.headers["content-type"].startswith("application/problem+json")
         assert set(response.json()) == {"status", "code", "detail", "request_id", "errors"}
+        # A request for the headers alone needs the same sign-in.
+        assert client.head(path).status_code == 401, path
     assert claim(harness)["permissions"] == sorted(ALL_PERMISSIONS)
     cookie = client.cookies.get("ht_session")
     assert cookie and cookie.startswith("ht_ses_")

@@ -3,7 +3,7 @@ name = "bunny-ui"
 version = "0.1.5"
 requires-python = ">=3.14,<3.15"
 dependencies = [
-  "fastapi==0.168.4",
+  "fastapi==0.170.8",
   "pydantic==2.14.4",
   "sqlalchemy==2.1.10",
   "alembic==1.20.1",
@@ -16,7 +16,7 @@ dependencies = [
   "bleak==3.1.0",
   "pyserial==3.5",
   "dbus-fast==5.2.0",
-  "meshcore==2.3.25",
+  "meshcore==2.3.26",
   "google-re2==1.1.20261208",
   "zeroconf==0.154.1",
 ]
@@ -29,7 +29,7 @@ dev = [
   "pytest==9.2.0",
   "pytest-cov==7.1.0",
   "pip-audit==2.10.1",
-  "httpx2==2.18.1",
+  "httpx2==2.18.4",
 ]
 
 [tool.uv]

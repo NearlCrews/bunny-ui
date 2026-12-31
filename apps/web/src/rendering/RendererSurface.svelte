@@ -528,6 +528,7 @@
   ) ?? ""}
 >
   <div class="renderer-stage" bind:this={stage}>
+    <!-- svelte-ignore a11y_no_static_element_interactions (this only notes a press, and the canvas inside handles the keys) -->
     <div
       class="renderer-canvas"
       bind:this={container}
