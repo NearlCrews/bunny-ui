@@ -29,4 +29,4 @@ The run stops before any write if the radio reports another name, or if its stor
 
 The display check follows the same order. It also requires the radio to restart after each change, and confirms the timeout over the next connection. Watch the screen during the run to confirm that it turns off after 45 seconds, because the radio reports only the saved value.
 
-A `passed` result qualifies only the printed connection type, board, firmware, and role. Add a name result to `QUALIFIED_OWNER_RADIOS`, or a display result to `QUALIFIED_DISPLAY_RADIOS` with the duration that its firmware uses for a zero, and to the [table of tested radios](../../docs/plans/node-management/implementation.md#tested-radios). Never commit the baseline, node ID, or serial number.
+A `passed` result qualifies only the printed connection type, board, firmware, and role. Add it to the part of `TESTED_RADIOS` for that setting, a display result with the duration that its firmware uses for a zero, and to the [table of tested radios](../../docs/plans/node-management/implementation.md#tested-radios). Never commit the baseline, node ID, or serial number.

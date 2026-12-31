@@ -2,9 +2,9 @@
 
 import secrets
 
+from bunnyui.domain.setting_exchange import ExchangeResult
 from bunnyui_meshtastic.command_wire import encode_packet
 from bunnyui_meshtastic.generated.meshtastic import admin_pb2, mesh_pb2, portnums_pb2
-from bunnyui_meshtastic.local_exchange import LocalResult
 from bunnyui_meshtastic.local_owner import LocalOwnerExchange
 from local_link import LocalLink
 
@@ -20,7 +20,7 @@ def run() -> None:
                 if admin.HasField("get_owner_response"):
                     reported.CopyFrom(admin.get_owner_response)
 
-        def read() -> LocalResult:
+        def read() -> ExchangeResult:
             return link.exchange(
                 LocalOwnerExchange(
                     link.node, "read", revision_key=secret, local_public_key=link.public_key
@@ -28,7 +28,7 @@ def run() -> None:
                 keep,
             )
 
-        def change(snapshot: LocalResult, name: object) -> LocalResult:
+        def change(snapshot: ExchangeResult, name: object) -> ExchangeResult:
             return link.exchange(
                 LocalOwnerExchange(
                     link.node,

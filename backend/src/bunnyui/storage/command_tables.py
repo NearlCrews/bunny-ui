@@ -97,7 +97,7 @@ class CommandRow(Base):
     source_id: Mapped[str] = mapped_column(String(120), nullable=False)
     network_id: Mapped[str] = mapped_column(String(120), nullable=False)
     physical_id: Mapped[str] = mapped_column(String(80), nullable=False)
-    target_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(120), nullable=False)
     operation: Mapped[str] = mapped_column(String(40), nullable=False)
     # Never changed after insertion.
     request: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
@@ -118,7 +118,7 @@ class CommandRow(Base):
 
 
 class OwnerEnrollmentRow(Base):
-    """One durable opt-in for reads and changes of one local Meshtastic setting on this target."""
+    """One durable opt-in for reads and changes of one setting on this target."""
 
     __tablename__ = "owner_enrollment"
     target_id: Mapped[str] = mapped_column(String(120), primary_key=True)

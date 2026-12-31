@@ -7,12 +7,15 @@ from bunnyui.domain.auth import AuthError
 from bunnyui.domain.owner_management import (
     OWNER_CHANGES,
     OWNER_OPERATIONS,
-    DisplaySnapshot,
+    SETTING_ACTIONS,
     OwnerAction,
     OwnerOperation,
     OwnerSnapshot,
     OwnerState,
+    RadioSetting,
+    SettingReading,
 )
+from bunnyui.domain.setting_forms import explain, value_text
 from bunnyui.storage.command_tables import CommandRow
 from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.sql_workspace import storable
@@ -21,6 +24,9 @@ from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session
 
 RESTARTING = "owner_restarting"
+SETTINGS: dict[str, RadioSetting] = {
+    f"owner_{action}": setting for setting, actions in SETTING_ACTIONS.items() for action in actions
+}
 ACTIVE = ("owner_queued", "owner_reading", "owner_writing", "owner_checking", RESTARTING)
 WRITE_POSSIBLE = ("owner_writing", "owner_checking", RESTARTING)
 DEADLINE = timedelta(seconds=60)
@@ -78,23 +84,34 @@ def effective(row: CommandRow, state: RuntimeState, now: datetime) -> tuple[str,
     return row.state, row.reason
 
 
-def snapshot(row: CommandRow | None) -> OwnerSnapshot | None:
-    if row is None or not row.evidence or "long_name" not in (item := row.evidence[0]):
+def saved_value(item: dict[str, Any]) -> str | int | None:
+    """The value of a request or a reading. Version 0.1.5 saved a name under its own key."""
+    return item.get("value", item.get("long_name"))
+
+
+def _blocked(row: CommandRow) -> str | None:
+    item = row.evidence[0]
+    return item.get("blocked", item.get("rename_blocked_reason"))
+
+
+def reading(row: CommandRow | None, zero: int | None = None) -> SettingReading | None:
+    if row is None or not row.evidence or (value := saved_value(row.evidence[0])) is None:
         return None
-    return OwnerSnapshot(
-        item["long_name"],
+    item = row.evidence[0]
+    return SettingReading(
+        value,
+        value_text(value, zero),
         item["revision"],
         datetime.fromisoformat(item["read_at"]),
-        item.get("rename_blocked_reason"),
+        explain(_blocked(row)),
     )
 
 
-def display_snapshot(row: CommandRow | None) -> DisplaySnapshot | None:
-    if row is None or not row.evidence or "seconds" not in (item := row.evidence[0]):
+def snapshot(row: CommandRow | None) -> OwnerSnapshot | None:
+    """The reading of a name, in the shape that version 0.1.4 introduced."""
+    if row is None or SETTINGS[row.operation] != "name" or (saved := reading(row)) is None:
         return None
-    return DisplaySnapshot(
-        item["seconds"], item["revision"], datetime.fromisoformat(item["read_at"])
-    )
+    return OwnerSnapshot(str(saved.value), saved.revision, saved.read_at, _blocked(row))
 
 
 def operation(row: CommandRow, state: RuntimeState, now: datetime) -> OwnerOperation:
@@ -109,7 +126,10 @@ def operation(row: CommandRow, state: RuntimeState, now: datetime) -> OwnerOpera
         snapshot(row),
         datetime.fromisoformat(row.request["created_at"]),
         expiration(row),
-        display_snapshot(row),
+        SETTINGS[row.operation],
+        row.operation in OWNER_CHANGES,
+        explain(code),
+        reading(row),
     )
 
 

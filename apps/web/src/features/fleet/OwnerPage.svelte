@@ -13,19 +13,15 @@
   import LinkButton from "../../ui/LinkButton.svelte";
   import { fleetHref, fleetViewHref } from "../../shared/navigation";
   import {
-    editBody,
-    nameError,
     ownerApi,
+    type OwnerManagement,
     ownerRoot,
-    type Preview,
     type Setting,
-    SETTINGS,
-    type SettingInfo,
+    type SettingEditInput,
+    type SettingManagement,
+    type SettingPreview,
     type Submitted,
-    reasonText,
-    TIMEOUTS,
-    timeoutText,
-    valueText,
+    TITLES,
   } from "./owner";
   import OwnerReceipt from "./OwnerReceipt.svelte";
   import SettingAccess from "./SettingAccess.svelte";
@@ -55,9 +51,11 @@
   } = $props();
   const home = $derived(fleetHref(target));
   const viewHref = (subpath: string) => fleetViewHref(home + subpath, held);
-  const words = $derived(SETTINGS[setting]);
-  let info = $state.raw<SettingInfo | null>(null);
-  let preview = $state.raw<Preview | null>(null);
+  const accessHref = (item: Setting) =>
+    `${home}/access${item === "name" ? "" : `/${item}`}`;
+  let overview = $state.raw<OwnerManagement | null>(null);
+  let info = $state.raw<SettingManagement | null>(null);
+  let preview = $state.raw<SettingPreview | null>(null);
   let changed = $state("");
   let failure = $state("");
   let fieldError = $state("");
@@ -72,17 +70,11 @@
   const life = new AbortController();
   onDestroy(() => life.abort());
   const permitted = $derived(canCommand && !held && !denied);
-  const snapshot = $derived(info?.snapshot);
-  const blocked = $derived(snapshot?.blocked);
-  const usual = $derived(info?.default_seconds);
-  /** The saved timeout stays in the list when it is not one of the choices. */
-  const timeouts = $derived(
-    [...new Set([...TIMEOUTS, Number(snapshot?.value ?? 0)])].sort(
-      (a, b) => a - b,
-    ),
-  );
+  const form = $derived(info?.form);
+  const reading = $derived(info?.reading);
+  const blocked = $derived(reading?.blocked);
   const expiresAt = $derived(
-    snapshot ? Math.min(Date.parse(snapshot.read_at), Date.now()) + 300_000 : 0,
+    reading ? Math.min(Date.parse(reading.read_at), Date.now()) + 300_000 : 0,
   );
   let fresh = $state(false);
 
@@ -110,7 +102,7 @@
   function forget(): void {
     denied = true;
     active?.abort();
-    info = null;
+    info = overview = null;
     preview = null;
     changed = "";
     sent = null;
@@ -140,14 +132,16 @@
       AbortSignal.timeout(10_000),
     ]);
     loading = true;
-    info = null;
+    info = overview = null;
     preview = null;
     changed = "";
     fieldError = "";
     failure = "";
     busy = false;
-    ownerApi
-      .management(radio, shown, signal)
+    const saved = page
+      ? ownerApi.management(radio, shown, signal)
+      : ownerApi.overview(radio, signal);
+    saved
       .then((result) => {
         if (signal.aborted) return;
         if (result.target_id !== radio)
@@ -156,8 +150,10 @@
             "target_mismatch",
             "BunnyUI could not match these settings to the selected radio.",
           );
-        info = result;
-        changed = String(result.snapshot?.value ?? "");
+        if ("form" in result) {
+          info = result;
+          changed = String(result.reading?.value ?? "");
+        } else overview = result;
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) failure = errorMessage(error);
@@ -175,46 +171,35 @@
       !permitted ||
       !info?.available ||
       !info.source_id ||
-      !snapshot ||
+      !reading ||
       blocked ||
       busy ||
       !stillFresh()
     )
       return;
-    const value = setting === "name" ? changed : Number(changed);
-    fieldError =
-      typeof value === "string" && nameError(value)
-        ? nameError(value)
-        : value === snapshot.value
-          ? setting === "name"
-            ? "Enter a different name."
-            : "Choose a different timeout."
-          : "";
-    if (fieldError) {
-      await tick();
-      (field ?? picker)?.focus();
-      return;
-    }
-    const source_id = info.source_id;
-    const { revision } = snapshot;
+    const edit: SettingEditInput = {
+      source_id: info.source_id,
+      revision: reading.revision,
+      value: typeof reading.value === "number" ? Number(changed) : changed,
+    };
     const controller = active;
     if (!controller) return;
     busy = true;
-    failure = "";
+    failure = fieldError = "";
     try {
       const answer = await ownerApi.preview(
         target,
         setting,
-        editBody(source_id, revision, value),
+        edit,
         AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
       );
       if (controller.signal.aborted || !permitted || !stillFresh()) return;
       if (
         answer.target_id !== target ||
-        answer.source_id !== source_id ||
-        answer.revision !== revision ||
-        answer.after !== value ||
-        answer.before !== snapshot.value
+        answer.source_id !== edit.source_id ||
+        answer.revision !== edit.revision ||
+        answer.after !== edit.value ||
+        answer.before !== reading.value
       ) {
         failure =
           "The saved setting or connection changed. Reload saved settings before editing.";
@@ -224,11 +209,18 @@
       preview = answer;
     } catch (error) {
       if (!controller.signal.aborted) {
-        failure = errorMessage(error);
+        // The server knows the limits of each setting, so its refusal belongs to the field.
+        if (error instanceof ApiError && error.status === 422)
+          fieldError = errorMessage(error);
+        else failure = errorMessage(error);
         if (error instanceof ApiError && error.status === 409) info = null;
       }
     } finally {
       if (!controller.signal.aborted) busy = false;
+    }
+    if (fieldError) {
+      await tick();
+      (field ?? picker)?.focus();
     }
   }
 
@@ -242,7 +234,11 @@
     }
     const body =
       action === "changes" && reviewed
-        ? editBody(reviewed.source_id, reviewed.revision, reviewed.after)
+        ? {
+            source_id: reviewed.source_id,
+            revision: reviewed.revision,
+            value: reviewed.after,
+          }
         : { source_id: info.source_id };
     busy = true;
     preview = null;
@@ -264,14 +260,8 @@
       key,
       result,
       source: body.source_id,
-      action:
-        setting === "name"
-          ? action === "reads"
-            ? "read"
-            : "rename"
-          : action === "reads"
-            ? "display_read"
-            : "display_change",
+      setting,
+      changes: action === "changes",
     };
     onvisit(`${home}/activity/pending/${key}`);
   }
@@ -282,19 +272,20 @@
   <LinkButton href={home} {onnavigate}>Open live radio details</LinkButton>
 {/snippet}
 
-{#snippet settingLink(item: Setting)}
-  <LinkButton href={viewHref(SETTINGS[item].page)} {onnavigate}>
-    {SETTINGS[item].title}
-  </LinkButton>
+{#snippet latest(id: string | null)}
+  {#if id}
+    <p>
+      <LinkButton
+        href={viewHref(`/activity/${encodeURIComponent(id)}`)}
+        {onnavigate}
+      >
+        Latest activity
+      </LinkButton>
+    </p>
+  {/if}
 {/snippet}
 
-{#snippet accessLink(item: Setting)}
-  <LinkButton href={home + SETTINGS[item].access} {onnavigate}>
-    {SETTINGS[item].accessTitle}
-  </LinkButton>
-{/snippet}
-
-{#snippet timeoutPicker(attributes: HTMLInputAttributes)}
+{#snippet choicePicker(attributes: HTMLInputAttributes)}
   <select
     id={attributes.id}
     disabled={attributes.disabled}
@@ -303,8 +294,8 @@
     bind:value={changed}
     bind:this={picker}
   >
-    {#each timeouts as seconds (seconds)}
-      <option value={String(seconds)}>{timeoutText(seconds, usual)}</option>
+    {#each form?.choices as choice (choice.value)}
+      <option value={String(choice.value)}>{choice.label}</option>
     {/each}
   </select>
 {/snippet}
@@ -334,127 +325,104 @@
     />
   {/key}
 {:else if loading}<p role="status">Reading saved settings…</p>
-{:else if !info}
+{:else if overview}
+  {#if overview.settings.length}
+    <FactRows
+      facts={overview.settings.map(({ setting, text }) => ({
+        name: TITLES[setting],
+        value: text,
+      }))}
+    />
+    <div class="actions">
+      {#each overview.settings as item (item.setting)}
+        <LinkButton href={viewHref(`/settings/${item.setting}`)} {onnavigate}>
+          {TITLES[item.setting]}
+        </LinkButton>
+        {#if !held}
+          <LinkButton href={accessHref(item.setting)} {onnavigate}>
+            {TITLES[item.setting]} access
+          </LinkButton>
+        {/if}
+      {/each}
+    </div>
+  {:else}
+    <FactRows facts={[{ name: "Management", value: "Observation only" }]} />
+    <p class="metadata">{overview.explanation}</p>
+  {/if}
+  {@render latest(overview.last_operation_id)}
+  {#if held}{@render liveOnly()}{/if}
+{:else if !info || !form}
   <p class="field-error" role="alert">
     {failure || "Saved settings are unavailable."}
   </p>
   <Button onclick={() => refresh++}>Reload saved settings</Button>
 {:else}
-  {#if !section}
-    <FactRows
-      facts={[
-        {
-          name: "Settings read",
-          value: snapshot ? dateTime(snapshot.read_at) : "No saved read",
-        },
-        {
-          name: "Management",
-          value: !info.available
-            ? info.display_offered
-              ? "Display timeout available"
-              : "Observation only"
-            : !permitted
-              ? "Saved settings only"
-              : blocked
-                ? "Radio name is read-only"
-                : "Radio name available",
-        },
-      ]}
-    />
-    {#if info.available || snapshot}
-      {@render settingLink("name")}
-    {:else if info.reason}<p class="metadata">{reasonText(info.reason)}</p>{/if}
-    {#if info.display_offered}{@render settingLink("display")}{/if}
-  {:else}
-    <FactRows
-      facts={[
-        { name: "Target ID", value: target },
-        { name: "Connection", value: source },
-        {
-          name: words.saved,
-          value: snapshot ? valueText(snapshot.value, usual) : words.none,
-        },
-        {
-          name: "Settings read",
-          value: snapshot ? dateTime(snapshot.read_at) : "No saved read",
-        },
-      ]}
-    />
-    {#if blocked}<p>{reasonText(blocked)}</p>{/if}
-    {#if sent}
-      <p>Check the last request before starting another one.</p>
-      <LinkButton href={viewHref(`/activity/pending/${sent.key}`)} {onnavigate}>
-        Check last request
-      </LinkButton>
-    {:else if !info.available}
-      <p>{reasonText(info.reason)}</p>
-    {:else if !canCommand}<p>
-        This account can view saved settings. A live request needs permission to
-        use the radio.
-      </p>
-    {:else if held}{@render liveOnly()}
-    {:else}
-      <div class="actions">
-        <Button disabled={busy} onclick={() => submit("reads")}>
-          {words.read}
-        </Button>
-      </div>
-      {#if snapshot && !blocked && fresh}
-        <form
-          class="page-column"
-          onsubmit={(event) => {
-            event.preventDefault();
-            void review();
-          }}
-        >
-          <Field
-            id={`owner-${setting}`}
-            label={setting === "name"
-              ? "Long name"
-              : "Turn the display off after"}
-            hint={setting === "name"
-              ? "Use up to 24 UTF-8 bytes. Some letters take more than one byte."
-              : "A new timeout restarts the radio."}
-            bind:value={changed}
-            bind:inputElement={field}
-            error={fieldError}
-            disabled={busy}
-            control={setting === "name" ? undefined : timeoutPicker}
-          />
-          <div>
-            <Button type="submit" variant="primary" pending={busy}>
-              Review changes
-            </Button>
-          </div>
-        </form>
-      {:else if snapshot && !blocked}<p>{words.again}</p>{/if}
-    {/if}
-    {#if failure}<p class="field-error" role="alert">{failure}</p>{/if}
-  {/if}
-  {#if info.last_operation_id}
-    <p>
-      <LinkButton
-        href={viewHref(
-          "/activity/" + encodeURIComponent(info.last_operation_id),
-        )}
-        {onnavigate}
-      >
-        Latest activity
-      </LinkButton>
+  <FactRows
+    facts={[
+      { name: "Target ID", value: target },
+      { name: "Connection", value: source },
+      { name: form.saved, value: reading?.text ?? "No saved read" },
+      ...(reading
+        ? [{ name: "Settings read", value: dateTime(reading.read_at) }]
+        : []),
+    ]}
+  />
+  {#if blocked}<p>{blocked}</p>{/if}
+  {#if sent}
+    <p>Check the last request before starting another one.</p>
+    <LinkButton href={viewHref(`/activity/pending/${sent.key}`)} {onnavigate}>
+      Check last request
+    </LinkButton>
+  {:else if !info.available}
+    <p>{info.explanation}</p>
+  {:else if !canCommand}<p>
+      This account can view saved settings. A live request needs permission to
+      use the radio.
     </p>
+  {:else if held}{@render liveOnly()}
+  {:else}
+    <div class="actions">
+      <Button disabled={busy} onclick={() => submit("reads")}>
+        {form.read}
+      </Button>
+    </div>
+    {#if reading && !blocked && fresh}
+      <form
+        class="page-column"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void review();
+        }}
+      >
+        <Field
+          id={`owner-${setting}`}
+          label={form.label}
+          hint={form.hint}
+          bind:value={changed}
+          bind:inputElement={field}
+          error={fieldError}
+          disabled={busy}
+          control={form.choices.length ? choicePicker : undefined}
+        />
+        <div>
+          <Button type="submit" variant="primary" pending={busy}>
+            Review changes
+          </Button>
+        </div>
+      </form>
+    {:else if reading && !blocked}<p>
+        Read this setting again before editing. A change needs a reading from
+        the last five minutes.
+      </p>{/if}
   {/if}
-{/if}
-{#if !denied && !section}
-  {#if held}{@render liveOnly()}{:else}
-    {@render accessLink("name")}
-    {#if info?.display_offered}{@render accessLink("display")}{/if}
-  {/if}
+  {#if failure}<p class="field-error" role="alert">{failure}</p>{/if}
+  {@render latest(info.last_operation_id)}
 {/if}
 <ConfirmDialog
   open={!!preview && permitted && fresh}
-  title={words.review}
-  description={words.effect}
-  action={words.apply}
+  title={form?.review ?? ""}
+  description={form?.effect ?? ""}
+  action={form?.apply ?? ""}
   variant="primary"
   focusFallback={pageHeading}
   onconfirm={() => submit("changes")}
@@ -473,12 +441,12 @@
               },
             ]
           : []),
-        ...(snapshot
-          ? [{ name: "Settings read", value: dateTime(snapshot.read_at) }]
+        ...(reading
+          ? [{ name: "Settings read", value: dateTime(reading.read_at) }]
           : []),
         { name: "Connection", value: `${source} (${preview.source_id})` },
-        { name: words.current, value: valueText(preview.before, usual) },
-        { name: words.next, value: valueText(preview.after, usual) },
+        { name: "Current value", value: preview.before_text },
+        { name: "New value", value: preview.after_text },
       ]}
     />{/if}
 </ConfirmDialog>

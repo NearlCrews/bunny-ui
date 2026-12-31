@@ -1,5 +1,6 @@
-"""Local Meshtastic settings operations, their access boundary, and safe receipts."""
+"""Local radio settings operations, their access boundary, and safe receipts."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -33,33 +34,35 @@ OWNER_CHANGES = tuple(f"owner_{change}" for _, change in SETTING_ACTIONS.values(
 
 @dataclass(frozen=True)
 class OwnerQualification:
-    """One tested combination. It names no radio, so it holds for every installation."""
+    """One tested combination. It names no radio, so it holds for every installation.
+
+    Meshtastic reports its board and role as numbers. MeshCore reports them as words.
+    """
 
     transport: str
-    board: int
+    board: int | str
     firmware: str
-    role: int
+    role: int | str
 
+
+# The tested combinations of each setting. The number is what a saved zero means on that
+# build, for the settings that have such a value.
+type TestedRadios = Mapping[RadioSetting, Mapping[OwnerQualification, int | None]]
 
 # Add a combination only after its hardware acceptance run. The compatibility table in
 # docs/plans/node-management/implementation.md records each run.
-QUALIFIED_OWNER_RADIOS = frozenset(
-    {
-        OwnerQualification("serial", 110, "2.8.4.069a8b4", 0),  # Heltec V4, client
-    }
-)
+TESTED_RADIOS: TestedRadios = {
+    "name": {
+        OwnerQualification("serial", 110, "2.8.4.069a8b4", 0): None,  # Heltec V4, client
+    },
+}
 
 
-@dataclass(frozen=True)
-class DisplayQualification:
-    """A tested combination with a display, and how long that build keeps it on for a zero."""
-
-    radio: OwnerQualification
-    default_seconds: int
-
-
-# A changed timeout restarts the radio. No combination has passed its hardware run yet.
-QUALIFIED_DISPLAY_RADIOS: frozenset[DisplayQualification] = frozenset()
+def qualified_radios(tested: TestedRadios, transport: str) -> frozenset[OwnerQualification]:
+    """Every combination on this kind of connection that has at least one tested setting."""
+    return frozenset(
+        radio for radios in tested.values() for radio in radios if radio.transport == transport
+    )
 
 
 @dataclass(frozen=True)
@@ -72,9 +75,9 @@ class OwnerProfile:
     transport: str
     endpoint: str
     port: int
-    board: int
+    board: int | str
     firmware: str
-    role: int
+    role: int | str
 
     @property
     def qualification(self) -> OwnerQualification:
@@ -90,6 +93,8 @@ class OwnerEnrollment:
     enrolled: bool
     revision: str
     reason: str | None
+    # The reason as a sentence.
+    explanation: str | None
 
 
 @dataclass(frozen=True)
@@ -101,10 +106,24 @@ class OwnerSnapshot:
 
 
 @dataclass(frozen=True)
-class DisplaySnapshot:
-    seconds: int
+class SettingReading:
+    """What the radio reported for one setting, and the same value in words."""
+
+    value: str | int
+    text: str
     revision: str
     read_at: datetime
+    # Why this value can only be read, as a sentence.
+    blocked: str | None
+
+
+@dataclass(frozen=True)
+class SettingSummary:
+    """A setting that BunnyUI tested on this radio, or that its owner has allowed."""
+
+    setting: RadioSetting
+    # The saved value in words, or why there is none.
+    text: str
 
 
 @dataclass(frozen=True)
@@ -116,19 +135,40 @@ class OwnerManagement:
     reason: str | None
     snapshot: OwnerSnapshot | None
     last_operation_id: str | None
-    display_offered: bool = False
+    settings: tuple[SettingSummary, ...]
+    explanation: str | None
 
 
 @dataclass(frozen=True)
-class DisplayManagement:
+class SettingChoice:
+    value: int
+    label: str
+
+
+@dataclass(frozen=True)
+class SettingForm:
+    """What a screen says about one setting. Without choices it is a text field."""
+
+    label: str
+    hint: str
+    saved: str
+    read: str
+    review: str
+    effect: str
+    apply: str
+    choices: tuple[SettingChoice, ...]
+
+
+@dataclass(frozen=True)
+class SettingManagement:
     target_id: str
     source_id: str | None
     source_name: str | None
     available: bool
-    reason: str | None
-    snapshot: DisplaySnapshot | None
+    explanation: str | None
+    reading: SettingReading | None
     last_operation_id: str | None
-    default_seconds: int | None
+    form: SettingForm
 
 
 @dataclass(frozen=True)
@@ -141,12 +181,14 @@ class OwnerPreview:
 
 
 @dataclass(frozen=True)
-class DisplayPreview:
+class SettingPreview:
     target_id: str
     source_id: str
     revision: str
-    before: int
-    after: int
+    before: str | int
+    after: str | int
+    before_text: str
+    after_text: str
 
 
 @dataclass(frozen=True)
@@ -160,7 +202,10 @@ class OwnerOperation:
     snapshot: OwnerSnapshot | None
     created_at: datetime
     expires_at: datetime
-    display: DisplaySnapshot | None = None
+    setting: RadioSetting
+    changes: bool
+    explanation: str | None
+    reading: SettingReading | None
 
 
 @dataclass(frozen=True)
@@ -169,7 +214,6 @@ class OwnerJob:
     action: OwnerAction
     enrollment_revision: str
     expected_revision: str | None
-    long_name: str | None
-    seconds: int | None = None
+    value: str | int | None
     # The digest of the complete section that a restarted radio should report.
     expected_section: str | None = None

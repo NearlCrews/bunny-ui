@@ -1,4 +1,8 @@
-"""Actor-bound management receipts and deliberate reads of one locally owned radio."""
+"""Actor-bound management receipts and deliberate reads of one radio's settings.
+
+The routes without a setting address the name. Version 0.1.4 introduced them, so its clients
+keep working. Every other route takes any setting.
+"""
 
 from typing import Annotated
 from uuid import UUID
@@ -6,15 +10,15 @@ from uuid import UUID
 from bunnyui.api.context import Context, idempotency_key, permissions_policy, policy
 from bunnyui.api.schemas import Input
 from bunnyui.domain.auth import AuthError, Principal
-from bunnyui.domain.display_timeouts import ALWAYS_ON
 from bunnyui.domain.owner_management import (
     OWNER_PERMISSIONS,
-    DisplayManagement,
-    DisplayPreview,
     OwnerEnrollment,
     OwnerManagement,
     OwnerOperation,
     OwnerPreview,
+    RadioSetting,
+    SettingManagement,
+    SettingPreview,
 )
 from bunnyui.services.owner_management import OwnerService
 from fastapi import APIRouter, Depends, Request
@@ -32,29 +36,22 @@ class OwnerEnrollmentInput(Input):
 
 class OwnerEditInput(OwnerReadInput):
     revision: Annotated[str, Field(min_length=1, max_length=128)]
-    long_name: Annotated[str, Field(min_length=1, max_length=24)]
+    long_name: Annotated[str, Field(min_length=1, max_length=31)]
 
 
-class DisplayEditInput(OwnerReadInput):
+class SettingEditInput(OwnerReadInput):
     revision: Annotated[str, Field(min_length=1, max_length=128)]
-    seconds: Annotated[
-        int,
-        Field(
-            ge=0,
-            le=ALWAYS_ON,
-            strict=True,
-            description=(
-                "Seconds until the display turns off, up to 2147483. Zero asks for the "
-                "firmware's default, and 4294967295 is the protocol's value for always on."
-            ),
-        ),
-    ]
+    value: (
+        # The setting itself says which text its radio accepts.
+        Annotated[str, Field(max_length=256, strict=True)]
+        | Annotated[int, Field(ge=0, le=0xFFFFFFFF, strict=True)]
+    )
 
 
 def router(context: Context) -> APIRouter:
     routes = APIRouter(prefix="/api/v1")
     base = "/nodes/{id}/management"
-    display = base + "/display"
+    each = base + "/settings/{setting}"
     ops = "/management/operations/{id}"
     admin = context.require("admin")
     operate = context.require_all(OWNER_PERMISSIONS)
@@ -125,67 +122,73 @@ def router(context: Context) -> APIRouter:
             value.long_name,
         )
 
-    @routes.get(display, response_model=DisplayManagement, openapi_extra=protected)
-    def display_management(
-        id: str, principal: Annotated[Principal, Depends(admin)]
-    ) -> DisplayManagement:
-        return service().display(principal, id)
+    @routes.get(each, response_model=SettingManagement, openapi_extra=protected)
+    def setting_management(
+        id: str, setting: RadioSetting, principal: Annotated[Principal, Depends(admin)]
+    ) -> SettingManagement:
+        return service().setting(principal, id, setting)
 
-    @routes.get(display + "/enrollment", response_model=OwnerEnrollment, openapi_extra=protected)
-    def display_enrollment(
-        id: str, principal: Annotated[Principal, Depends(admin)]
+    @routes.get(each + "/enrollment", response_model=OwnerEnrollment, openapi_extra=protected)
+    def setting_enrollment(
+        id: str, setting: RadioSetting, principal: Annotated[Principal, Depends(admin)]
     ) -> OwnerEnrollment:
-        return service().enrollment(principal, id, "display")
+        return service().enrollment(principal, id, setting)
 
-    @routes.put(display + "/enrollment", response_model=OwnerEnrollment, openapi_extra=mutation)
-    def set_display_enrollment(
+    @routes.put(each + "/enrollment", response_model=OwnerEnrollment, openapi_extra=mutation)
+    def set_setting_enrollment(
         id: str,
+        setting: RadioSetting,
         value: OwnerEnrollmentInput,
         request: Request,
         principal: Annotated[Principal, Depends(operate)],
     ) -> OwnerEnrollment:
         return service().set_enrollment(
-            principal, idempotency_key(request), id, value.revision, value.enabled, "display"
+            principal, idempotency_key(request), id, value.revision, value.enabled, setting
         )
 
-    @routes.post(display + "/previews", response_model=DisplayPreview, openapi_extra=protected)
-    def preview_display(
-        id: str, value: DisplayEditInput, principal: Annotated[Principal, Depends(admin)]
-    ) -> DisplayPreview:
-        return service().preview_display(
-            principal, id, value.source_id, value.revision, value.seconds
+    @routes.post(each + "/previews", response_model=SettingPreview, openapi_extra=protected)
+    def preview_setting(
+        id: str,
+        setting: RadioSetting,
+        value: SettingEditInput,
+        principal: Annotated[Principal, Depends(admin)],
+    ) -> SettingPreview:
+        return service().preview_setting(
+            principal, id, setting, value.source_id, value.revision, value.value
         )
 
     @routes.post(
-        display + "/reads", status_code=202, response_model=OwnerOperation, openapi_extra=mutation
+        each + "/reads", status_code=202, response_model=OwnerOperation, openapi_extra=mutation
     )
-    def read_display(
+    def read_setting(
         id: str,
+        setting: RadioSetting,
         value: OwnerReadInput,
         request: Request,
         principal: Annotated[Principal, Depends(operate)],
     ) -> OwnerOperation:
-        return service().submit(
-            principal, idempotency_key(request), id, value.source_id, "display_read"
+        return service().read_setting(
+            principal, idempotency_key(request), id, setting, value.source_id
         )
 
     @routes.post(
-        display + "/changes", status_code=202, response_model=OwnerOperation, openapi_extra=mutation
+        each + "/changes", status_code=202, response_model=OwnerOperation, openapi_extra=mutation
     )
-    def change_display(
+    def change_setting(
         id: str,
-        value: DisplayEditInput,
+        setting: RadioSetting,
+        value: SettingEditInput,
         request: Request,
         principal: Annotated[Principal, Depends(operate)],
     ) -> OwnerOperation:
-        return service().submit(
+        return service().change_setting(
             principal,
             idempotency_key(request),
             id,
+            setting,
             value.source_id,
-            "display_change",
             value.revision,
-            value.seconds,
+            value.value,
         )
 
     @routes.get(

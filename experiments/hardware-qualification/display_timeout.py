@@ -51,15 +51,15 @@ async def settled(harness: Harness, path: str, states: set[str]) -> dict[str, An
 
 async def change(workflow: Workflow, harness: Harness, before: int, after: int) -> dict[str, float]:
     """Apply one timeout, wait for the restart, and let the next connection confirm it."""
-    base = workflow.base + "/display"
+    base = workflow.base + "/settings/display"
     async with workflow.connected(harness, base) as task:
         read = await receipt(harness, post(harness, base + "/reads", {"source_id": SOURCE}, 202))
         assert read["state"] == "verified", (read["state"], read["code"])
-        assert read["display"]["seconds"] == before, "The radio reports another timeout"
+        assert read["reading"]["value"] == before, "The radio reports another timeout"
         edit = {
             "source_id": SOURCE,
-            "revision": read["display"]["revision"],
-            "seconds": after,
+            "revision": read["reading"]["revision"],
+            "value": after,
         }
         preview = post(harness, base + "/previews", edit, 200)
         assert (preview["before"], preview["after"]) == (before, after)
@@ -75,7 +75,7 @@ async def change(workflow: Workflow, harness: Harness, before: int, after: int) 
     async with workflow.connected(harness, base):
         saved = await settled(harness, path, {"restarting"})
         assert saved["state"] == "verified", (saved["state"], saved["code"])
-        assert saved["display"]["seconds"] == after
+        assert saved["reading"]["value"] == after
         return {
             "restarted_after_seconds": round(restarted - applying, 1),
             "confirm_seconds": round(time.monotonic() - applying, 1),

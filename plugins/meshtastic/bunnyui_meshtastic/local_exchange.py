@@ -1,31 +1,14 @@
 """One local settings exchange. The connector owns the link and authorizes every write."""
 
 import hmac
-import re
 import secrets
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from typing import Literal
 
+from bunnyui.domain.setting_exchange import ExchangeResult
 from google.protobuf.message import DecodeError, Message
 
 from bunnyui_meshtastic.command_wire import MAX_COMMAND_FRAME, encode_packet, radio_generated
 from bunnyui_meshtastic.generated.meshtastic import admin_pb2, mesh_pb2, portnums_pb2
-
-type LocalState = Literal["read", "verified", "mismatch", "rejected", "unknown", "restarting"]
-
-
-@dataclass(frozen=True)
-class LocalResult:
-    state: LocalState
-    value: str | int | None = None
-    revision: str | None = None
-    code: str | None = None
-
-
-def require_revision(value: str | None) -> None:
-    if value is None or re.fullmatch("[0-9a-f]{64}", value) is None:
-        raise ValueError("invalid_owner_revision")
 
 
 class LocalExchange(ABC):
@@ -39,7 +22,7 @@ class LocalExchange(ABC):
         self._ids: set[int] = set()
         self._pending = 0
         self.write_started = False
-        self.result: LocalResult | None = None
+        self.result: ExchangeResult | None = None
 
     @property
     def pending_id(self) -> int:
@@ -103,7 +86,7 @@ class LocalExchange(ABC):
                 if routing.WhichOneof("variant") != "error_reason":
                     return ()
                 if routing.error_reason != mesh_pb2.Routing.NONE:
-                    self.result = LocalResult(
+                    self.result = ExchangeResult(
                         "unknown" if self.write_started else "rejected", code="radio_refused"
                     )
                 elif self.write_started:

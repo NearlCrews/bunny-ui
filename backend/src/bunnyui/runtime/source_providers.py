@@ -225,8 +225,7 @@ def create_direct_collector(context: SourceCollectorContext) -> ConfiguredSource
         fingerprinter=context.fingerprinter,
         bluetooth_reserved=reserved,
         runtime_dir=context.config.runtime_dir,
-        owner_qualifications=context.config.owner_qualifications,
-        display_qualifications=context.config.display_qualifications,
+        tested_radios=context.config.tested_radios,
         saved_endpoint=context.source.settings.endpoint,
     )
 

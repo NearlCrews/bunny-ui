@@ -3,9 +3,10 @@
 from typing import Literal
 
 from bunnyui.domain.radio_names import valid_owner_name
+from bunnyui.domain.setting_exchange import ExchangeResult, require_revision
 
 from bunnyui_meshtastic.generated.meshtastic import admin_pb2, mesh_pb2
-from bunnyui_meshtastic.local_exchange import LocalExchange, LocalResult, require_revision
+from bunnyui_meshtastic.local_exchange import LocalExchange
 
 
 class LocalOwnerExchange(LocalExchange):
@@ -58,7 +59,7 @@ class LocalOwnerExchange(LocalExchange):
         else:
             matches = owner.id.lower() == f"!{self._node:08x}"
         if not matches:
-            self.result = LocalResult(
+            self.result = ExchangeResult(
                 "unknown" if self.write_started else "rejected", code="owner_identity_mismatch"
             )
             return ()
@@ -66,17 +67,19 @@ class LocalOwnerExchange(LocalExchange):
         canonical_id = owner.id == f"!{self._node:08x}"
         if self._checking:
             state = "verified" if owner == self._expected_owner else "mismatch"
-            self.result = LocalResult(state, owner.long_name, revision)
+            self.result = ExchangeResult(state, owner.long_name, revision)
         elif self._name is None:
-            self.result = LocalResult(
+            self.result = ExchangeResult(
                 "read", owner.long_name, revision, None if canonical_id else "owner_name_read_only"
             )
         elif not canonical_id:
-            self.result = LocalResult("rejected", owner.long_name, revision, "owner_name_read_only")
+            self.result = ExchangeResult(
+                "rejected", owner.long_name, revision, "owner_name_read_only"
+            )
         elif self._expected != revision:
-            self.result = LocalResult("rejected", owner.long_name, revision, "owner_changed")
+            self.result = ExchangeResult("rejected", owner.long_name, revision, "owner_changed")
         elif owner.long_name == self._name:
-            self.result = LocalResult("verified", owner.long_name, revision)
+            self.result = ExchangeResult("verified", owner.long_name, revision)
         else:
             update = admin_pb2.AdminMessage()
             update.set_owner.CopyFrom(owner)

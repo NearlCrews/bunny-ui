@@ -13,6 +13,7 @@ from bunnyui.domain.publications import PublicationError
 from bunnyui.domain.rollups import UnsupportedRollupFilter
 from bunnyui.domain.rule_definition import RuleError
 from bunnyui.domain.secrets import SecretError
+from bunnyui.domain.setting_forms import REASONS
 from bunnyui.domain.sources import SourceError
 from bunnyui.domain.virtual_nodes import VirtualNodeError
 from bunnyui.domain.workspace import (
@@ -217,56 +218,25 @@ DETAILS = {
     ),
     "invalid_expiry": "Choose an expiration time in the future.",
     "invalid_idempotency_key": "Provide a UUID in the Idempotency-Key header.",
-    "owner_connection_unavailable": (
-        "This connection no longer identifies the radio. Check the connection before reading again."
-    ),
-    "owner_profile_unqualified": (
-        "BunnyUI has no qualified editor for this setting on this radio and connection."
-    ),
-    "owner_enrollment_required": "Enroll this radio and connection before using this setting.",
-    "owner_enrollment_mismatch": "The verified connection differs from the saved enrollment.",
-    "owner_enrollment_conflict": "The enrollment or connection changed. Review its current state.",
-    "owner_enrollment_revoked": "Authorization for this radio settings operation was revoked.",
-    "owner_source_ambiguous": (
-        "Several connections identify this radio. A settings change needs one verified source."
-    ),
-    "owner_read_required": "Read this setting from the radio again before editing it.",
-    "owner_revision_conflict": (
-        "The setting changed. Read its current value and review your edit again."
-    ),
-    "owner_operation_pending": (
-        "This radio already has an operation. Open its activity to see the result."
-    ),
+    **{code: text for code, text in REASONS.items() if code.startswith("owner_")},
+    "installation_restored": REASONS["installation_restored"],
     "owner_operation_started": "Only a queued radio operation can be canceled.",
     "owner_operation_not_found": "This radio operation is unavailable for this account.",
-    "owner_operation_expired": "This operation reached its deadline. Check its receipt.",
-    "owner_outcome_unknown": (
-        "The radio may have changed. Read the current value before trying another change."
-    ),
-    "owner_readback_mismatch": (
-        "The radio returned different settings. Check the recorded result."
-    ),
-    "owner_name_read_only": (
-        "The radio would replace its stored owner ID during a name change. "
-        "Its current owner record is read-only."
-    ),
-    "owner_name_unchanged": "Enter a different radio name to preview a change.",
+    "owner_name_unchanged": "Enter a different name.",
     "invalid_owner_name": (
         "Use a name with visible text and up to 24 UTF-8 bytes. Remove control characters."
     ),
-    "display_timeout_unchanged": "Choose a different display timeout to preview a change.",
+    "invalid_meshcore_name": (
+        "Use a name with visible text and up to 31 UTF-8 bytes. Remove control characters."
+    ),
+    "display_timeout_unchanged": "Choose a different timeout.",
     "invalid_display_timeout": (
         "Use 0 for the firmware's default, 1 to 2147483 seconds, or 4294967295 for always on."
     ),
     "owner_rate_limited": (
         "This radio has handled several recent operations. Try again in one minute."
     ),
-    # Only receipts that version 0.1.4 saved can still hold this code.
-    "owner_connection_in_use": "A phone endpoint or MQTT integration is using this connection.",
     "owner_service_unavailable": "Radio management is unavailable.",
-    "installation_restored": (
-        "This operation predates a restore. Check the receipt and read the radio again."
-    ),
     "idempotency_conflict": "This request key was already used for a different action.",
     "invalid_cursor": "Provide a valid event cursor from a snapshot.",
     "not_found": "The requested resource was not found.",

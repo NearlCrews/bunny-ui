@@ -37,7 +37,8 @@ sys.path[:0] = [
 ]
 
 from bunnyui.domain.direct_sources import DirectSettings  # noqa: E402
-from bunnyui.domain.owner_management import DisplayQualification, OwnerQualification  # noqa: E402
+from bunnyui.domain.owner_management import OwnerQualification  # noqa: E402
+from bunnyui.domain.setting_exchange import ExchangeResult  # noqa: E402
 from bunnyui.domain.sources import mesh_node_id  # noqa: E402
 from bunnyui.runtime.composition import compose  # noqa: E402
 from bunnyui.runtime.config import Config  # noqa: E402
@@ -58,7 +59,7 @@ from bunnyui_meshtastic.generated.meshtastic import (  # noqa: E402
     portnums_pb2,
 )
 from bunnyui_meshtastic.identify import ONLY_CONFIGURATION, IdentityReader  # noqa: E402
-from bunnyui_meshtastic.local_exchange import LocalExchange, LocalResult  # noqa: E402
+from bunnyui_meshtastic.local_exchange import LocalExchange  # noqa: E402
 from bunnyui_meshtastic.local_owner import LocalOwnerExchange  # noqa: E402
 from bunnyui_meshtastic_direct.transport import RadioLink, RadioTransportError, open_link  # noqa: E402
 
@@ -124,7 +125,7 @@ async def direct(port: str) -> AsyncGenerator[RadioLink]:
             await asyncio.sleep(1)
 
 
-async def exchange(link: RadioLink, radio: Radio, op: LocalExchange) -> LocalResult:
+async def exchange(link: RadioLink, radio: Radio, op: LocalExchange) -> ExchangeResult:
     await link.write(op.start())
     async with asyncio.timeout(20):
         while op.result is None:
@@ -229,8 +230,7 @@ class Workflow:
             database.engine.url,
             "fixture",
             fixture_mode=False,
-            owner_qualifications=frozenset({tested}),
-            display_qualifications=frozenset({DisplayQualification(tested, DEFAULT_SECONDS)}),
+            tested_radios={"name": {tested: None}, "display": {tested: DEFAULT_SECONDS}},
             serial_devices=(port,),
         )
         self.services = compose(self.config, database)

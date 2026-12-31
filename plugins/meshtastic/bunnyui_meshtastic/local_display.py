@@ -8,9 +8,10 @@ the restarted radio reports with the one that was sent.
 from hashlib import sha256
 
 from bunnyui.domain.display_timeouts import valid_display_timeout
+from bunnyui.domain.setting_exchange import ExchangeResult, require_revision
 
 from bunnyui_meshtastic.generated.meshtastic import admin_pb2, config_pb2
-from bunnyui_meshtastic.local_exchange import LocalExchange, LocalResult, require_revision
+from bunnyui_meshtastic.local_exchange import LocalExchange
 
 
 def _digest(display: config_pb2.Config.DisplayConfig) -> str:
@@ -40,7 +41,7 @@ class LocalDisplayExchange(LocalExchange):
         self._expected = expected_revision
         self._seconds = seconds
         # The digest of the complete section that the radio should report after its restart.
-        self.section = expected_section
+        self._section = expected_section
         self._checks = expected_section is not None
 
     def _request(self) -> admin_pb2.AdminMessage:
@@ -49,7 +50,7 @@ class LocalDisplayExchange(LocalExchange):
         )
 
     def _accepted(self) -> tuple[bytes, ...]:
-        self.result = LocalResult("restarting")
+        self.result = ExchangeResult("restarting", section=self._section)
         return ()
 
     def _report(self, admin: admin_pb2.AdminMessage) -> tuple[bytes, ...]:
@@ -62,19 +63,19 @@ class LocalDisplayExchange(LocalExchange):
         display = admin.get_config_response.display
         reported, revision = display.screen_on_secs, self._revision(display)
         if self._checks:
-            state = "verified" if _digest(display) == self.section else "mismatch"
-            self.result = LocalResult(state, reported, revision)
+            state = "verified" if _digest(display) == self._section else "mismatch"
+            self.result = ExchangeResult(state, reported, revision)
         elif self._seconds is None:
-            self.result = LocalResult("read", reported, revision)
+            self.result = ExchangeResult("read", reported, revision)
         elif self._expected != revision:
-            self.result = LocalResult("rejected", reported, revision, "owner_changed")
+            self.result = ExchangeResult("rejected", reported, revision, "owner_changed")
         elif reported == self._seconds:
-            self.result = LocalResult("verified", reported, revision)
+            self.result = ExchangeResult("verified", reported, revision)
         else:
             update = admin_pb2.AdminMessage()
             update.set_config.display.CopyFrom(display)
             update.set_config.display.screen_on_secs = self._seconds
-            self.section = _digest(update.set_config.display)
+            self._section = _digest(update.set_config.display)
             outgoing = self._send(update, reply=False)
             self.write_started = True
             return (outgoing,)

@@ -172,9 +172,9 @@ class SourceHealth:
     # Received live or delayed packet records. Copies count separately, and cached
     # contacts and local status never count, so this is not proof of RF coverage.
     traffic_received: int = 0
-    radio_board: int | None = None
+    radio_board: int | str | None = None
     radio_firmware_reported_at: datetime | None = None
-    radio_role: int | None = None
+    radio_role: int | str | None = None
 
 
 def _health_fields(kind: type) -> tuple[str, ...]:

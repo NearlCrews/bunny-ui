@@ -18,7 +18,7 @@ from typing import Self
 import pytest
 from bunnyui.domain.commands import Command, CommandState
 from bunnyui.domain.observations import utc_now
-from bunnyui.domain.owner_management import OwnerJob, OwnerProfile, OwnerQualification
+from bunnyui.domain.owner_management import OwnerJob, OwnerProfile, OwnerQualification, TestedRadios
 from bunnyui.domain.sources import mesh_node_id
 from bunnyui.domain.virtual_nodes import VirtualNode, VirtualNodeSettings
 from bunnyui.runtime import direct_source, virtual_node_link, virtual_node_source
@@ -150,7 +150,7 @@ class Bench:
 
     @asynccontextmanager
     async def source(
-        self, revision: int = 2, qualified: frozenset[OwnerQualification] = frozenset()
+        self, revision: int = 2, qualified: TestedRadios | None = None
     ) -> AsyncGenerator[DirectCollector]:
         if self.collection is not None:
             # A new generation starts only after the last report of the one before.
@@ -163,7 +163,7 @@ class Bench:
             lambda: self.owned[0],
             fingerprinter=HmacObservationFingerprinter(OBSERVATION_KEY, "fictional-v1"),
             runtime_dir=self.directory,
-            owner_qualifications=qualified,
+            tested_radios=qualified,
         )
         stop = asyncio.Event()
         task = self.collection = asyncio.create_task(worker.run(stop, lambda: None))
@@ -699,6 +699,7 @@ def test_the_app_request_limits() -> None:
 
 
 NAMEABLE = OwnerQualification("tcp", mesh_pb2.PORTDUINO, "2.8.3.65961e2", 0)
+TESTED: TestedRadios = {"name": {NAMEABLE: None}}
 
 
 class NamedRadio(AppRadio):
@@ -758,7 +759,7 @@ def test_a_name_change_shares_the_radio_with_an_app_and_waits_for_its_batch(
     database: Database,
 ) -> None:
     async def scenario() -> None:
-        qualified = frozenset({NAMEABLE})
+        qualified = TESTED
         async with bench(database, NamedRadio) as b, b.source(qualified=qualified) as worker:
             radio = b.radio
             assert isinstance(radio, NamedRadio)
@@ -829,7 +830,7 @@ def test_a_name_change_waits_until_the_settings_of_an_app_are_read_again(
         return claim(self, profile, generation, epoch)
 
     async def scenario() -> None:
-        qualified = frozenset({NAMEABLE})
+        qualified = TESTED
         async with (
             bench(database, NamedRadio) as b,
             b.source(qualified=qualified),
@@ -866,7 +867,7 @@ def test_an_app_hears_that_the_settings_are_in_use(
     async def scenario() -> None:
         async with (
             bench(database, NamedRadio) as b,
-            b.source(qualified=frozenset({NAMEABLE})),
+            b.source(qualified=TESTED),
             App(b.port) as app,
         ):
             radio = b.radio
@@ -901,7 +902,7 @@ def test_an_app_can_change_settings_while_the_collector_looks_for_a_name_change(
         return claim(self, profile, generation, epoch)
 
     async def scenario() -> None:
-        qualified = frozenset({NAMEABLE})
+        qualified = TESTED
         async with (
             bench(database, NamedRadio) as b,
             b.source(qualified=qualified),

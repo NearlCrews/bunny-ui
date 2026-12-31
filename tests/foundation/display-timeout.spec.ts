@@ -1,14 +1,17 @@
 import { expect, type Page, test } from "@playwright/test";
 import type {
-  DisplayManagement,
-  DisplayPreview,
-  DisplaySnapshot,
   OwnerEnrollment,
-  OwnerManagement,
-  OwnerOperation,
+  SettingForm,
 } from "../../contracts/foundation-client/types.gen";
 import { renewedSignIn } from "./fixture-auth";
-import { home, radio, service, source } from "./managed-radio";
+import {
+  fakeSetting,
+  home,
+  radio,
+  service,
+  source,
+  untested,
+} from "./managed-radio";
 import {
   captureReference,
   expectAccessible,
@@ -20,119 +23,38 @@ test.beforeEach(async ({ context, request }) => {
   await signIn(context, request);
 });
 
-const ids = {
-  display_read: "0b0a8f0e-57ab-4b26-9f1c-0c4f5a1b2c3d",
-  display_change: "1c1b9f1e-68bc-4c37-8a2d-1d5f6b2c3d4e",
+const choices = [
+  { value: 0, label: "Firmware default (10 minutes)" },
+  { value: 42, label: "42 seconds" },
+  { value: 60, label: "1 minute" },
+  { value: 0xffffffff, label: "As long as possible (about 24 days)" },
+];
+const form: SettingForm = {
+  label: "Turn the display off after",
+  hint: "A new timeout restarts the radio.",
+  saved: "Saved display timeout",
+  read: "Read timeout from radio",
+  review: "Change the display timeout?",
+  effect:
+    "The radio restarts to apply the change. It hears and sends nothing until it is back. BunnyUI then reads the timeout again to check it.",
+  apply: "Change timeout and restart radio",
+  choices,
 };
-
-async function fakeDisplay(
+const fakeDisplay = (
   page: Page,
-  options: { offered?: boolean; seconds?: number } = {},
-) {
-  let snapshot: DisplaySnapshot | null =
-    options.seconds === undefined
-      ? null
-      : {
-          seconds: options.seconds,
-          revision: "saved",
-          read_at: new Date().toISOString(),
-        };
-  let latest: { key: string; operation: OwnerOperation } | null = null;
-  const submissions: { action: string; body: unknown }[] = [];
-  const offered = options.offered ?? true;
-  const connection = {
-    target_id: radio.id,
-    source_id: source,
-    source_name: "Cabin USB",
-  };
-
-  /** Ends the restart with the value that the radio reports afterwards. */
-  function finish(
-    state: OwnerOperation["state"],
-    seconds: number,
-    code: string | null = null,
-  ): void {
-    if (!latest) throw new Error("Missing fictional display request");
-    snapshot = {
-      seconds,
-      revision: "after-restart",
-      read_at: new Date().toISOString(),
-    };
-    latest.operation = { ...latest.operation, state, code, display: snapshot };
-  }
-
-  await page.route("**/api/v1/fleet/meadow", (route) =>
-    route.fulfill({ json: radio }),
+  options: Parameters<typeof fakeSetting>[3] = {},
+) =>
+  fakeSetting(
+    page,
+    "display",
+    {
+      form,
+      reports: 0,
+      text: (value) =>
+        choices.find((choice) => choice.value === value)?.label ?? "",
+    },
+    { restarts: true, ...options },
   );
-  await page.route("**/api/v1/nodes/meadow/management**", (route) => {
-    const req = route.request();
-    const path = new URL(req.url()).pathname.slice(service.length);
-    if (!path) {
-      const name: OwnerManagement = {
-        ...connection,
-        available: true,
-        display_offered: offered,
-        reason: null,
-        snapshot: null,
-        last_operation_id: null,
-      };
-      return route.fulfill({ json: name });
-    }
-    if (path === "/display") {
-      const info: DisplayManagement = {
-        ...connection,
-        available: offered,
-        default_seconds: offered ? 600 : null,
-        reason: offered ? null : "owner_profile_unqualified",
-        snapshot,
-        last_operation_id: latest?.operation.id ?? null,
-      };
-      return route.fulfill({ json: info });
-    }
-    if (path === "/display/previews") {
-      const preview: DisplayPreview = {
-        source_id: source,
-        target_id: radio.id,
-        revision: snapshot?.revision ?? "",
-        before: snapshot?.seconds ?? 0,
-        after: req.postDataJSON().seconds,
-      };
-      return route.fulfill({ json: preview });
-    }
-    if (path.startsWith("/operations/by-key/"))
-      return latest && path.endsWith(latest.key)
-        ? route.fulfill({ json: latest.operation })
-        : route.fulfill({ status: 404, json: { code: "not_found" } });
-    if (path === "/display/reads" || path === "/display/changes") {
-      const action =
-        path === "/display/reads" ? "display_read" : "display_change";
-      const key = req.headers()["idempotency-key"] ?? "";
-      expect(key).toMatch(/^[a-f\d-]{36}$/);
-      submissions.push({ action, body: req.postDataJSON() });
-      const created = Date.now();
-      latest = {
-        key,
-        operation: {
-          id: ids[action],
-          target_id: radio.id,
-          source_id: source,
-          action,
-          state: action === "display_read" ? "queued" : "restarting",
-          code: null,
-          snapshot: null,
-          display: null,
-          created_at: new Date(created).toISOString(),
-          expires_at: new Date(created + 180_000).toISOString(),
-        },
-      };
-      const queued = { ...latest.operation, state: "queued" as const };
-      if (action === "display_read") finish("verified", snapshot?.seconds ?? 0);
-      return route.fulfill({ status: 202, json: queued });
-    }
-    return route.abort();
-  });
-  return { submissions, finish };
-}
 
 const picker = (page: Page) =>
   page.getByLabel("Turn the display off after", { exact: true });
@@ -149,7 +71,7 @@ test("reads the timeout, warns about the restart, and waits for the radio to com
     page.getByRole("heading", { name: "Display timeout on Meadow" }),
   ).toBeVisible();
   await expect(
-    page.getByText("No saved timeout", { exact: true }),
+    page.getByText("No saved read", { exact: true }).first(),
   ).toBeVisible();
   await page.getByRole("button", { name: "Read timeout from radio" }).click();
   await expect(page.locator(".fact-rows")).toContainText(
@@ -160,12 +82,17 @@ test("reads the timeout, warns about the restart, and waits for the radio to com
   await expect(picker(page).locator("option:checked")).toHaveText(
     "Firmware default (10 minutes)",
   );
+  const refusal = {
+    status: 422,
+    code: "display_timeout_unchanged",
+    detail: "Choose a different timeout.",
+  };
+  mock.refusePreviews(refusal);
   await page.getByRole("button", { name: "Review changes" }).click();
   await expect(picker(page)).toHaveAttribute("aria-invalid", "true");
   await expect(picker(page)).toBeFocused();
-  await expect(
-    page.getByText("Choose a different timeout.", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText(refusal.detail, { exact: true })).toBeVisible();
+  mock.refusePreviews(null);
   await picker(page).selectOption({ label: "1 minute" });
   await captureReference(page, "fleet", "display-timeout");
   await page.getByRole("button", { name: "Review changes" }).click();
@@ -174,7 +101,7 @@ test("reads the timeout, warns about the restart, and waits for the radio to com
   });
   await expect(review).toContainText("The radio restarts to apply the change.");
   await expect(review).toContainText(
-    /Current timeout\s*Firmware default \(10 minutes\)\s*New timeout\s*1 minute/,
+    /Current value\s*Firmware default \(10 minutes\)\s*New value\s*1 minute/,
   );
   await captureReference(page, "fleet", "display-timeout-review");
   await review
@@ -199,11 +126,11 @@ test("reads the timeout, warns about the restart, and waits for the radio to com
   await expect(page.locator(".fact-rows")).toContainText(
     /Radio reported\s*1 minute/,
   );
-  expect(mock.submissions).toEqual([
-    { action: "display_read", body: { source_id: source } },
+  expect(mock.submissions).toMatchObject([
+    { action: "reads", body: { source_id: source } },
     {
-      action: "display_change",
-      body: { source_id: source, revision: "after-restart", seconds: 60 },
+      action: "changes",
+      body: { source_id: source, revision: "after-read", value: 60 },
     },
   ]);
 });
@@ -212,7 +139,7 @@ test("keeps an unusual saved timeout selectable and reports a value that did not
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 800 });
-  const mock = await fakeDisplay(page, { seconds: 42 });
+  const mock = await fakeDisplay(page, { saved: 42 });
   await page.goto(`${home}/settings/display`);
   await expect(picker(page)).toHaveValue("42");
   await expect(picker(page).locator("option:checked")).toHaveText("42 seconds");
@@ -231,7 +158,10 @@ test("keeps an unusual saved timeout selectable and reports a value that did not
   ).toBeVisible();
   await expectReflow(page);
   await expectAccessible(page);
-  mock.finish("rejected", 42, "owner_readback_mismatch");
+  mock.finish("rejected", 42, {
+    code: "owner_readback_mismatch",
+    explanation: "The radio returned different settings than expected.",
+  });
   await expect(
     page.getByText("The radio returned different settings than expected.", {
       exact: true,
@@ -242,21 +172,20 @@ test("keeps an unusual saved timeout selectable and reports a value that did not
   );
   await page.getByRole("link", { name: "Back to display timeout" }).click();
   await expect(picker(page)).toHaveValue("42");
-  expect(mock.submissions).toEqual([
+  expect(mock.submissions).toMatchObject([
     {
-      action: "display_change",
-      body: { source_id: source, revision: "saved", seconds: 0xffffffff },
+      action: "changes",
+      body: { source_id: source, revision: "saved", value: 0xffffffff },
     },
   ]);
 });
 
-test("asks for display access separately from name access", async ({
-  page,
-}) => {
+test("asks for access to this setting alone", async ({ page }) => {
   await fakeDisplay(page);
+  const address = `${service}/settings/display/enrollment`;
   let enrolled = false;
   const writes: string[] = [];
-  await page.route(`**${service}/display/enrollment`, (route) => {
+  await page.route(`**${address}`, (route) => {
     if (route.request().method() === "PUT") {
       writes.push(new URL(route.request().url()).pathname);
       enrolled = route.request().postDataJSON().enabled;
@@ -269,53 +198,39 @@ test("asks for display access separately from name access", async ({
       qualified: true,
       enrolled,
       reason: null,
+      explanation: null,
     };
     return route.fulfill({ json: access });
   });
   await page.goto(home);
-  await expect(
-    page.getByRole("link", { name: "Radio name access", exact: true }),
-  ).toBeVisible();
   await page
     .getByRole("link", { name: "Display timeout access", exact: true })
     .click();
   await expect(
     page.getByRole("heading", { name: "Display timeout access for Meadow" }),
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Allow timeout reads and changes" })
-    .click();
+  await page.getByRole("button", { name: "Allow reads and changes" }).click();
   await expect(
     page.getByText("Display timeout access is on.", { exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Remove timeout access" }).click();
+  await page.getByRole("button", { name: "Remove access" }).click();
   await expect(
     page.getByText("Display timeout access is off.", { exact: true }),
   ).toBeVisible();
-  expect(writes).toEqual([
-    `${service}/display/enrollment`,
-    `${service}/display/enrollment`,
-  ]);
+  expect(writes).toEqual([address, address]);
 });
 
-test("shows no display setting for a radio that BunnyUI has not tested", async ({
+test("offers nothing for a radio that BunnyUI has not tested", async ({
   page,
 }) => {
-  const mock = await fakeDisplay(page, { offered: false });
+  const mock = await fakeDisplay(page, { available: false });
   await page.goto(home);
-  await expect(
-    page.getByRole("link", { name: "Radio name", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText(untested, { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: /Display timeout/ })).toHaveCount(
     0,
   );
   await page.goto(`${home}/settings/display`);
-  await expect(
-    page.getByText(
-      "BunnyUI has not tested this setting with this firmware and connection.",
-      { exact: true },
-    ),
-  ).toBeVisible();
+  await expect(page.getByText(untested, { exact: true })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Read timeout from radio" }),
   ).toHaveCount(0);

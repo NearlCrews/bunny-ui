@@ -11,12 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from bunnyui.domain.auth import digest
-from bunnyui.domain.owner_management import (
-    QUALIFIED_DISPLAY_RADIOS,
-    QUALIFIED_OWNER_RADIOS,
-    DisplayQualification,
-    OwnerQualification,
-)
+from bunnyui.domain.owner_management import TESTED_RADIOS, TestedRadios
 from bunnyui.security.observation_fingerprints import HmacObservationFingerprinter
 from bunnyui.storage.accounts import Account
 from sqlalchemy.engine import URL
@@ -266,12 +261,7 @@ class Config:
     virtual_node_lan_address: str | None = None
     virtual_node_tailnet_address: str | None = None
     # Tests supply fictional combinations. An installation uses the tested ones it shipped with.
-    owner_qualifications: frozenset[OwnerQualification] = field(
-        default=QUALIFIED_OWNER_RADIOS, repr=False
-    )
-    display_qualifications: frozenset[DisplayQualification] = field(
-        default=QUALIFIED_DISPLAY_RADIOS, repr=False
-    )
+    tested_radios: TestedRadios = field(default_factory=lambda: TESTED_RADIOS, repr=False)
 
     @classmethod
     def from_env(

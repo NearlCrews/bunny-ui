@@ -7,9 +7,8 @@
   import {
     type OwnerEnrollment,
     ownerApi,
-    reasonText,
-    SETTINGS,
     type Setting,
+    TITLES,
   } from "./owner";
 
   let {
@@ -22,7 +21,6 @@
     canCommand: boolean;
   } = $props();
 
-  const words = $derived(SETTINGS[setting]);
   let access = $state.raw<OwnerEnrollment | null>(null);
   let busy = $state(false);
   let failure = $state("");
@@ -97,7 +95,7 @@
       ))
         throw error;
       const latest = await ownerApi.enrollment(target, setting, signal);
-      failure = reasonText(error.code);
+      failure = errorMessage(error);
       return latest;
     }
   }
@@ -109,7 +107,7 @@
   {busy
     ? "Checking access…"
     : access
-      ? `${words.accessTitle} is ${access.enrolled ? "on" : "off"}.`
+      ? `${TITLES[setting]} access is ${access.enrolled ? "on" : "off"}.`
       : ""}
 </p>
 {#if failure}<p class="field-error" role="alert">{failure}</p>{/if}
@@ -127,7 +125,7 @@
       },
     ]}
   />
-  {#if access.reason}<p>{reasonText(access.reason)}</p>{/if}
+  {#if access.explanation}<p>{access.explanation}</p>{/if}
   {#if access.enrolled || eligible}
     {#if canCommand}
       <p>Saving this permission sends no radio command.</p>
@@ -135,7 +133,7 @@
         pending={busy}
         onclick={() => keepFocus(() => check(!access?.enrolled), [pageHeading])}
       >
-        {access.enrolled ? words.remove : words.allow}
+        {access.enrolled ? "Remove access" : "Allow reads and changes"}
       </Button>
     {:else}
       <p>Changing this permission requires radio command access.</p>

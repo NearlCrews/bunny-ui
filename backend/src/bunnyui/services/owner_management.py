@@ -3,14 +3,15 @@
 from bunnyui.domain.auth import Principal, require_permissions
 from bunnyui.domain.owner_management import (
     OWNER_PERMISSIONS,
-    DisplayManagement,
-    DisplayPreview,
+    SETTING_ACTIONS,
     OwnerAction,
     OwnerEnrollment,
     OwnerManagement,
     OwnerOperation,
     OwnerPreview,
     RadioSetting,
+    SettingManagement,
+    SettingPreview,
 )
 from bunnyui.ports.owner_management import OwnerRepository
 from bunnyui.services.auth import actor_id
@@ -24,9 +25,11 @@ class OwnerService:
         require_permissions(principal, "admin")
         return self._repository.management(target, actor_id(principal))
 
-    def display(self, principal: Principal, target: str) -> DisplayManagement:
+    def setting(
+        self, principal: Principal, target: str, setting: RadioSetting
+    ) -> SettingManagement:
         require_permissions(principal, "admin")
-        return self._repository.display(target, actor_id(principal))
+        return self._repository.setting(target, setting, actor_id(principal))
 
     def enrollment(
         self, principal: Principal, target: str, setting: RadioSetting
@@ -51,14 +54,39 @@ class OwnerService:
     def preview(
         self, principal: Principal, target: str, source: str, revision: str, name: str
     ) -> OwnerPreview:
-        require_permissions(principal, "admin")
-        return self._repository.preview(target, source, revision, name)
+        """Preview a name, in the shape that version 0.1.4 introduced."""
+        seen = self.preview_setting(principal, target, "name", source, revision, name)
+        return OwnerPreview(target, source, revision, str(seen.before), str(seen.after))
 
-    def preview_display(
-        self, principal: Principal, target: str, source: str, revision: str, seconds: int
-    ) -> DisplayPreview:
+    def preview_setting(
+        self,
+        principal: Principal,
+        target: str,
+        setting: RadioSetting,
+        source: str,
+        revision: str,
+        value: str | int,
+    ) -> SettingPreview:
         require_permissions(principal, "admin")
-        return self._repository.preview_display(target, source, revision, seconds)
+        return self._repository.preview(target, setting, source, revision, value)
+
+    def read_setting(
+        self, principal: Principal, key: str, target: str, setting: RadioSetting, source: str
+    ) -> OwnerOperation:
+        return self.submit(principal, key, target, source, SETTING_ACTIONS[setting][0])
+
+    def change_setting(
+        self,
+        principal: Principal,
+        key: str,
+        target: str,
+        setting: RadioSetting,
+        source: str,
+        revision: str,
+        value: str | int,
+    ) -> OwnerOperation:
+        action = SETTING_ACTIONS[setting][1]
+        return self.submit(principal, key, target, source, action, revision, value)
 
     def submit(
         self,

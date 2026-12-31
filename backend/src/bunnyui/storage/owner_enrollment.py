@@ -1,5 +1,6 @@
 """Resolve an independent qualification and a saved grant for one setting of one target."""
 
+from collections.abc import Collection
 from dataclasses import asdict, dataclass
 
 from bunnyui.domain.auth import AuthError
@@ -11,6 +12,7 @@ from bunnyui.domain.owner_management import (
     RadioSetting,
 )
 from bunnyui.domain.pages import selection_fingerprint
+from bunnyui.domain.setting_forms import explain
 from bunnyui.storage.command_tables import OwnerEnrollmentRow
 from bunnyui.storage.fleet_evidence import bindings
 from bunnyui.storage.models import NodeProjection, RuntimeState
@@ -68,7 +70,7 @@ class Binding:
 
 
 def _candidate(
-    session: Session, target: str, qualified: frozenset[OwnerQualification], state: RuntimeState
+    session: Session, target: str, qualified: Collection[OwnerQualification], state: RuntimeState
 ) -> tuple[Candidate | None, str | None, str | None, AuthError | None]:
     bound = [item for item in bindings(session) if item.target.id == target]
     if len(bound) != 1:
@@ -105,10 +107,9 @@ def _candidate(
         data.get("radio_role"),
     )
     if (
-        config.kind == "direct"
-        and item.target.native_id is not None
-        and type(board) is int
-        and type(role) is int
+        item.target.native_id is not None
+        and isinstance(board, (int, str))
+        and isinstance(role, (int, str))
         and isinstance(firmware, str)
     ):
         actual = OwnerProfile(
@@ -117,7 +118,7 @@ def _candidate(
             item.target.native_id,
             config.settings["transport"],
             config.settings["endpoint"],
-            config.settings.get("port", 4403),
+            config.settings.get("port", 4403 if config.kind == "direct" else 5000),
             board,
             firmware,
             role,
@@ -140,7 +141,7 @@ def binding(
     session: Session,
     target: str,
     setting: RadioSetting,
-    qualified: frozenset[OwnerQualification],
+    qualified: Collection[OwnerQualification],
     state: RuntimeState,
 ) -> Binding:
     if len(target) > 120 or not storable(target):
@@ -170,10 +171,9 @@ def binding(
     elif local:
         candidate = (local.fingerprint, local.generation, local.config_revision)
     revision = selection_fingerprint([str(state.epoch), target, marker, candidate])
+    reason = refusal.code if refusal else None
     return Binding(
-        OwnerEnrollment(
-            target, source, name, usable, enrolled, revision, refusal.code if refusal else None
-        ),
+        OwnerEnrollment(target, source, name, usable, enrolled, revision, reason, explain(reason)),
         local,
         row,
         refusal,

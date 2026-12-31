@@ -3,20 +3,20 @@
 import secrets
 import time
 
+from bunnyui.domain.setting_exchange import ExchangeResult
 from bunnyui_meshtastic.local_display import LocalDisplayExchange
-from bunnyui_meshtastic.local_exchange import LocalResult
 from local_link import LocalLink
 
 SECRET = secrets.token_bytes(32)
 
 
-def read(link: LocalLink) -> LocalResult:
+def read(link: LocalLink) -> ExchangeResult:
     result = link.exchange(LocalDisplayExchange(link.node, revision_key=SECRET))
     assert result.state == "read", result
     return result
 
 
-def change(seconds: int) -> LocalResult:
+def change(seconds: int) -> ExchangeResult:
     """Send one change, wait for the restart, and check the saved section on a new connection."""
     with LocalLink() as link:
         node = link.node
@@ -24,7 +24,8 @@ def change(seconds: int) -> LocalResult:
             node, revision_key=SECRET, expected_revision=read(link).revision, seconds=seconds
         )
         started = time.monotonic()
-        assert link.exchange(op).state == "restarting"
+        sent = link.exchange(op)
+        assert sent.state == "restarting"
         link.restarts()
         print(f"The firmware restarted {time.monotonic() - started:.1f} s after the change.")
     # The listener of the ending process can still accept a connection for a moment.
@@ -33,7 +34,7 @@ def change(seconds: int) -> LocalResult:
         assert link.node == node
         result = link.exchange(
             LocalDisplayExchange(
-                node, revision_key=SECRET, seconds=seconds, expected_section=op.section
+                node, revision_key=SECRET, seconds=seconds, expected_section=sent.section
             )
         )
         assert result.state == "verified" and result.value == seconds, result

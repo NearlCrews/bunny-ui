@@ -1,4 +1,4 @@
-"""Give each managed radio setting its own grant, and index the operations of a second one."""
+"""Give each managed radio setting its own grant, and make room for MeshCore targets."""
 
 import sqlalchemy as sa
 from alembic import op
@@ -22,6 +22,8 @@ def _index(operations: str) -> None:
 
 
 def upgrade() -> None:
+    # A MeshCore node ID holds a network and a complete key.
+    op.alter_column("radio_command", "target_id", type_=sa.String(120))
     # A saved grant covers the name alone. It never extends to another setting.
     op.add_column(
         "owner_enrollment",
@@ -40,13 +42,18 @@ def downgrade() -> None:
         .exec_driver_sql(
             "SELECT 1 FROM radio_command"
             " WHERE operation IN ('owner_display_read','owner_display_change')"
-            " UNION ALL SELECT 1 FROM owner_enrollment WHERE setting <> 'name' LIMIT 1"
+            " OR starts_with(target_id, 'meshcore:')"
+            " UNION ALL SELECT 1 FROM owner_enrollment"
+            " WHERE setting <> 'name' OR starts_with(target_id, 'meshcore:') LIMIT 1"
         )
         .first()
     )
     if retained is not None:
-        raise RuntimeError("Cannot downgrade while the database retains display timeout records.")
+        raise RuntimeError(
+            "Cannot downgrade while the database retains records of newer radio settings."
+        )
     _index("'owner_read','owner_rename'")
     op.drop_constraint("owner_enrollment_pkey", "owner_enrollment", type_="primary")
     op.create_primary_key("owner_enrollment_pkey", "owner_enrollment", ["target_id"])
     op.drop_column("owner_enrollment", "setting")
+    op.alter_column("radio_command", "target_id", type_=sa.String(80))

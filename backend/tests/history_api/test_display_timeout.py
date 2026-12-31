@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from bunnyui.domain.observations import utc_now
-from bunnyui.domain.owner_management import DisplayQualification, OwnerJob
+from bunnyui.domain.owner_management import OwnerJob, TestedRadios
 from bunnyui.storage.command_tables import CommandRow
 from bunnyui.storage.database import Database
 from bunnyui.storage.models import RuntimeState
@@ -17,26 +17,27 @@ from bunnyui.storage.source_tables import SourceHealthRow
 from backend.tests.direct.test_runtime import SOURCE, project
 from backend.tests.evidence.support import downgrade
 from backend.tests.history_api.test_owner_management import (
+    FIXTURE,
     QUALIFIED,
     OwnerHarness,
     open_owner,
     report,
 )
 
-DISPLAYS = frozenset(DisplayQualification(radio, 600) for radio in QUALIFIED)
+BOTH: TestedRadios = {**QUALIFIED, "display": {FIXTURE: 600}}
 SENT = "a" * 64
 
 
 @pytest.fixture
 def h(database: Database) -> Iterator[OwnerHarness]:
     """The same fictional radio, tested for both settings."""
-    with open_owner(database, DISPLAYS) as harness:
+    with open_owner(database, BOTH) as harness:
         yield harness
 
 
 @pytest.fixture
 def display(h: OwnerHarness) -> str:
-    base = h.base + "/display"
+    base = h.base + "/settings/display"
     allow(h, base, True)
     return base
 
@@ -58,14 +59,14 @@ def read(h: OwnerHarness, base: str, seconds: int = 600, revision: str = "first"
 
 
 def edit(seconds: Any = 45, revision: str = "first") -> dict[str, Any]:
-    return {"source_id": SOURCE, "seconds": seconds, "revision": revision}
+    return {"source_id": SOURCE, "value": seconds, "revision": revision}
 
 
 def send(h: OwnerHarness, base: str) -> str:
     """Take a change to the point where the radio accepted it and is about to restart."""
     id = h.post(base + "/changes", edit()).json()["id"]
     args = (h.profile, h.generation, h.epoch)
-    assert (job := h.store.claim(*args)) and (job.seconds, job.expected_section) == (45, None)
+    assert (job := h.store.claim(*args)) and (job.value, job.expected_section) == (45, None)
     assert h.store.advance(id, *args, "reading")
     assert not h.store.advance(id, *args, "restarting", SENT)
     assert h.store.advance(id, *args, "writing")
@@ -92,12 +93,16 @@ def claim(h: OwnerHarness) -> OwnerJob | None:
 
 
 def test_name_access_does_not_extend_to_the_display(h: OwnerHarness) -> None:
-    base = h.base + "/display"
+    base = h.base + "/settings/display"
     assert h.set_enrollment(True).json()["enrolled"]
     view = h.api.read(base)
-    assert view["reason"] == "owner_enrollment_required" and view["default_seconds"] == 600
+    assert view["explanation"] == "Reads and changes need your approval on this connection."
+    assert view["form"]["choices"][0] == {"value": 0, "label": "Firmware default (10 minutes)"}
     assert h.post(base + "/reads", {"source_id": SOURCE}).status_code == 409
-    assert h.api.read(h.base)["display_offered"]
+    assert h.api.read(h.base)["settings"] == [
+        {"setting": "name", "text": "No saved read"},
+        {"setting": "display", "text": view["explanation"]},
+    ]
     allow(h, base, True)
     allow(h, h.base, False)
     assert h.api.read(base)["available"] and not h.api.read(h.base)["available"]
@@ -109,10 +114,12 @@ def test_a_radio_without_a_tested_display_offers_nothing(database: Database) -> 
 
 
 def check_nothing_offered(candidate: OwnerHarness) -> None:
-    base = candidate.base + "/display"
-    assert not candidate.api.read(candidate.base)["display_offered"]
+    base = candidate.base + "/settings/display"
+    settings = candidate.api.read(candidate.base)["settings"]
+    assert [item["setting"] for item in settings] == ["name"]
     view = candidate.api.read(base)
-    assert view["reason"] == "owner_profile_unqualified" and view["default_seconds"] is None
+    assert "has not tested" in view["explanation"] and not view["available"]
+    assert view["form"]["choices"][0]["label"] == "Firmware default"
     assert not candidate.api.read(base + "/enrollment")["qualified"]
     reply = candidate.post(base + "/reads", {"source_id": SOURCE})
     assert reply.json()["code"] == "owner_profile_unqualified"
@@ -123,14 +130,17 @@ def test_an_edit_needs_a_fresh_reading_of_the_display(h: OwnerHarness, display: 
         assert h.post(display + route, edit()).json()["code"] == "owner_read_required"
     read(h, display)
     view = h.api.read(display)
-    assert view["snapshot"]["seconds"] == 600 and h.api.read(h.base)["snapshot"] is None
+    assert view["reading"]["value"] == 600 and h.api.read(h.base)["snapshot"] is None
+    assert view["reading"]["text"] == "10 minutes"
     preview = h.post(display + "/previews", edit(0)).json()
     assert (preview["before"], preview["after"]) == (600, 0)
+    assert preview["after_text"] == "Firmware default (10 minutes)"
     for value, status, code in [
         (edit(600), 422, "display_timeout_unchanged"),
         (edit(2_147_484), 422, "invalid_display_timeout"),
         (edit(-1), 422, "invalid_request"),
-        (edit("45"), 422, "invalid_request"),
+        (edit("45"), 422, "invalid_display_timeout"),
+        (edit(45.5), 422, "invalid_request"),
         (edit(revision="old"), 409, "owner_revision_conflict"),
     ]:
         reply = h.post(display + "/previews", value)
@@ -171,8 +181,8 @@ def test_only_a_later_connection_verifies_the_change(h: OwnerHarness, display: s
     assert not h.store.advance(id, *args, "writing")
     h.store.finish(id, *args, "verified", None, 45, "second")
     saved = h.api.read(receipt)
-    assert (saved["state"], saved["display"]["seconds"]) == ("verified", 45)
-    assert saved["action"] == "display_change" and saved["snapshot"] is None
+    assert (saved["state"], saved["reading"]["value"]) == ("verified", 45)
+    assert saved["setting"] == "display" and saved["changes"] and saved["snapshot"] is None
     # The check came from the current connection, so the previous value can be restored at once.
     assert h.post(display + "/previews", edit(600, "second")).status_code == 200
 
@@ -204,12 +214,12 @@ def test_a_change_without_proof_is_never_called_saved(
     saved = h.api.read("/management/operations/" + id)
     assert (saved["state"], saved["code"]) == expected
     if end == "different":
-        assert saved["display"]["seconds"] == 600
+        assert saved["reading"]["value"] == 600
     else:
-        assert saved["display"] is None
+        assert saved["reading"] is None
 
 
 def test_downgrade_keeps_display_records(h: OwnerHarness, display: str) -> None:
-    with pytest.raises(RuntimeError, match="retains display timeout records"):
+    with pytest.raises(RuntimeError, match="retains records of newer radio settings"):
         downgrade(h.api.database, "20261230_31")
     assert h.api.read(display + "/enrollment")["enrolled"]

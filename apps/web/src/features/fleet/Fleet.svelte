@@ -22,6 +22,7 @@
   import LinkRow from "../../ui/LinkRow.svelte";
   import { fleetQuery, firmwareLabel, pathLabel, reportedTime } from "./facts";
   import FleetDetails from "./FleetDetails.svelte";
+  import { type Setting, TITLES } from "./owner";
 
   const loadOwner = () => import("./OwnerPage.svelte");
   let {
@@ -48,10 +49,10 @@
   const target = $derived(parts[0] ? decodeURIComponent(parts[0]) : null);
   const section = $derived(parts[1] ?? "");
   const receipt = $derived(section === "activity" ? (parts.at(-1) ?? "") : "");
-  const setting = $derived(parts[2] === "display" ? "display" : "name");
-  const settingTitle = $derived(
-    setting === "display" ? "Display timeout" : "Radio name",
+  const setting = $derived(
+    parts[2] && parts[2] in TITLES ? (parts[2] as Setting) : "name",
   );
+  const settingTitle = $derived(TITLES[setting]);
   const byKey = $derived(parts[2] === "pending");
   let search = $state(""),
     protocol = $state(""),
@@ -70,7 +71,7 @@
   let revision = $state(0);
   let results = $state.raw<PageFleetRadio | null>(null);
   let radio = $state.raw<FleetRadio | null>(null);
-  const showsOwner = $derived(canAdd && radio?.protocol === "meshtastic");
+  const showsOwner = $derived(canAdd && !!radio);
   let loading = $state(false);
   let failure = $state("");
   let restartPaging = $state(false);

@@ -11,7 +11,7 @@ import pytest
 from bunnyui.domain.auth import AuthError
 from bunnyui.domain.command_routing import CommandRadio, CommandRequest, CommandTarget, Operation
 from bunnyui.domain.observations import Protocol, utc_now
-from bunnyui.domain.owner_management import DisplayQualification, OwnerProfile, OwnerQualification
+from bunnyui.domain.owner_management import OwnerProfile, OwnerQualification, TestedRadios
 from bunnyui.domain.runtime_sources import RuntimeSource
 from bunnyui.domain.sources import SourceHealth, mesh_node_id
 from bunnyui.services.commands import CommandService
@@ -36,7 +36,8 @@ from backend.tests.history_api.support import ORIGIN, Harness, open_harness
 
 # A tested combination names no source, network, radio, or port. The fixture radio qualifies
 # through these four facts alone, as any other owner's radio would.
-QUALIFIED = frozenset({OwnerQualification("tcp", 17, "2.8.9.fixture", 0)})
+FIXTURE = OwnerQualification("tcp", 17, "2.8.9.fixture", 0)
+QUALIFIED: TestedRadios = {"name": {FIXTURE: None}}
 
 
 @dataclass
@@ -95,9 +96,7 @@ def report(runtime: SourceRuntimeRepository, current: RuntimeSource, profile: Ow
 
 
 @contextmanager
-def open_owner(
-    database: Database, displays: frozenset[DisplayQualification] = frozenset()
-) -> Generator[OwnerHarness]:
+def open_owner(database: Database, tested: TestedRadios = QUALIFIED) -> Generator[OwnerHarness]:
     port = 45123
     runtime = seed(database, port)
     with database.session() as session:
@@ -118,7 +117,7 @@ def open_owner(
     report(runtime, current, profile)
     project(database)
     target = mesh_node_id(current.settings.network_id, LOCAL)
-    store = PostgresOwnerManagement(database, QUALIFIED, displays)
+    store = PostgresOwnerManagement(database, tested)
     with open_harness(
         database,
         owner_management_service=OwnerService(store),
@@ -173,7 +172,7 @@ def test_qualification_cannot_enroll_and_enrollment_cannot_qualify(candidate: Ow
         h.set_enrollment(False, initial["revision"]).json()["code"] == "owner_enrollment_conflict"
     )
     # A stored grant cannot stand in for a tested combination.
-    empty = PostgresOwnerManagement(h.api.database, frozenset()).enrollment(h.target)
+    empty = PostgresOwnerManagement(h.api.database, {}).enrollment(h.target)
     assert empty.enrolled and not empty.qualified and empty.reason == "owner_profile_unqualified"
     cleared = h.set_enrollment(False, granted["revision"]).json()
     assert not cleared["enrolled"] and cleared["revision"] != initial["revision"]

@@ -12,11 +12,7 @@ from typing import Any
 from bunnyui.domain.direct_sources import DirectSettings
 from bunnyui.domain.ingestion import DecodeResult, IngestionDelivery, MeshObservation
 from bunnyui.domain.observations import utc_now
-from bunnyui.domain.owner_management import (
-    DisplayQualification,
-    OwnerProfile,
-    OwnerQualification,
-)
+from bunnyui.domain.owner_management import OwnerProfile, TestedRadios, qualified_radios
 from bunnyui.domain.runtime_sources import RuntimeSource
 from bunnyui.domain.sources import RadioHealth, SourceError
 from bunnyui.runtime.command_dispatch import CommandDispatcher, uninterrupted
@@ -56,8 +52,7 @@ class DirectCollector(ObservationCollector):
         fingerprinter: HmacObservationFingerprinter,
         bluetooth_reserved: bool = False,
         runtime_dir: Path | None = None,
-        owner_qualifications: frozenset[OwnerQualification] = frozenset(),
-        display_qualifications: frozenset[DisplayQualification] = frozenset(),
+        tested_radios: TestedRadios | None = None,
         saved_endpoint: str | None = None,
     ) -> None:
         if not isinstance(source.settings, DirectSettings):
@@ -84,15 +79,11 @@ class DirectCollector(ObservationCollector):
         )
         self._owner_stop: asyncio.Event | None = None
         settings_lock = asyncio.Lock()
-        transport = self.settings.transport
-        names = frozenset(item for item in owner_qualifications if item.transport == transport)
-        displays = frozenset(
-            item for item in display_qualifications if item.radio.transport == transport
-        )
-        self._qualified = names | {item.radio for item in displays}
+        tested = tested_radios or {}
+        self._qualified = qualified_radios(tested, self.settings.transport)
         self._owner = (
             LocalOwnerDriver(
-                PostgresOwnerManagement(database, names, displays),
+                PostgresOwnerManagement(database, tested),
                 source.generation,
                 source.epoch,
                 settings_lock,

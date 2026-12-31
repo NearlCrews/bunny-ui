@@ -12,15 +12,11 @@
   import FactRows from "../../ui/FactRows.svelte";
   import LinkButton from "../../ui/LinkButton.svelte";
   import {
-    changes,
+    inline,
     ownerApi,
     pendingOperation,
-    reasonText,
-    reported,
-    SETTINGS,
-    settingOf,
     states,
-    valueText,
+    TITLES,
     type OwnerOperation,
     type Submitted,
   } from "./owner";
@@ -51,10 +47,9 @@
     null;
   let pending = $state(false);
   let checking = $state(false);
-  const reading = $derived(operation && reported(operation));
-  const words = $derived(
-    SETTINGS[settingOf(operation?.action ?? sent?.action ?? "read")],
-  );
+  const reading = $derived(operation?.reading);
+  const setting = $derived(operation?.setting ?? sent?.setting ?? "name");
+  const title = $derived(inline(TITLES[setting]));
   const life = new AbortController();
   const cancelKey = crypto.randomUUID();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -70,7 +65,8 @@
       (original &&
         ((original.operationId && next.id !== original.operationId) ||
           next.source_id !== original.source ||
-          next.action !== original.action))
+          next.setting !== original.setting ||
+          next.changes !== original.changes))
     )
       throw new ApiError(
         409,
@@ -180,7 +176,7 @@
 {#if operation}
   <p role="status">
     {operation.code === "owner_readback_mismatch"
-      ? reasonText(operation.code)
+      ? operation.explanation
       : operation.state === "verified" && !reading
         ? "No verified value reported"
         : states[operation.state]}
@@ -189,24 +185,24 @@
     facts={[
       {
         name: "Request",
-        value: changes(operation.action) ? words.changing : words.reading,
+        value: `${operation.changes ? "Change" : "Read"} ${title}`,
       },
       { name: "Target ID", value: target },
       { name: "Connection ID", value: operation.source_id },
       { name: "Requested at", value: dateTime(operation.created_at) },
       ...(reading
         ? [
-            { name: "Radio reported", value: valueText(reading.value) },
+            { name: "Radio reported", value: reading.text },
             { name: "Read at", value: dateTime(reading.read_at) },
           ]
         : []),
     ]}
   />
-  {#if operation.code && operation.code !== "owner_readback_mismatch"}<p>
-      {reasonText(operation.code)}
+  {#if operation.explanation && operation.code !== "owner_readback_mismatch"}<p>
+      {operation.explanation}
     </p>{/if}
-  {#if reading?.blocked && reading.blocked !== operation.code}<p>
-      {reasonText(reading.blocked)}
+  {#if reading?.blocked && reading.blocked !== operation.explanation}<p>
+      {reading.blocked}
     </p>{/if}
   {#if operation.state === "unknown"}<p>
       The request may have reached the radio. Read this setting to check before
@@ -222,7 +218,9 @@
 {:else if checking}<p role="status">Checking the saved receipt…</p>{/if}
 {#if failure}<p role="alert" class="field-error">{failure}</p>{/if}
 {#if refused || (operation && !pendingOperation(operation.state))}
-  <LinkButton href={href(words.page)} {onnavigate}>{words.back}</LinkButton>
+  <LinkButton href={href(`/settings/${setting}`)} {onnavigate}>
+    Back to {title}
+  </LinkButton>
 {/if}
 {#if (!refused && failure) || (operation && pendingOperation(operation.state))}
   <Button pending={checking} disabled={pending} onclick={() => void check()}>

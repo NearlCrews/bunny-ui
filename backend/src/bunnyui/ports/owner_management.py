@@ -3,20 +3,19 @@
 from typing import Protocol
 
 from bunnyui.domain.owner_management import (
-    DisplayManagement,
-    DisplayPreview,
     OwnerAction,
     OwnerEnrollment,
     OwnerManagement,
     OwnerOperation,
-    OwnerPreview,
     RadioSetting,
+    SettingManagement,
+    SettingPreview,
 )
 
 
 class OwnerRepository(Protocol):
     def management(self, target: str, actor: str) -> OwnerManagement: ...
-    def display(self, target: str, actor: str) -> DisplayManagement: ...
+    def setting(self, target: str, setting: RadioSetting, actor: str) -> SettingManagement: ...
     def enrollment(self, target: str, setting: RadioSetting) -> OwnerEnrollment: ...
     def set_enrollment(
         self,
@@ -27,10 +26,9 @@ class OwnerRepository(Protocol):
         enabled: bool,
         setting: RadioSetting,
     ) -> OwnerEnrollment: ...
-    def preview(self, target: str, source: str, revision: str, name: str) -> OwnerPreview: ...
-    def preview_display(
-        self, target: str, source: str, revision: str, seconds: int
-    ) -> DisplayPreview: ...
+    def preview(
+        self, target: str, setting: RadioSetting, source: str, revision: str, value: str | int
+    ) -> SettingPreview: ...
     def submit(
         self,
         actor: str,

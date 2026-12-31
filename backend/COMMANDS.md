@@ -111,19 +111,28 @@ A verified read can return `rename_blocked_reason=owner_name_read_only` when a
 radio retains an older owner ID. Such a radio would replace that ID while saving
 a name. The server blocks preview and apply and keeps the read available.
 
-## Local display timeout
+## Every radio setting
 
-The display timeout has the same resources under `/api/v1/nodes/{id}/management/display`:
-`GET` for the saved reading, `enrollment`, `reads`, `previews`, and `changes`. Permissions,
-revisions, limits, and receipts work as for the name. An edit takes `seconds` in place of
-`long_name`. Accepted values are 0 to 2,147,483, and 4,294,967,295 for as long as the firmware
-allows. A zero selects the firmware default, which `default_seconds` reports for a tested build.
-Name enrollment does not include the display. `display_offered` in the name's response
-says whether the radio is a tested combination for this setting.
+The routes above address the name, in the shape that version 0.1.4 introduced. Each setting,
+including the name, also has the same resources under
+`/api/v1/nodes/{id}/management/settings/{setting}`: `GET` for the saved reading, `enrollment`,
+`reads`, `previews`, and `changes`. An edit takes `value`, which is text for a name and a number
+for the other settings. Permissions, revisions, limits, and receipts work as described above.
 
-The radio restarts after each change. Its receipt has the state `restarting` until a later
-connection reads the complete display section, at least ten seconds after the radio accepted
+The server supplies the words for a screen. `form` holds the labels, the hint, the sentence about
+the effect of a change, and the choices of a setting that has a list. `reading.text` and
+`before_text` say what a value means, and `explanation` gives the reason for a refusal as a
+sentence. `settings` in the response for the radio lists the settings that BunnyUI tested on it
+or that its owner allowed. Permission for one setting never includes another.
+
+| Setting | Accepted values |
+| --- | --- |
+| `name` | A Meshtastic name of up to 24 UTF-8 bytes |
+| `display` | 0 to 2,147,483 seconds, and 4,294,967,295 for as long as the firmware allows. A zero selects the firmware default. |
+
+A change of the display timeout restarts the radio. Its receipt has the state `restarting` until a
+later connection reads the complete display section, at least ten seconds after the radio accepted
 it. The receipt then becomes `verified`, or `rejected` with `owner_readback_mismatch`. After
 three minutes without a reading it becomes `unknown`. A lost check read can be repeated by a
-later connection. The write is never repeated. Schema revision 32 refuses a downgrade
-while display timeout records remain.
+later connection. The write is never repeated. Schema revision 32 refuses a downgrade while it
+retains records of any setting other than a Meshtastic name.

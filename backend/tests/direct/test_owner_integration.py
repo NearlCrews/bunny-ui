@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 from bunnyui.domain.direct_sources import DirectSettings
-from bunnyui.domain.owner_management import DisplayQualification, OwnerQualification
+from bunnyui.domain.owner_management import OwnerQualification
 from bunnyui.domain.runtime_sources import RuntimeSource
 from bunnyui.domain.sources import mesh_node_id
 from bunnyui.runtime.composition import Services, compose
@@ -152,8 +152,7 @@ def prepare(
         database.engine.url,
         "fixture",
         fixture_mode=False,
-        owner_qualifications=frozenset({tested}),
-        display_qualifications=frozenset({DisplayQualification(tested, 600)}),
+        tested_radios={"name": {tested: None}, "display": {tested: 600}},
     )
     return compose(config, database), SourceCollectorContext(
         config,
@@ -300,14 +299,15 @@ def test_display_timeout_survives_the_restart_and_can_be_restored(
                 session.get_one(RuntimeState, 1).transmissions_paused = False
             source = repository.start_generation(SOURCE, 2)
             services, context = prepare(database, tmp_path, source, "tcp")
-            base = f"/nodes/{mesh_node_id(source.settings.network_id, LOCAL)}/management/display"
+            target = mesh_node_id(source.settings.network_id, LOCAL)
+            base = f"/nodes/{target}/management/settings/display"
             before = config_pb2.Config.DisplayConfig()
             before.CopyFrom(radio.display)
 
             async def change(harness: Harness, revision: str, seconds: int) -> str:
                 """Send one change, restart the radio, and let the next connection check it."""
                 nonlocal source
-                edit = {"source_id": SOURCE, "revision": revision, "seconds": seconds}
+                edit = {"source_id": SOURCE, "revision": revision, "value": seconds}
                 job = post(harness, base + "/changes", edit, 202)
                 path = "/management/operations/" + job["id"]
                 await eventually(lambda: harness.read(path)["state"] == "restarting")
@@ -320,10 +320,10 @@ def test_display_timeout_survives_the_restart_and_can_be_restored(
                 async with running(collect()):
                     await eventually(partial(qualified, database, harness, base))
                     saved = await receipt(harness, job)
-                assert (saved["state"], saved["display"]["seconds"]) == ("verified", seconds)
+                assert (saved["state"], saved["reading"]["value"]) == ("verified", seconds)
                 assert radio.requests.count("set_config") == writes
                 assert radio.display.screen_on_secs == seconds and radio.display.flip_screen
-                return saved["display"]["revision"]
+                return saved["reading"]["revision"]
 
             def collect() -> DirectCollector:
                 collector = services.source_providers.create_collector(
@@ -341,16 +341,16 @@ def test_display_timeout_survives_the_restart_and_can_be_restored(
                     enroll(harness, base, True)
                     read = post(harness, base + "/reads", {"source_id": SOURCE}, 202)
                     first = await receipt(harness, read)
-                    assert first["display"]["seconds"] == 600 and radio.requests == [
+                    assert first["reading"]["value"] == 600 and radio.requests == [
                         "get_config_request"
                     ]
-                    await change(harness, first["display"]["revision"], 45)
+                    await change(harness, first["reading"]["revision"], 45)
                 source = repository.start_generation(SOURCE, 2)
                 async with running(collect()) as current:
                     await eventually(ready)
                     read = post(harness, base + "/reads", {"source_id": SOURCE}, 202)
                     again = await receipt(harness, read)
-                    await change(harness, again["display"]["revision"], 600)
+                    await change(harness, again["reading"]["revision"], 600)
             assert radio.display == before
 
     asyncio.run(check())

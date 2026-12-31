@@ -89,13 +89,17 @@ The setting is `config.display.screen_on_secs`. The pinned firmware compares the
 
 A change therefore ends in two connections. The first one reads the complete section, compares its revision, changes only the timeout, and sends the section. When the radio accepts it, the receipt becomes `restarting` and keeps a digest of the section that the radio should report. A later connection, at least ten seconds after the acceptance, reads the section and compares the digest. A match is verified. A difference is rejected as a mismatch, and the receipt shows the value that the radio reported. After three minutes without a reading, the outcome is unknown. A lost check can be repeated. The write never is.
 
-Metadata does not report whether a radio has a display. Support therefore comes only from the tested list, `QUALIFIED_DISPLAY_RADIOS`, which also records what a zero means on that build. **The list is empty**, so no installation offers the setting yet.
+Metadata does not report whether a radio has a display. Support therefore comes only from the tested list, the `display` part of `TESTED_RADIOS`, which also records what a zero means on that build. **That part is empty**, so no installation offers the setting yet.
 
 The [firmware simulator](../../../experiments/firmware-simulator/README.md#verify-a-display-timeout-change) refused a stale edit, restarted 7.2 seconds after each change, kept the value, and restored the complete original section. Tests with fictional radios cover limits, special values, untested radios, stale readings, unknown fields, a lost check, a mismatch, and a radio that never returns. The [hardware check](../../../experiments/hardware-qualification/README.md) for the display is ready and needs an owner's permission for one radio.
 
+### Words and choices from the server
+
+Each setting's labels, limits, choices, and explanations live in the [server's forms](../../../backend/src/bunnyui/domain/setting_forms.py). One set of routes and one page serve every setting. The browser keeps only a title and an address for each one, so another setting costs a few bytes of JavaScript. This matters because the production bundle has little room left under its size limit.
+
 ### Tested radios
 
-BunnyUI ships a list of tested combinations in `QUALIFIED_OWNER_RADIOS`. A combination is a connection type, board, firmware build, and role. It names no radio or installation, so it applies to every owner. Each owner still enrolls their own radio, and that enrollment stays bound to one source, network, radio ID, and port.
+BunnyUI ships a list of tested combinations in `TESTED_RADIOS`, with a part for each setting. A combination is a connection type, board, firmware build, and role. It names no radio or installation, so it applies to every owner. Each owner still enrolls their own radio, and that enrollment stays bound to one source, network, radio ID, and port.
 
 | Board | Firmware | Role | Connection | Operation | Result |
 | --- | --- | --- | --- | --- | --- |

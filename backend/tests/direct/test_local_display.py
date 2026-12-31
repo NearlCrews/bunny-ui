@@ -55,15 +55,16 @@ def changed(seconds: int) -> tuple[LocalDisplayExchange, Display]:
     # A value from before the restart settles nothing.
     assert edit.receive(response(write, report(expected))) == () and edit.result is None
     assert edit.receive(response(write, ACCEPTED)) == ()
-    assert edit.result and edit.result.state == "restarting" and edit.section
+    assert edit.result and edit.result.state == "restarting" and edit.result.section
     return edit, expected
 
 
 @pytest.mark.parametrize("seconds", [0, 45, MAX_DISPLAY_SECONDS, ALWAYS_ON])
 def test_a_change_keeps_every_other_field_and_waits_for_the_restart(seconds: int) -> None:
     edit, expected = changed(seconds)
+    assert edit.result
     check = LocalDisplayExchange(
-        NODE, revision_key=b"n" * 32, seconds=seconds, expected_section=edit.section
+        NODE, revision_key=b"n" * 32, seconds=seconds, expected_section=edit.result.section
     )
     assert check.receive(response(check.start(), report(expected))) == ()
     assert check.result and (check.result.state, check.result.value) == ("verified", seconds)
@@ -73,8 +74,11 @@ def test_a_change_keeps_every_other_field_and_waits_for_the_restart(seconds: int
 @pytest.mark.parametrize("field", ["screen_on_secs", "flip_screen"])
 def test_any_difference_after_the_restart_is_reported(field: str) -> None:
     edit, reported = changed(45)
+    assert edit.result
     reported.ClearField(field)  # pyright: ignore[reportArgumentType]
-    check = LocalDisplayExchange(NODE, revision_key=KEY, seconds=45, expected_section=edit.section)
+    check = LocalDisplayExchange(
+        NODE, revision_key=KEY, seconds=45, expected_section=edit.result.section
+    )
     check.receive(response(check.start(), report(reported)))
     assert check.result and check.result.state == "mismatch"
     assert check.result.value == reported.screen_on_secs

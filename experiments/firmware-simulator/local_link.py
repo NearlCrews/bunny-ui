@@ -3,8 +3,9 @@
 import time
 from collections.abc import Callable, Iterator
 
+from bunnyui.domain.setting_exchange import ExchangeResult
 from bunnyui_meshtastic.generated.meshtastic import config_pb2, mesh_pb2
-from bunnyui_meshtastic.local_exchange import LocalExchange, LocalResult
+from bunnyui_meshtastic.local_exchange import LocalExchange
 from bunnyui_meshtastic_direct.framing import FrameDecoder, frame
 from capture import connect
 
@@ -58,7 +59,7 @@ class LocalLink:
         self,
         op: LocalExchange,
         seen: Callable[[mesh_pb2.FromRadio], None] = lambda _: None,
-    ) -> LocalResult:
+    ) -> ExchangeResult:
         self.send(op.start())
         for message in self.messages():
             if message.packet.decoded.request_id == op.pending_id:
