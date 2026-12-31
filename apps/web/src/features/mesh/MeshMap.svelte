@@ -2,13 +2,15 @@
   import { untrack } from "svelte";
   import type { Place, Scene } from "../../rendering/contracts";
   import RendererSurface from "../../rendering/RendererSurface.svelte";
+  import { withRetry } from "../../shared/with-retry";
   import FeatureBoundary from "../../ui/FeatureBoundary.svelte";
   import LazyFeature from "../../ui/LazyFeature.svelte";
   import type { PacketView } from "./packets/packet-view.svelte";
   import type { MeshState } from "./mesh-state.svelte";
 
   const loadGraphEmpty = () => import("./GraphEmpty.svelte");
-  const loadLayer = () => import("./packets/PacketLayer.svelte");
+  const loadLayer = () =>
+    withRetry(() => import("./packets/PacketLayer.svelte"));
 
   let {
     mesh,

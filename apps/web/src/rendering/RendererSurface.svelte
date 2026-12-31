@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
+  import { withRetry } from "../shared/with-retry";
   import { onThemeChange } from "../shared/theme";
   import Button from "../ui/Button.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -229,7 +230,7 @@
     async function start(): Promise<void> {
       try {
         if (view === "map") {
-          const { createMap } = await import("./map");
+          const { createMap } = await withRetry(() => import("./map"));
           if (disposed) return;
           instance = createMap(
             container,
@@ -239,7 +240,9 @@
             untrack(() => groupPixels),
           );
         } else {
-          const { createTopology } = await import("./topology");
+          const { createTopology } = await withRetry(
+            () => import("./topology"),
+          );
           if (disposed) return;
           instance = createTopology(container, initial, callbacks);
         }
@@ -399,9 +402,11 @@
     choicesWereOpen = false;
     choices = point;
     if (!MapChoices)
-      void import("./MapChoices.svelte").then(
+      void withRetry(() => import("./MapChoices.svelte")).then(
         (module) => (MapChoices = module.default),
         () => {
+          // A later press has its own try.
+          if (choices !== point) return;
           choices = null;
           announcement = "Map choices unavailable.";
         },

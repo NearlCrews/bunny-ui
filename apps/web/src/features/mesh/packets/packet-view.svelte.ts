@@ -2,6 +2,7 @@
 
 import type { Component } from "svelte";
 import { readPackets, storePackets } from "../../../shared/packets";
+import { withRetry } from "../../../shared/with-retry";
 import type { Movement } from "./movements";
 import type { Trace, TraceRouteProps, TraceStart } from "./trace.svelte";
 
@@ -96,8 +97,8 @@ export function createPacketView() {
     async startTrace(start: TraceStart): Promise<void> {
       const session = sessions;
       const [{ Trace }, panel] = await Promise.all([
-        import("./trace.svelte"),
-        import("./TraceRoute.svelte"),
+        withRetry(() => import("./trace.svelte")),
+        withRetry(() => import("./TraceRoute.svelte")),
       ]);
       // The person who pressed the button is gone, so nothing is sent for them.
       if (session !== sessions || !start.allowed()) return;

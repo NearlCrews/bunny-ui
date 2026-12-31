@@ -5,6 +5,7 @@
   import { dateTime } from "../../shared/format";
   import FactRows from "../../ui/FactRows.svelte";
   import { messagesApi } from "../../shared/messages-api";
+  import { withRetry } from "../../shared/with-retry";
   import Button from "../../ui/Button.svelte";
   import type { PacketView } from "./packets/packet-view.svelte";
   import type { RequestChannel } from "./request-channel";
@@ -51,7 +52,8 @@
   let error = $state("");
   let starting = $state(false);
   let chooseTrace = $state(false);
-  const loadTraceChoices = () => import("./packets/TraceChoices.svelte");
+  const loadTraceChoices = () =>
+    withRetry(() => import("./packets/TraceChoices.svelte"));
   let traceError = $state("");
   let heading: HTMLHeadingElement;
   onMount(() => mesh.focusRadioHeading(node.id, heading));
@@ -269,7 +271,9 @@
     </p>
   {/if}
   {#if chooseTrace && radio.own_source_id}
-    {#await loadTraceChoices() then { default: TraceChoices }}
+    {#await loadTraceChoices()}
+      <p class="action-status" role="status">Loading traceroute choices…</p>
+    {:then { default: TraceChoices }}
       <TraceChoices
         target={node.id}
         initialSource={radio.own_source_id}

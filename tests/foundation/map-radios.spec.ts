@@ -757,6 +757,36 @@ test("does not blame the radio while only the page has no updates", async ({
   );
 });
 
+test("keeps the newest press when the map choices load late", async ({
+  page,
+}) => {
+  await serve(page, {
+    nodes: [
+      radio("west", "West", [-83.4, 42]),
+      radio("east", "East", [-82.6, 42]),
+    ],
+  });
+  let first = 0;
+  // The first press gives up after its last try. The second press still has one.
+  await page.route(/\/assets\/MapChoices-[^/]+\.js$/, async (route) => {
+    first ||= Date.now();
+    if (Date.now() - first < 3_600) await route.abort("failed");
+    else await route.continue();
+  });
+  await openMap(page);
+  const middle = await clearCenter(page);
+  const press = (y: number) =>
+    page
+      .locator(".renderer-canvas")
+      .click({ button: "right", position: { x: middle.x, y: middle.y + y } });
+  await press(200);
+  await page.waitForTimeout(1_500);
+  await press(150);
+  await expect(
+    page.getByRole("group", { name: "This place on the map" }),
+  ).toBeVisible();
+});
+
 test("opens map choices by right-click and from the keyboard", async ({
   page,
 }) => {

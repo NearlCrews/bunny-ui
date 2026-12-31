@@ -1,5 +1,6 @@
 <script lang="ts" generics="T">
   import { onMount, type Snippet } from "svelte";
+  import { withRetry } from "../shared/with-retry";
   import Button from "./Button.svelte";
   import FeatureBoundary from "./FeatureBoundary.svelte";
   import Notice from "./Notice.svelte";
@@ -42,18 +43,16 @@
   }
 
   function begin(): void {
-    request = Promise.resolve()
-      .then(load)
-      .then(
-        (value) => {
-          preserveFocus();
-          return value;
-        },
-        (error: unknown) => {
-          preserveFocus();
-          throw error;
-        },
-      );
+    request = withRetry(load).then(
+      (value) => {
+        preserveFocus();
+        return value;
+      },
+      (error: unknown) => {
+        preserveFocus();
+        throw error;
+      },
+    );
   }
   onMount(() => {
     begin();

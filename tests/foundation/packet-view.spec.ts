@@ -634,6 +634,26 @@ const confirmTrace = (page: Page) =>
     .getByRole("button", { name: "Send traceroute", exact: true })
     .click();
 
+test("says that the traceroute choices are loading while a request is lost", async ({
+  page,
+}) => {
+  await serve(page, { nodes });
+  await servePackets(page);
+  await serveTrace(page);
+  let lost = true;
+  await page.route("**/assets/TraceChoices-*.js", async (route) => {
+    if (lost) await route.abort("failed");
+    else await route.continue();
+  });
+  await openDune(page);
+  await ask(page).click();
+  await expect(
+    selectionPanel(page).getByText("Loading traceroute choices…"),
+  ).toBeVisible();
+  lost = false;
+  await expect(traceReview(page)).toBeVisible();
+});
+
 test("reviews the selected radio and channel before sending a traceroute", async ({
   page,
 }) => {

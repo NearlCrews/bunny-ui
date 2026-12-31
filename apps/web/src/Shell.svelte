@@ -38,6 +38,7 @@
     historicalFleetView,
     isPlainClick,
   } from "./shared/navigation";
+  import { withRetry } from "./shared/with-retry";
   import type { Identity, Snapshot } from "./shared/types";
   import { onWritten } from "./shared/api";
   import { createUnsaved } from "./shared/unsaved";
@@ -62,7 +63,7 @@
   const loadPackets = () =>
     import("./features/mesh/packets/LatestPackets.svelte");
   const loadPacketFeed = () =>
-    import("./features/mesh/packets/PacketFeed.svelte").catch(
+    withRetry(() => import("./features/mesh/packets/PacketFeed.svelte")).catch(
       (error: unknown) => {
         packets.failure =
           "This part of BunnyUI could not load. Reload the page.";

@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { withRetry } from "../../shared/with-retry";
   import Advanced from "../../ui/Advanced.svelte";
   import type { MeshState } from "./mesh-state.svelte";
 
-  const loadForm = () => import("./MapFilterForm.svelte");
+  const loadForm = () => withRetry(() => import("./MapFilterForm.svelte"));
   let {
     mesh,
     label = "Filters and time",

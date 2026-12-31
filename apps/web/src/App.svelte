@@ -14,6 +14,7 @@
   } from "./shared/api";
   import { elementById, restoreLostFocus } from "./shared/focus";
   import { notifyRefreshRequested } from "./shared/pending-refresh";
+  import { withRetry } from "./shared/with-retry";
   import type { Identity, Snapshot, StreamMessage } from "./shared/types";
   import Button from "./ui/Button.svelte";
   import LazyFeature from "./ui/LazyFeature.svelte";
@@ -72,13 +73,13 @@
     phase = "checking";
     shellError = "";
     try {
-      const status = await api.setupStatus();
+      const status = await withRetry(api.setupStatus);
       if (disposed || generation !== authGeneration) return;
       if (!status.claimed) {
         phase = "setup";
         return;
       }
-      const identity = await api.me();
+      const identity = await withRetry(() => api.me());
       if (!disposed && generation === authGeneration) authenticated(identity);
     } catch (error) {
       if (disposed || generation !== authGeneration) return;
