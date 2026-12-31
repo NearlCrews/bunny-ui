@@ -41,8 +41,10 @@ class AccessRadio(OwnerRadio):
         self.lora = LoRa(use_preset=True, region=LoRa.US, hop_limit=3, tx_enabled=True)
         self.starts = 42
         self.node = LOCAL
+        self.probes = 0
 
     def _handshake(self, nonce: int) -> list[mesh_pb2.FromRadio]:
+        self.probes += 1
         frames = super()._handshake(nonce)
         for value in frames:
             if value.HasField("my_info"):
@@ -166,11 +168,12 @@ def test_a_preset_needs_a_typed_confirmation_and_survives_an_interrupted_write(
     asyncio.run(check())
 
 
-@pytest.mark.parametrize("case", ["restarted", "same-start", "another-radio"])
+@pytest.mark.parametrize("case", ["restarted", "silent", "same-start", "another-radio"])
 def test_a_restart_counts_only_with_the_same_radio_and_a_new_start(
     database: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     monkeypatch.setattr("bunnyui.storage.owner_management.RESTART_DELAY", timedelta(0))
+    monkeypatch.setattr("bunnyui.runtime.direct_source.RESTART_PROBE_SECONDS", 1.0)
 
     async def check() -> None:
         async with (
@@ -185,13 +188,20 @@ def test_a_restart_counts_only_with_the_same_radio_and_a_new_start(
                 job = post(harness, base + "/changes", edit(seen, 43), 202)
                 path = "/management/operations/" + job["id"]
                 await eventually(lambda: harness.read(path)["state"] == "restarting")
-                await radio.disappear()
+                if case == "silent":
+                    # The board restarts after the first probe, and its connection stays open.
+                    before = radio.probes
+                    await eventually(lambda: radio.probes > before)
+                    radio.starts += 1
+                else:
+                    await radio.disappear()
                 await asyncio.wait_for(asyncio.shield(current), 8)
             if case == "restarted":
                 radio.starts += 1
             elif case == "another-radio":
                 radio.node, radio.starts = LOCAL + 1, 43
-            await radio.listen()
+            if case != "silent":
+                await radio.listen()
             async with connect() as current:
                 if case == "another-radio":
                     # The port now belongs to another radio, so nobody may check or settle it.
@@ -206,7 +216,7 @@ def test_a_restart_counts_only_with_the_same_radio_and_a_new_start(
                 await eventually(partial(qualified, database, harness, base))
                 saved = await receipt(harness, job)
             assert radio.requests.count("reboot_seconds") == 1
-            if case == "restarted":
+            if case in ("restarted", "silent"):
                 assert (saved["state"], saved["reading"]["text"]) == ("verified", "43 starts")
             else:
                 assert (saved["state"], saved["code"]) == ("rejected", "owner_readback_mismatch")

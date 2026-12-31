@@ -380,6 +380,7 @@ def test_a_new_password_survives_a_second_save_before_the_radio_applied_it(
 ) -> None:
     # A routine probe is always due soon, and would still read the old password.
     monkeypatch.setattr(direct_source, "PROBE_INTERVAL_SECONDS", 0.5)
+    monkeypatch.setattr(direct_source, "RESTART_PROBE_SECONDS", 0.5)
 
     async def scenario() -> None:
         async with bench(database) as b, b.source(), App(b.port) as app:

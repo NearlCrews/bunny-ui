@@ -33,6 +33,9 @@ from bunnyui_meshtastic.session import RadioSession, SessionError
 from bunnyui_meshtastic_direct.transport import RadioTransportError, open_link
 
 PROBE_INTERVAL_SECONDS = 60.0
+# The firmware restarts up to seven seconds after some changes. Many boards keep their USB
+# connection open meanwhile and then stay silent, so only another probe finds the restart.
+RESTART_PROBE_SECONDS = 15.0
 PROBE_COVERAGE_THRESHOLD_SECONDS = 1.0
 CACHE_QUEUE_RESERVE = 16
 INITIAL_CACHE_LIMIT = QUEUE_CAPACITY - CACHE_QUEUE_RESERVE
@@ -237,6 +240,7 @@ class DirectCollector(ObservationCollector):
                 apps = asyncio.create_task(self._apps.run(link))
                 deadline = time.monotonic() + self.settings.handshake_timeout_seconds
                 next_probe = float("inf")
+                changed = False
                 sequence = session.liveness_sequence
                 slow = 0
                 slow_until = 0.0
@@ -262,6 +266,7 @@ class DirectCollector(ObservationCollector):
                         and now >= (next_probe if reread_at is None else reread_at)
                         and self._owned()
                     ):
+                        changed = reread_at is not None
                         self._apps.reread_at = None
                         # The radio sends again what was not stored yet.
                         self._backlog.clear()
@@ -337,7 +342,9 @@ class DirectCollector(ObservationCollector):
                         self.health = replace(self.health, probe_coverage_limited=True)
                     if completed:
                         sequence = session.liveness_sequence
-                        next_probe = time.monotonic() + PROBE_INTERVAL_SECONDS
+                        next_probe = time.monotonic() + (
+                            RESTART_PROBE_SECONDS if changed else PROBE_INTERVAL_SECONDS
+                        )
                         if probe_started is not None:
                             self.health = replace(
                                 self.health,
