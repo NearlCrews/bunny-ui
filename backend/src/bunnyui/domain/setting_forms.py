@@ -49,8 +49,8 @@ REASONS = {
     ),
     "owner_setting_read_only": "BunnyUI can only read this setting on this radio.",
     "owner_preset_read_only": (
-        "BunnyUI can only read this preset. The radio uses its own radio settings, or a preset "
-        "that belongs to one region."
+        "BunnyUI can only read this preset. It could not set the radio back to its present "
+        "settings after a change."
     ),
     "owner_restart_uncounted": (
         "This radio does not count its starts, so BunnyUI could not confirm a restart."

@@ -2,7 +2,7 @@
 
 import pytest
 from bunnyui.domain.auth import AuthError
-from bunnyui.domain.modem_presets import CUSTOM, OFFERED, PRESETS, REGIONAL
+from bunnyui.domain.modem_presets import CUSTOM, OFFERED, PRESETS
 from bunnyui.domain.owner_management import RadioSetting
 from bunnyui.domain.setting_forms import access_note, confirmation, form, refusal, value_text
 from bunnyui_meshtastic.generated.meshtastic import admin_pb2, config_pb2, mesh_pb2
@@ -66,7 +66,9 @@ def test_a_preset_changes_alone_and_is_read_back(clamped: bool) -> None:
     ("section", "value"),
     [
         (LoRa(use_preset=False, bandwidth=125, spread_factor=9), CUSTOM),
-        (LoRa(use_preset=True, modem_preset=LoRa.LITE_FAST), REGIONAL),
+        (LoRa(use_preset=True, modem_preset=LoRa.LITE_FAST), 10),
+        # No change could bring this preset back.
+        (LoRa(use_preset=True, modem_preset=LoRa.LONG_TURBO), 9),
     ],
 )
 def test_a_special_preset_is_never_replaced(section: LoRa, value: int) -> None:
@@ -81,7 +83,7 @@ def test_a_stale_preset_and_an_unlisted_one_send_nothing() -> None:
     op = LocalPresetExchange(NODE, revision_key=KEY, expected_revision="0" * 64, value=4)
     op.receive(response(op.start(), lora(SECTION)))
     assert op.result and op.result.code == "owner_changed" and not op.write_started
-    for value in (CUSTOM, 1, 8, REGIONAL, 99):
+    for value in (CUSTOM, 1, 8, 10, 99):
         with pytest.raises(ValueError, match="invalid_modem_preset"):
             LocalPresetExchange(NODE, revision_key=KEY, expected_revision="0" * 64, value=value)
 

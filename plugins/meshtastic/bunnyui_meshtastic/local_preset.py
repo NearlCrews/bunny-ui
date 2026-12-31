@@ -6,7 +6,7 @@ radio path, so the same connection can check the change.
 
 from typing import cast
 
-from bunnyui.domain.modem_presets import CUSTOM, OFFERED, REGIONAL
+from bunnyui.domain.modem_presets import CUSTOM, OFFERED
 
 from bunnyui_meshtastic.generated.meshtastic import admin_pb2, config_pb2
 from bunnyui_meshtastic.local_section import LocalSectionExchange
@@ -31,6 +31,5 @@ class LocalPresetExchange(LocalSectionExchange[LoRa]):
         section.modem_preset = cast(LoRa.ModemPreset, value)
 
     def _blocked(self, section: LoRa) -> str | None:
-        # The firmware would change the region together with a preset that belongs to one region.
-        special = not section.use_preset or section.modem_preset >= REGIONAL
-        return "owner_preset_read_only" if special else None
+        # The owner must be able to return, so a change never leaves a value that is not offered.
+        return None if self._get(section) in OFFERED else "owner_preset_read_only"

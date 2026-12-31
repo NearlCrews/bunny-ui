@@ -2,8 +2,6 @@
 
 # The value for a radio with its own bandwidth and spreading factor. It is no preset number.
 CUSTOM = -1
-# From this number on, a preset belongs to one region, and a change can change the region too.
-REGIONAL = 10
 PRESETS = {
     CUSTOM: "Custom radio settings",
     0: "Long Fast",
@@ -22,7 +20,8 @@ PRESETS = {
     13: "Narrow Slow",
 }
 # From the longest range to the fastest. Some regions do not allow the turbo presets, and the
-# firmware marks the two slowest ones as deprecated.
+# firmware marks the two slowest ones as deprecated. The later ones each belong to one region, and
+# the firmware changes the region together with them.
 OFFERED = (7, 0, 3, 4, 5, 6)
 
 
