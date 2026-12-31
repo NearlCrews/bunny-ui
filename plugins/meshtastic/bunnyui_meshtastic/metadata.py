@@ -79,7 +79,7 @@ def _route_mqtt(values: list[int], nodes: list[int], via_mqtt: bool) -> tuple[bo
     """Mark the hops of a route that went over MQTT, or return nothing if none did.
 
     A packet from MQTT has no signal, so firmware writes zero for its hop. Zero can also be a
-    measured signal, so it only counts in a packet that says that it went over MQTT.
+    measured signal, so it only counts on a trip that can have gone over MQTT.
     """
     if not via_mqtt or len(values) != len(nodes) + 1 or 0 not in values:
         return ()
@@ -223,14 +223,17 @@ def parse_metadata(data: mesh_pb2.Data, sender: int | None, via_mqtt: bool) -> M
             raise InvalidMetadata("route_too_long")
         forward, reverse = list(report.route), list(report.route_back)
         towards, back = list(report.snr_towards), list(report.snr_back)
+        # The packet says how it traveled itself. A reply says nothing about the trip of its
+        # request, where a zero is far more often a hop over MQTT than a measured signal.
+        out_by_mqtt = via_mqtt or bool(data.request_id)
         return Metadata(
             traceroute=RouteReport(
                 tuple(forward),
-                _route_snr(towards, forward, via_mqtt),
+                _route_snr(towards, forward, out_by_mqtt),
                 tuple(reverse),
                 _route_snr(back, reverse, via_mqtt),
                 data.request_id or None,
-                _route_mqtt(towards, forward, via_mqtt),
+                _route_mqtt(towards, forward, out_by_mqtt),
                 _route_mqtt(back, reverse, via_mqtt),
             ),
             notes=("route_unknown_relay_sentinel_preserved",),

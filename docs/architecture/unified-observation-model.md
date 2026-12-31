@@ -118,7 +118,7 @@ MQTT payloads normally stay encrypted with the channel key. Without that key, an
 - Each SNR describes reception by the next node in the list, and the last value describes reception by the destination.
 - If the list lengths do not match, leave the SNR values unassigned.
 - Store the forward and return paths separately. A missing return path does not imply a symmetric route.
-- A 0 dB hop on a path that crossed MQTT is unknown.
+- Firmware writes 0 dB for a hop over MQTT, because that packet has no signal. A measured signal can also be 0 dB. The packet's MQTT flag decides for a request, and for the return path of a reply. The flag of a reply says nothing about the trip of its request, so 0 dB on the outbound path of a reply always counts as MQTT. This can hide a rare measured 0 dB.
 - A hop that went over MQTT is stored as its own kind of link, `traceroute_mqtt`, without a signal. The map can show it. Counts, summaries, and analysis leave it out, because neither radio heard the other one. It is not a value of the evidence filter.
 
 ### Positions

@@ -330,6 +330,18 @@ def test_traceroute_scaling_lengths_unknown_and_no_reciprocal_invention() -> Non
     assert route.forward_mqtt == () and route.forward_snr_db == (None, 0, 5)
 
 
+def test_a_reply_by_radio_shows_the_hop_of_its_request_over_mqtt() -> None:
+    report = mesh_pb2.RouteDiscovery(route=[2], snr_towards=[0, -66], route_back=[2], snr_back=[0])
+    report.snr_back.append(8)
+    mp = packet(portnums_pb2.TRACEROUTE_APP, report)
+    mp.decoded.request_id = 19
+    route = observation(broker(mp)).traceroute
+    assert route is not None
+    assert route.forward_mqtt == (True, False) and route.forward_snr_db == (None, -16.5)
+    # The reply itself came by radio, so its own zero is a measured signal.
+    assert route.reverse_mqtt == () and route.reverse_snr_db == (0, 2)
+
+
 @pytest.mark.parametrize(
     "topic",
     [
