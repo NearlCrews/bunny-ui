@@ -4,7 +4,12 @@ import asyncio
 from collections import deque
 from collections.abc import Callable, Collection
 
-from bunnyui.domain.owner_management import OwnerJob, OwnerProfile, OwnerQualification
+from bunnyui.domain.owner_management import (
+    SETTING_ACTIONS,
+    OwnerJob,
+    OwnerProfile,
+    OwnerQualification,
+)
 from bunnyui.ports.commands import CommandWriter
 from bunnyui.runtime.setting_driver import SettingDriver
 from bunnyui.storage.owner_management import PostgresOwnerManagement
@@ -13,6 +18,8 @@ from bunnyui_meshtastic.generated.meshtastic import mesh_pb2, portnums_pb2
 from bunnyui_meshtastic.local_display import LocalDisplayExchange
 from bunnyui_meshtastic.local_exchange import LocalExchange
 from bunnyui_meshtastic.local_owner import LocalOwnerExchange
+from bunnyui_meshtastic.local_preset import LocalPresetExchange
+from bunnyui_meshtastic.local_restart import LocalRestartExchange
 from bunnyui_meshtastic.remote_owner import RemoteOwnerExchange
 from google.protobuf.message import DecodeError
 
@@ -28,6 +35,7 @@ class LocalOwnerDriver(SettingDriver[mesh_pb2.FromRadio]):
         lock: asyncio.Lock,
         binding: Callable[[], OwnerProfile | None],
         local_public_key: Callable[[], bytes | None],
+        starts: Callable[[], int],
         *,
         waiting: Callable[[], bool],
         changed: Callable[[], None],
@@ -37,6 +45,7 @@ class LocalOwnerDriver(SettingDriver[mesh_pb2.FromRadio]):
             repository, generation, epoch, lock, binding, waiting=waiting, changed=changed
         )
         self._local_public_key = local_public_key
+        self._starts = starts
         self._remote_tested = remote_tested
         # The connected radio, the radio that a request was for, and the ID of the request.
         self._sent: deque[tuple[int, int, int]] = deque(maxlen=128)
@@ -67,11 +76,24 @@ class LocalOwnerDriver(SettingDriver[mesh_pb2.FromRadio]):
                 expected_revision=job.expected_revision,
                 long_name=None if job.value is None else str(job.value),
             )
-        return LocalDisplayExchange(
+        value = None if job.value is None else int(job.value)
+        if job.action in SETTING_ACTIONS["restart"]:
+            return LocalRestartExchange(
+                node,
+                self._starts(),
+                revision_key=key,
+                expected_revision=job.expected_revision,
+                value=value,
+                expected_section=job.expected_section,
+            )
+        section = (
+            LocalPresetExchange if job.action in SETTING_ACTIONS["preset"] else LocalDisplayExchange
+        )
+        return section(
             node,
             revision_key=key,
             expected_revision=job.expected_revision,
-            seconds=None if job.value is None else int(job.value),
+            value=value,
             expected_section=job.expected_section,
         )
 

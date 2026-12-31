@@ -58,3 +58,15 @@ On a tested radio, the steps match a name change:
 The radio restarts to apply the change. It hears and sends nothing until it is back, and phone apps cannot use it for that time. The receipt shows **Saved. Waiting for the radio to restart**. When the radio returns, BunnyUI reads the timeout again and shows what the radio reported. If the radio stays away for three minutes, the outcome is unknown. Read the timeout again when it returns.
 
 **Firmware default** is a saved zero. The radio then uses the duration that its firmware chose, which the list shows in parentheses. **As long as possible** is about 24 days, because the firmware shortens longer values.
+
+## Changing the modem preset or restarting a radio
+
+These two changes can take a radio off its mesh or stop it for a moment. No radio has passed their tests on real hardware yet. Until one does, radio details show no **Modem preset** or **Restart** link. The [list of tested radios](../plans/node-management/implementation.md#tested-radios) shows the current state.
+
+Each one has its own access page. The confirmation says what stops working and how to get the radio back. To continue, type the last four characters of the radio’s ID.
+
+**Modem preset.** All radios of one mesh need the same preset. After a change, the radio hears only radios with the new preset. The connection to BunnyUI keeps working, because it does not use the radio path. To return to the mesh, choose the earlier preset again. If you want to move a whole mesh, change the radios that you reach over the mesh first, and the connected radio last.
+
+**Restart.** The radio keeps its settings. It hears and sends nothing until it is back, usually within a minute. BunnyUI connects again and checks that the radio counted a new start. If the radio does not come back, disconnect its power and its cable, wait a few seconds, and connect them again. If it then has another port, choose that port in the settings of the connection.
+
+BunnyUI does not change regions, channels, keys, passwords, or network settings, and it does not reset or update a radio. Use the phone app or the firmware’s own tool for those. The [full list](../plans/node-management/implementation.md#settings-that-can-cut-off-access) explains why.

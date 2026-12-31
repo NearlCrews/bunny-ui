@@ -48,6 +48,11 @@ class SettingEditInput(OwnerReadInput):
     )
 
 
+class SettingChangeInput(SettingEditInput):
+    # The text that the form of the setting asks for. Most settings ask for none.
+    confirmation: Annotated[str, Field(max_length=32)] | None = None
+
+
 def router(context: Context) -> APIRouter:
     routes = APIRouter(prefix="/api/v1")
     base = "/nodes/{id}/management"
@@ -177,7 +182,7 @@ def router(context: Context) -> APIRouter:
     def change_setting(
         id: str,
         setting: RadioSetting,
-        value: SettingEditInput,
+        value: SettingChangeInput,
         request: Request,
         principal: Annotated[Principal, Depends(operate)],
     ) -> OwnerOperation:
@@ -189,6 +194,7 @@ def router(context: Context) -> APIRouter:
             value.source_id,
             value.revision,
             value.value,
+            value.confirmation,
         )
 
     @routes.get(

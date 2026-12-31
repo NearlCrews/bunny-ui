@@ -230,6 +230,10 @@ DETAILS = {
         "Use a name with visible text and up to 31 UTF-8 bytes. Remove control characters."
     ),
     "display_timeout_unchanged": "Choose a different timeout.",
+    "modem_preset_unchanged": "Choose a different preset.",
+    "invalid_modem_preset": "Choose one of the listed presets.",
+    "owner_restart_unchanged": "Choose to restart the radio, or leave this page.",
+    "owner_confirmation_required": "Type the last four characters of the radio's ID to confirm.",
     "invalid_display_timeout": (
         "Use 0 for the firmware's default, 1 to 2147483 seconds, or 4294967295 for always on."
     ),

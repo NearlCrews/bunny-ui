@@ -28,6 +28,10 @@ The timeout uses the same access page, editor, confirmation, and receipt as the 
 
 Offer a list of durations instead of a number field. Say what a zero means on the tested build, such as **Firmware default (10 minutes)**. Keep an unusual saved value in the list, so opening the page never suggests a change. The confirmation says that the radio restarts, and its button repeats that. While the radio restarts, the receipt says that the change is saved and that BunnyUI is waiting. It reports success only after a new connection has read the setting.
 
+## Changes that can cut off access
+
+The modem preset and a restart use the same pages, with a stricter confirmation. Say what stops working, and then how to get the radio back, in that order and above the button. The person types the last four characters of the radio's ID, which names the radio and not the change. Keep the button in the danger color and disabled until the text matches. Each review starts with an empty field. Offer a restart as a choice between **Keep running** and **Restart the radio**, so opening the page never suggests one. Report a restart as done only when the radio counted a new start.
+
 ## Acceptance
 
 Keyboard and compact-layout cases cover focus on entry and return, search, filters, paging, permission loss, empty results, and receipt recovery. The fictional 5,000-radio case checks the first page and continues by cursor. Browser cases exercise a mismatching readback and cancellation before dispatch. A separate integration test sends an HTTP request through PostgreSQL and the normal direct collector to a fictional TCP radio and verifies the returned name. No physical radio profile is qualified by those tests.

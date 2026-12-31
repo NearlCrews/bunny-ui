@@ -57,6 +57,7 @@
   let info = $state.raw<SettingManagement | null>(null);
   let preview = $state.raw<SettingPreview | null>(null);
   let changed = $state("");
+  let typed = $state("");
   let failure = $state("");
   let fieldError = $state("");
   let loading = $state(false);
@@ -71,6 +72,9 @@
   onDestroy(() => life.abort());
   const permitted = $derived(canCommand && !held && !denied);
   const form = $derived(info?.form);
+  const confirmed = $derived(
+    !form?.confirm || typed.trim().toLowerCase() === form.confirm.toLowerCase(),
+  );
   const reading = $derived(info?.reading);
   const blocked = $derived(reading?.blocked);
   const expiresAt = $derived(
@@ -206,6 +210,7 @@
         info = null;
         return;
       }
+      typed = "";
       preview = answer;
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -238,6 +243,7 @@
             source_id: reviewed.source_id,
             revision: reviewed.revision,
             value: reviewed.after,
+            ...(form?.confirm && { confirmation: typed }),
           }
         : { source_id: info.source_id };
     busy = true;
@@ -423,7 +429,8 @@
   title={form?.review ?? ""}
   description={form?.effect ?? ""}
   action={form?.apply ?? ""}
-  variant="primary"
+  variant={form?.confirm ? "danger" : "primary"}
+  canConfirm={confirmed}
   focusFallback={pageHeading}
   onconfirm={() => submit("changes")}
   oncancel={() => {
@@ -448,5 +455,17 @@
         { name: "Current value", value: preview.before_text },
         { name: "New value", value: preview.after_text },
       ]}
-    />{/if}
+    />
+    {#if form?.confirm}<div class="page-column">
+        <p>{form.recovery}</p>
+        <Field
+          id="owner-confirm"
+          label={`Type ${form.confirm} to confirm`}
+          hint="These are the last four characters of the radio’s ID."
+          autocomplete="off"
+          maxlength={32}
+          bind:value={typed}
+        />
+      </div>{/if}
+  {/if}
 </ConfirmDialog>

@@ -10,7 +10,10 @@ depends_on = None
 
 INDEX = "ix_owner_operation_target"
 NAMES = "'owner_read','owner_rename'"
-OTHERS = "'owner_display_read','owner_display_change','owner_remote_read','owner_remote_change'"
+OTHERS = (
+    "'owner_display_read','owner_display_change','owner_remote_read','owner_remote_change',"
+    "'owner_preset_read','owner_preset_change','owner_restart_read','owner_restart_change'"
+)
 
 
 def _index(operations: str) -> None:

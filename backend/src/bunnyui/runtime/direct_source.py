@@ -89,6 +89,7 @@ class DirectCollector(ObservationCollector):
                 settings_lock,
                 self._owner_binding,
                 lambda: self._session.local_public_key,
+                lambda: self._session.starts,
                 # A finished change also needs time to apply, and then a new read of the settings.
                 waiting=lambda: self._apps.editing or self._apps.reread_at is not None,
                 changed=lambda: self._apps.changed(),

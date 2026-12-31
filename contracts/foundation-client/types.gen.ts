@@ -3985,7 +3985,7 @@ export type OwnerOperation = {
     /**
      * Action
      */
-    action: 'read' | 'rename' | 'display_read' | 'display_change' | 'remote_read' | 'remote_change';
+    action: 'read' | 'rename' | 'display_read' | 'display_change' | 'remote_read' | 'remote_change' | 'preset_read' | 'preset_change' | 'restart_read' | 'restart_change';
     /**
      * Changes
      */
@@ -4014,7 +4014,7 @@ export type OwnerOperation = {
     /**
      * Setting
      */
-    setting: 'name' | 'display' | 'remote';
+    setting: 'name' | 'display' | 'remote' | 'preset' | 'restart';
     snapshot: OwnerSnapshot | null;
     /**
      * Source Id
@@ -6295,6 +6295,28 @@ export type Sessions = {
 };
 
 /**
+ * SettingChangeInput
+ */
+export type SettingChangeInput = {
+    /**
+     * Confirmation
+     */
+    confirmation?: string | null;
+    /**
+     * Revision
+     */
+    revision: string;
+    /**
+     * Source Id
+     */
+    source_id: string;
+    /**
+     * Value
+     */
+    value: string | number;
+};
+
+/**
  * SettingChoice
  */
 export type SettingChoice = {
@@ -6341,6 +6363,10 @@ export type SettingForm = {
      */
     choices: Array<SettingChoice>;
     /**
+     * Confirm
+     */
+    confirm: string | null;
+    /**
      * Effect
      */
     effect: string;
@@ -6356,6 +6382,10 @@ export type SettingForm = {
      * Read
      */
     read: string;
+    /**
+     * Recovery
+     */
+    recovery: string | null;
     /**
      * Review
      */
@@ -6469,7 +6499,7 @@ export type SettingSummary = {
     /**
      * Setting
      */
-    setting: 'name' | 'display' | 'remote';
+    setting: 'name' | 'display' | 'remote' | 'preset' | 'restart';
     /**
      * Text
      */
@@ -14573,7 +14603,7 @@ export type SettingManagementApiV1NodesIdManagementSettingsSettingGetData = {
         /**
          * Setting
          */
-        setting: 'name' | 'display' | 'remote';
+        setting: 'name' | 'display' | 'remote' | 'preset' | 'restart';
     };
     query?: never;
     url: '/api/v1/nodes/{id}/management/settings/{setting}';
@@ -14630,7 +14660,7 @@ export type SettingManagementApiV1NodesIdManagementSettingsSettingGetResponses =
 export type SettingManagementApiV1NodesIdManagementSettingsSettingGetResponse = SettingManagementApiV1NodesIdManagementSettingsSettingGetResponses[keyof SettingManagementApiV1NodesIdManagementSettingsSettingGetResponses];
 
 export type ChangeSettingApiV1NodesIdManagementSettingsSettingChangesPostData = {
-    body: SettingEditInput;
+    body: SettingChangeInput;
     headers: {
         /**
          * UUID retained for this credential and operation for 24 hours.
@@ -14645,7 +14675,7 @@ export type ChangeSettingApiV1NodesIdManagementSettingsSettingChangesPostData = 
         /**
          * Setting
          */
-        setting: 'name' | 'display' | 'remote';
+        setting: 'name' | 'display' | 'remote' | 'preset' | 'restart';
     };
     query?: never;
     url: '/api/v1/nodes/{id}/management/settings/{setting}/changes';
@@ -14711,7 +14741,7 @@ export type SettingEnrollmentApiV1NodesIdManagementSettingsSettingEnrollmentGetD
         /**
          * Setting
          */
-        setting: 'name' | 'display' | 'remote';
+        setting: 'name' | 'display' | 'remote' | 'preset' | 'restart';
     };
     query?: never;
     url: '/api/v1/nodes/{id}/management/settings/{setting}/enrollment';
@@ -14783,7 +14813,7 @@ export type SetSettingEnrollmentApiV1NodesIdManagementSettingsSettingEnrollmentP
         /**
          * Setting
          */
-        setting: 'name' | 'display' | 'remote';
+        setting: 'name' | 'display' | 'remote' | 'preset' | 'restart';
     };
     query?: never;
     url: '/api/v1/nodes/{id}/management/settings/{setting}/enrollment';
@@ -14849,7 +14879,7 @@ export type PreviewSettingApiV1NodesIdManagementSettingsSettingPreviewsPostData 
         /**
          * Setting
          */
-        setting: 'name' | 'display' | 'remote';
+        setting: 'name' | 'display' | 'remote' | 'preset' | 'restart';
     };
     query?: never;
     url: '/api/v1/nodes/{id}/management/settings/{setting}/previews';
@@ -14921,7 +14951,7 @@ export type ReadSettingApiV1NodesIdManagementSettingsSettingReadsPostData = {
         /**
          * Setting
          */
-        setting: 'name' | 'display' | 'remote';
+        setting: 'name' | 'display' | 'remote' | 'preset' | 'restart';
     };
     query?: never;
     url: '/api/v1/nodes/{id}/management/settings/{setting}/reads';

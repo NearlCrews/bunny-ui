@@ -59,6 +59,14 @@ This run starts two simulated radios. The test program carries each simulated tr
 
 The `--sim` switch turns off public key encryption in this firmware, so these two radios start without it. The synthetic configuration still selects the simulated radio module.
 
+## Verify settings that can cut off access
+
+```sh
+uv run --locked python experiments/firmware-simulator/run.py access-settings
+```
+
+The run changes the modem preset to Medium Fast and back, and compares the complete LoRa section each time. A stale edit is refused. The radio stays connected for longer than the firmware's delay before a restart, so the preset needs none. The run then asks for a restart, waits for it, and connects to the same radio again. This build does not count its starts. BunnyUI therefore offers no restart for it, and the check after the restart reports that nothing proved it.
+
 ## Isolation and lifetime
 
 `run.py` starts one disposable firmware container with `--sim`, or two containers without it for the remote name. Each has an explicit [synthetic config](simulator.yaml), an authored hardware identifier, and fresh temporary state. The upstream `--sim` switch forces the simulated driver before hardware initialization, and the synthetic config selects the same driver. Explicit configuration avoids host configuration discovery, disables BLE and UDP, and contains no serial, GPS, or device paths.

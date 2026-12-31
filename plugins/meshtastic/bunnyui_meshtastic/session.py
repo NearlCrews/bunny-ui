@@ -167,6 +167,11 @@ class RadioSession:
         return self._pending is not None
 
     @property
+    def starts(self) -> int:
+        """How often the radio started, as this connection reported it. Zero means unknown."""
+        return self._reboot_count or 0
+
+    @property
     def settings_key(self) -> str | None:
         """Identify the LoRa settings of a complete configuration, for this installation only."""
         if not self.ready or self.pending_probe or self._lora is None:

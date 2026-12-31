@@ -146,13 +146,18 @@ async def receipt(harness: Harness, job: dict[str, Any]) -> dict[str, Any]:
 def prepare(
     database: Database, tmp_path: Path, source: RuntimeSource, transport: str
 ) -> tuple[Services, SourceCollectorContext]:
-    """Compose the application for one fictional radio that is tested for both settings."""
+    """Compose the application for one fictional radio that is tested for every local setting."""
     tested = OwnerQualification(transport, mesh_pb2.PORTDUINO, "2.8.3.65961e2", 0)
     config = Config(
         database.engine.url,
         "fixture",
         fixture_mode=False,
-        tested_radios={"name": {tested: None}, "display": {tested: 600}},
+        tested_radios={
+            "name": {tested: None},
+            "display": {tested: 600},
+            "preset": {tested: None},
+            "restart": {tested: None},
+        },
     )
     return compose(config, database), SourceCollectorContext(
         config,

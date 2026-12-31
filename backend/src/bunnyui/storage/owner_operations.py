@@ -103,7 +103,7 @@ def reading(row: CommandRow | None, zero: int | None = None) -> SettingReading |
     item = row.evidence[0]
     return SettingReading(
         value,
-        value_text(value, zero),
+        value_text(SETTINGS[row.operation], value, zero),
         item["revision"],
         datetime.fromisoformat(item["read_at"]),
         explain(_blocked(row)),

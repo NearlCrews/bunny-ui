@@ -21,7 +21,7 @@ def change(seconds: int) -> ExchangeResult:
     with LocalLink() as link:
         node = link.node
         op = LocalDisplayExchange(
-            node, revision_key=SECRET, expected_revision=read(link).revision, seconds=seconds
+            node, revision_key=SECRET, expected_revision=read(link).revision, value=seconds
         )
         started = time.monotonic()
         sent = link.exchange(op)
@@ -34,7 +34,7 @@ def change(seconds: int) -> ExchangeResult:
         assert link.node == node
         result = link.exchange(
             LocalDisplayExchange(
-                node, revision_key=SECRET, seconds=seconds, expected_section=sent.section
+                node, revision_key=SECRET, value=seconds, expected_section=sent.section
             )
         )
         assert result.state == "verified" and result.value == seconds, result
@@ -47,7 +47,7 @@ def run() -> None:
         assert isinstance(baseline.value, int)
         stale = link.exchange(
             LocalDisplayExchange(
-                link.node, revision_key=SECRET, expected_revision="0" * 64, seconds=45
+                link.node, revision_key=SECRET, expected_revision="0" * 64, value=45
             )
         )
         assert stale.state == "rejected" and stale.code == "owner_changed"

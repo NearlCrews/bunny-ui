@@ -7125,7 +7125,11 @@
               "display_read",
               "display_change",
               "remote_read",
-              "remote_change"
+              "remote_change",
+              "preset_read",
+              "preset_change",
+              "restart_read",
+              "restart_change"
             ],
             "title": "Action",
             "type": "string"
@@ -7184,7 +7188,9 @@
             "enum": [
               "name",
               "display",
-              "remote"
+              "remote",
+              "preset",
+              "restart"
             ],
             "title": "Setting",
             "type": "string"
@@ -11448,6 +11454,56 @@
         "title": "Sessions",
         "type": "object"
       },
+      "SettingChangeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmation"
+          },
+          "revision": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Revision",
+            "type": "string"
+          },
+          "source_id": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Source Id",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "maximum": 4294967295.0,
+                "minimum": 0.0,
+                "type": "integer"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "source_id",
+          "revision",
+          "value"
+        ],
+        "title": "SettingChangeInput",
+        "type": "object"
+      },
       "SettingChoice": {
         "properties": {
           "label": {
@@ -11518,6 +11574,17 @@
             "title": "Choices",
             "type": "array"
           },
+          "confirm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm"
+          },
           "effect": {
             "title": "Effect",
             "type": "string"
@@ -11533,6 +11600,17 @@
           "read": {
             "title": "Read",
             "type": "string"
+          },
+          "recovery": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery"
           },
           "review": {
             "title": "Review",
@@ -11551,7 +11629,9 @@
           "review",
           "effect",
           "apply",
-          "choices"
+          "choices",
+          "recovery",
+          "confirm"
         ],
         "title": "SettingForm",
         "type": "object"
@@ -11750,7 +11830,9 @@
             "enum": [
               "name",
               "display",
-              "remote"
+              "remote",
+              "preset",
+              "restart"
             ],
             "title": "Setting",
             "type": "string"
@@ -28973,7 +29055,9 @@
               "enum": [
                 "name",
                 "display",
-                "remote"
+                "remote",
+                "preset",
+                "restart"
               ],
               "title": "Setting",
               "type": "string"
@@ -29115,7 +29199,9 @@
               "enum": [
                 "name",
                 "display",
-                "remote"
+                "remote",
+                "preset",
+                "restart"
               ],
               "title": "Setting",
               "type": "string"
@@ -29136,7 +29222,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SettingEditInput"
+                "$ref": "#/components/schemas/SettingChangeInput"
               }
             }
           },
@@ -29281,7 +29367,9 @@
               "enum": [
                 "name",
                 "display",
-                "remote"
+                "remote",
+                "preset",
+                "restart"
               ],
               "title": "Setting",
               "type": "string"
@@ -29421,7 +29509,9 @@
               "enum": [
                 "name",
                 "display",
-                "remote"
+                "remote",
+                "preset",
+                "restart"
               ],
               "title": "Setting",
               "type": "string"
@@ -29587,7 +29677,9 @@
               "enum": [
                 "name",
                 "display",
-                "remote"
+                "remote",
+                "preset",
+                "restart"
               ],
               "title": "Setting",
               "type": "string"
@@ -29739,7 +29831,9 @@
               "enum": [
                 "name",
                 "display",
-                "remote"
+                "remote",
+                "preset",
+                "restart"
               ],
               "title": "Setting",
               "type": "string"

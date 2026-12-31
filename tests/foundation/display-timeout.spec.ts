@@ -39,6 +39,8 @@ const form: SettingForm = {
     "The radio restarts to apply the change. It hears and sends nothing until it is back. BunnyUI then reads the timeout again to check it.",
   apply: "Change timeout and restart radio",
   choices,
+  recovery: null,
+  confirm: null,
 };
 const fakeDisplay = (
   page: Page,

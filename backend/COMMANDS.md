@@ -130,12 +130,19 @@ or that its owner allowed. Permission for one setting never includes another.
 | `name` | A Meshtastic name of up to 24 UTF-8 bytes, or a MeshCore name of up to 31. The routes from version 0.1.4 accept only a Meshtastic name. |
 | `remote` | The name of a radio that a connected one reaches over the mesh, with the same limits as `name`. A MeshCore repeater can only be read. |
 | `display` | 0 to 2,147,483 seconds, and 4,294,967,295 for as long as the firmware allows. A zero selects the firmware default. |
+| `preset` | 0, 3, 4, 5, 6, or 7: the number of a Meshtastic modem preset. A reading can hold another number, or -1 for custom radio settings, and is then read-only. |
+| `restart` | The number of starts from the last reading, plus one. |
 
 A `remote` enrollment also binds the sending radio and the target's public key. Its `note` says what
 a request does on the mesh. The refusals that start with `owner_remote_` explain a missing key,
 a conflict, a target that has its own connection, and a target that did not answer. A reply counts
 only with the target's key and without MQTT. After a change, a lost check is read again up to
 three times. The write is never repeated.
+
+A change of `preset` or `restart` also needs `confirmation`, the last four characters of the radio's
+ID. `form.confirm` holds that text, and `form.recovery` says how to reach the radio again. Without
+it the server answers 422 with `owner_confirmation_required`. A restart settles like a display
+timeout, when a later connection to the same radio reports at least the requested number of starts.
 
 A change of the display timeout restarts the radio. Its receipt has the state `restarting` until a
 later connection reads the complete display section, at least ten seconds after the radio accepted

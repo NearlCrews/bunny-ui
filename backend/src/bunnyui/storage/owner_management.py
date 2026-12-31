@@ -11,6 +11,7 @@ from bunnyui.domain.observations import NodeNotFound, utc_now
 from bunnyui.domain.owner_management import (
     OWNER_CHANGES,
     OWNER_OPERATIONS,
+    RESTARTING_SETTINGS,
     SETTING_ACTIONS,
     TESTED_RADIOS,
     OwnerAction,
@@ -32,6 +33,7 @@ from bunnyui.domain.owner_management import (
 from bunnyui.domain.pages import selection_fingerprint
 from bunnyui.domain.setting_forms import (
     READ_ONLY,
+    confirmation,
     explain,
     form,
     is_meshcore,
@@ -273,7 +275,13 @@ class PostgresOwnerManagement:
                 explain(reason),
                 saved,
                 latest.id if latest else None,
-                form(setting, target, saved.value if saved else None, zero),
+                form(
+                    setting,
+                    target,
+                    saved.value if saved else None,
+                    zero,
+                    current.candidate.profile.native_id if current.candidate else None,
+                ),
             )
 
     def _require_binding(
@@ -331,8 +339,8 @@ class PostgresOwnerManagement:
                 revision,
                 saved.value,
                 value,
-                value_text(saved.value, zero),
-                value_text(value, zero),
+                value_text(setting, saved.value, zero),
+                value_text(setting, value, zero),
             )
 
     def submit(
@@ -344,6 +352,7 @@ class PostgresOwnerManagement:
         action: OwnerAction,
         revision: str | None = None,
         value: str | int | None = None,
+        confirmed: str | None = None,
     ) -> OwnerOperation:
         scoped = _key(actor, key)
         fingerprint = selection_fingerprint([target, source, action, revision, value])
@@ -367,6 +376,10 @@ class PostgresOwnerManagement:
                 raise AuthError("owner_operation_pending", 409)
             expires = now + (DEADLINE if local.remote is None else REMOTE_DEADLINE)
             if kind in OWNER_CHANGES:
+                # A script cannot cut off a radio with the same request that changes a name.
+                wanted = confirmation(setting, local.profile.native_id)
+                if wanted is not None and (confirmed or "").strip().lower() != wanted.lower():
+                    raise AuthError("owner_confirmation_required", 422)
                 saved = self._read_for_edit(
                     session, state, target, setting, local, revision, value, now
                 )
@@ -645,13 +658,18 @@ class PostgresOwnerManagement:
             if not self._admit(session, row, profile, generation, epoch, installation, now):
                 return
             settled = "owner_checking" if row.operation in OWNER_CHANGES else "owner_reading"
-            if row.operation == "owner_display_change":
+            setting = SETTINGS[row.operation]
+            if row.operation in OWNER_CHANGES and setting in RESTARTING_SETTINGS:
                 settled = RESTARTING
+            wanted = saved_value(row.request)
+            if setting == "restart" and isinstance(value, int) and isinstance(wanted, int):
+                # The board can start once more while its port opens.
+                wanted = max(wanted, value)
             if state == "verified" and (
                 row.state != settled
                 or value is None
                 or revision is None
-                or (row.operation in OWNER_CHANGES and saved_value(row.request) != value)
+                or (row.operation in OWNER_CHANGES and wanted != value)
             ):
                 state, code = "unknown", "owner_outcome_unknown"
             if (

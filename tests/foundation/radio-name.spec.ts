@@ -45,6 +45,8 @@ const form: SettingForm = {
     "BunnyUI reads the name back to check the change. The radio then restarts, and it may announce its new name to the mesh.",
   apply: "Apply name change",
   choices: [],
+  recovery: null,
+  confirm: null,
 };
 const access = `${service}/settings/name/enrollment`;
 const fakeName = (

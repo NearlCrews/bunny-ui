@@ -6,9 +6,18 @@ from datetime import datetime
 from typing import Literal
 
 # Each setting has its own tested radios and its own approval.
-RadioSetting = Literal["name", "display", "remote"]
+RadioSetting = Literal["name", "display", "remote", "preset", "restart"]
 OwnerAction = Literal[
-    "read", "rename", "display_read", "display_change", "remote_read", "remote_change"
+    "read",
+    "rename",
+    "display_read",
+    "display_change",
+    "remote_read",
+    "remote_change",
+    "preset_read",
+    "preset_change",
+    "restart_read",
+    "restart_change",
 ]
 OwnerStage = Literal["reading", "writing", "checking", "restarting"]
 OwnerEnd = Literal["verified", "rejected", "unknown"]
@@ -28,7 +37,11 @@ SETTING_ACTIONS: dict[RadioSetting, tuple[OwnerAction, OwnerAction]] = {
     "name": ("read", "rename"),
     "display": ("display_read", "display_change"),
     "remote": ("remote_read", "remote_change"),
+    "preset": ("preset_read", "preset_change"),
+    "restart": ("restart_read", "restart_change"),
 }
+# A later connection checks these changes, because the radio restarts after them.
+RESTARTING_SETTINGS = frozenset[RadioSetting]({"display", "restart"})
 OWNER_OPERATIONS = tuple(
     f"owner_{action}" for actions in SETTING_ACTIONS.values() for action in actions
 )
@@ -175,6 +188,10 @@ class SettingForm:
     effect: str
     apply: str
     choices: tuple[SettingChoice, ...]
+    # How to reach the radio again, for a change that can cut off access.
+    recovery: str | None
+    # What a person has to type before such a change. It names the radio, not the change.
+    confirm: str | None
 
 
 @dataclass(frozen=True)

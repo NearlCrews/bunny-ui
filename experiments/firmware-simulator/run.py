@@ -52,6 +52,7 @@ SETTING_TESTS = {
     "owner-name": "owner_name.py",
     "display-timeout": "display_timeout.py",
     "remote-name": "remote_name.py",
+    "access-settings": "access_settings.py",
 }
 
 

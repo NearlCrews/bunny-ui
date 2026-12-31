@@ -63,7 +63,7 @@ The first increment adds passive fleet routes, source and sender attribution, an
 
 The Meshtastic schema and MeshCore companion opcode inventory have executable drift checks. A fictional TCP radio exercised a read, an offline preview, one write, and a separate verification read through the HTTP API, PostgreSQL, and the registered source provider. A second integration case interrupts the connection immediately after the setter and checks that a replacement collector reports the stored outcome without replaying the write. The [pinned firmware simulator](../../../experiments/firmware-simulator/README.md#verify-a-local-radio-name-change) independently verified a rename and restoration of the complete baseline record. The firmware can normalize the owner ID as part of the setter. BunnyUI reads a legacy owner when its public key matches the connected radio's handshake and keeps renaming unavailable if the setter would change its stored ID. [Pinned firmware implementation](https://github.com/meshtastic/firmware/blob/65961e2cd524f1746e855357c1991a9d3f639892/src/modules/AdminModule.cpp#L759-L815)
 
-Physical Meshtastic settings, MeshCore writes, remote administration on hardware, and disruptive maintenance still require the corresponding qualification in the table above.
+Physical Meshtastic settings, MeshCore writes, remote administration on hardware, and disruptive maintenance on hardware still require the corresponding qualification in the table above.
 
 The v0.1.3 baseline was 223,995 bytes initially and 2,829,713 bytes in total. The new aggregate allowance is 2,845,000 bytes. The initial limits remain 224,000 bytes raw and 80,000 gzip. Both new lazy views are checked against the existing 50,000 raw and 16,000 gzip limits. Only the bundled map worker receives an additional minification pass. The reviewed production build measured 223,524 bytes initially (77,087 gzip) and 2,840,626 bytes in total. The fleet added 15,464 bytes (6,914 gzip) beyond the initial graph and the name editor added 18,891 bytes (7,568 gzip). Those lazy graphs share code, so their sizes cannot be added to calculate the total.
 
@@ -123,6 +123,33 @@ Meshtastic firmware [restarts about seven seconds after a name change](https://g
 **MeshCore.** A connected companion signs in to a repeater without a password, and asks for the repeater's public information. The sign-in works if the repeater already knows the companion, or if it accepts guests without a password. BunnyUI has no field for a password. The sign-in reply carries the start of the repeater's key, but the companion matches the information reply only by a number that it chose itself. The value is therefore read-only. A change would need the repeater's console, whose replies arrive as private messages, and BunnyUI has no owner for that inbox yet. A refused sign-in gets no reply, so it looks like a radio out of reach. Remote companions and room servers have no reading.
 
 The [firmware simulator](../../../experiments/firmware-simulator/README.md#verify-a-remote-name-change) ran two simulated Meshtastic radios that hear each other. The target refused the sender until its key was listed. After that, the run read the name, changed it, refused a stale edit, waited for each restart, and restored the original owner record. Tests with fictional radios cover a reply from another radio, a changed key, a missing permission, a reply through MQTT, a lost reply, and a radio that gained its own connection. The list of tested remote combinations is empty, so no installation offers this setting yet.
+
+### Settings that can cut off access
+
+Two settings of a connected Meshtastic radio can take it off its mesh or stop it: the modem preset, and a restart. Each one has its own enrollment and its own part in the list of tested radios. **Both parts are empty**, so no installation offers them yet.
+
+Both need more than a click. The access page and the confirmation say what stops working and how to get the radio back. The person then types the last four characters of the radio's ID. The server checks that text and refuses the change without it, so a script cannot send one by accident.
+
+**Modem preset.** The setting is `config.lora.modem_preset`. BunnyUI offers Long Moderate, Long Fast, Medium Slow, Medium Fast, Short Slow, and Short Fast. It offers no turbo preset, because some regions do not allow one, and neither of the two deprecated ones. A radio with its own bandwidth and spreading factor, or with a preset that belongs to one region, can only be read. The firmware would move such a radio to another region together with the preset. The firmware applies a new preset at once and without a restart. BunnyUI reads the complete LoRa section, compares its revision, changes one field, and reads the section again on the same connection. Any other difference, such as a corrected region, is a mismatch. If the connection drops after the write, the outcome is unknown, and a new read shows the preset that the radio kept.
+
+**Restart.** The value is the number of starts that the radio counted. The radio reports it when a connection opens. A restart asks for the next number, and the receipt stays `restarting` until a later connection to the same radio reports at least that number. A connection that returns with the old number proves no restart, and the request is rejected. If another radio answers on the port, nothing settles, and the outcome is unknown after three minutes. Some builds do not count starts, including the simulated one. BunnyUI can then only show that, because it could not confirm the result.
+
+| If this happens | How the owner gets the radio back |
+| --- | --- |
+| The radio has another preset than its mesh | The USB, network, or Bluetooth connection does not use the radio path and keeps working. Choose the earlier preset in BunnyUI or in the phone app. |
+| The radio does not return after a restart | Disconnect its power and its cable, wait a few seconds, and connect them again. Check the port of the connection in BunnyUI's settings if the radio got a new one. |
+| The outcome of a change is unknown | Read the setting again when the connection returns. BunnyUI never repeats the change. |
+
+These operations still need the phone app, the web client, or the firmware's own tool:
+
+- The region, the frequency, custom bandwidth and spreading factor, transmit power, and channels with their keys.
+- Wi-Fi, Ethernet, and Bluetooth settings, because they can end the connection that BunnyUI uses.
+- Administrator keys, the identity key, Wi-Fi and MQTT passwords, and MeshCore passwords.
+- The role, managed mode, and a shutdown.
+- A factory reset, a reset of the node database, and firmware updates.
+- Every MeshCore setting except the name.
+
+The [firmware simulator](../../../experiments/firmware-simulator/README.md#verify-settings-that-can-cut-off-access) changed the preset, refused a stale edit, restored the complete LoRa section without a restart, and accepted a restart. Tests with fictional radios cover a missing confirmation, an interrupted write, a corrected region, a restart that did not happen, a board that starts twice, and another radio on the same port.
 
 ### Words and choices from the server
 

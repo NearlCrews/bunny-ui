@@ -7,6 +7,7 @@ from dataclasses import replace
 
 from bunnyui.domain.auth import AuthError
 from bunnyui.domain.display_timeouts import ALWAYS_ON, MAX_DISPLAY_SECONDS, valid_display_timeout
+from bunnyui.domain.modem_presets import OFFERED, preset_name
 from bunnyui.domain.owner_management import RadioSetting, SettingChoice, SettingForm
 from bunnyui.domain.radio_names import valid_meshcore_name, valid_owner_name
 
@@ -47,6 +48,13 @@ REASONS = {
         "The radio's firmware would also change its stored ID during a rename."
     ),
     "owner_setting_read_only": "BunnyUI can only read this setting on this radio.",
+    "owner_preset_read_only": (
+        "BunnyUI can only read this preset. The radio uses its own radio settings, or a preset "
+        "that belongs to one region."
+    ),
+    "owner_restart_uncounted": (
+        "This radio does not count its starts, so BunnyUI could not confirm a restart."
+    ),
     "owner_identity_mismatch": "The reply did not match the connected radio's identity.",
     "owner_readback_mismatch": "The radio returned different settings than expected.",
     "owner_exchange_interrupted": "The local connection was interrupted.",
@@ -77,8 +85,17 @@ REASONS = {
     ),
     "owner_remote_unsupported": "The firmware of this radio does not offer this reading.",
 }
+# Changes that can cut off access need a typed confirmation, which the server checks.
+GUARDED = frozenset[RadioSetting]({"preset", "restart"})
 # A reading with one of these reasons is complete, but the value cannot be changed.
-READ_ONLY = frozenset({"owner_name_read_only", "owner_setting_read_only"})
+READ_ONLY = frozenset(
+    {
+        "owner_name_read_only",
+        "owner_setting_read_only",
+        "owner_preset_read_only",
+        "owner_restart_uncounted",
+    }
+)
 
 
 def explain(reason: str | None) -> str | None:
@@ -94,10 +111,14 @@ def _duration(seconds: int) -> str:
     return " ".join(parts)
 
 
-def value_text(value: str | int, zero: int | None = None) -> str:
-    """Say what a saved value means. Only a display timeout is a number."""
+def value_text(setting: RadioSetting, value: str | int, zero: int | None = None) -> str:
+    """Say what a saved value means."""
     if isinstance(value, str):
         return value
+    if setting == "preset":
+        return preset_name(value)
+    if setting == "restart":
+        return "1 start" if value == 1 else f"{value:,} starts" if value else "Not counted"
     if value == 0:
         return f"Firmware default ({_duration(zero)})" if zero else "Firmware default"
     if value >= MAX_DISPLAY_SECONDS:
@@ -122,6 +143,8 @@ _FORMS: dict[RadioSetting, SettingForm] = {
         ),
         apply="Apply name change",
         choices=(),
+        recovery=None,
+        confirm=None,
     ),
     "display": SettingForm(
         label="Turn the display off after",
@@ -135,6 +158,47 @@ _FORMS: dict[RadioSetting, SettingForm] = {
         ),
         apply="Change timeout and restart radio",
         choices=(),
+        recovery=None,
+        confirm=None,
+    ),
+    "preset": SettingForm(
+        label="Modem preset",
+        hint="The list goes from the longest range to the fastest. "
+        "All radios of one mesh need the same preset.",
+        saved="Saved modem preset",
+        read="Read preset from radio",
+        review="Change the modem preset?",
+        effect=(
+            "The radio switches at once. It then hears only radios with the new preset, and "
+            "radios with the old one no longer hear it. BunnyUI reads the preset back to check it."
+        ),
+        apply="Change preset",
+        choices=(),
+        recovery=(
+            "This connection does not use the radio path, so it keeps working. To return to the "
+            "mesh, choose the earlier preset here or in the phone app."
+        ),
+        confirm=None,
+    ),
+    "restart": SettingForm(
+        label="What should the radio do?",
+        hint="A restart keeps all settings of the radio.",
+        saved="Starts that the radio counted",
+        read="Read starts from radio",
+        review="Restart this radio?",
+        effect=(
+            "The radio hears and sends nothing until it is back, usually within a minute. Phone "
+            "apps lose their connection. BunnyUI connects again and checks that the radio "
+            "counted a new start."
+        ),
+        apply="Restart radio",
+        choices=(),
+        recovery=(
+            "If the radio does not come back, disconnect its power and its cable, wait a few "
+            "seconds, and connect them again. If BunnyUI still cannot find it, check its port in "
+            "the settings of this connection."
+        ),
+        confirm=None,
     ),
 }
 _REMOTE_NAME = replace(
@@ -160,22 +224,45 @@ _MESHCORE_NAME = replace(
 
 
 def form(
-    setting: RadioSetting, target: str, value: str | int | None = None, zero: int | None = None
+    setting: RadioSetting,
+    target: str,
+    value: str | int | None = None,
+    zero: int | None = None,
+    native_id: str | None = None,
 ) -> SettingForm:
     """Return the form of one setting. An unusual saved value stays among its choices."""
     if setting in ("name", "remote"):
         if is_meshcore(target):
             return _MESHCORE_NAME
         return _REMOTE_NAME if setting == "remote" else _FORMS["name"]
-    seconds = {*TIMEOUTS, value} if isinstance(value, int) else TIMEOUTS
+    base = _FORMS[setting]
+    if setting == "restart":
+        starts = value if isinstance(value, int) else 0
+        choices = (
+            SettingChoice(starts, "Keep running"),
+            SettingChoice(starts + 1, "Restart the radio"),
+        )
+        return replace(base, choices=choices, confirm=confirmation(setting, native_id))
+    values = TIMEOUTS if setting == "display" else OFFERED
+    if isinstance(value, int) and value not in values:
+        values = sorted({*values, value}) if setting == "display" else (value, *values)
     return replace(
-        _FORMS[setting],
-        choices=tuple(SettingChoice(item, value_text(item, zero)) for item in sorted(seconds)),
+        base,
+        choices=tuple(SettingChoice(item, value_text(setting, item, zero)) for item in values),
+        confirm=confirmation(setting, native_id),
     )
 
 
+def confirmation(setting: RadioSetting, native_id: str | None) -> str | None:
+    """The end of the radio's ID, which a person types before a change that can cut off access."""
+    return native_id[-4:] if native_id and setting in GUARDED else None
+
+
 def access_note(setting: RadioSetting, target: str, public_key: str | None) -> str | None:
-    """Say what a request does on the mesh before an owner allows it."""
+    """Say what a permission makes possible, before an owner allows it."""
+    if setting in GUARDED:
+        words = _FORMS[setting]
+        return f"{words.effect} {words.recovery}"
     if setting != "remote" or public_key is None:
         return None
     key = f"BunnyUI accepts replies only from the public key that starts with {public_key[:8]}."
@@ -203,6 +290,16 @@ def refusal(
         elif not isinstance(value, str) or not valid_owner_name(value):
             return AuthError("invalid_owner_name", 422)
         return AuthError("owner_name_unchanged", 422) if value == saved else None
+    if setting == "preset":
+        if value not in OFFERED:
+            return AuthError("invalid_modem_preset", 422)
+        return AuthError("modem_preset_unchanged", 422) if value == saved else None
+    if setting == "restart":
+        if value == saved:
+            return AuthError("owner_restart_unchanged", 422)
+        # Another number belongs to an older reading.
+        stale = isinstance(saved, int) and value != saved + 1
+        return AuthError("owner_revision_conflict", 409) if stale else None
     if not isinstance(value, int) or not valid_display_timeout(value):
         return AuthError("invalid_display_timeout", 422)
     return AuthError("display_timeout_unchanged", 422) if value == saved else None

@@ -100,7 +100,7 @@ async def put_back(port: str, original: Radio) -> bool:
                 original.node,
                 revision_key=key,
                 expected_revision=read.revision,
-                seconds=seconds,
+                value=seconds,
             ),
         )
         if result.state != "restarting":

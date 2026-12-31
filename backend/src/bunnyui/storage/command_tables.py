@@ -71,7 +71,9 @@ class CommandRow(Base):
             text("sequence DESC"),
             postgresql_where=text(
                 "operation IN ('owner_read','owner_rename','owner_display_read',"
-                "'owner_display_change','owner_remote_read','owner_remote_change')"
+                "'owner_display_change','owner_remote_read','owner_remote_change',"
+                "'owner_preset_read','owner_preset_change','owner_restart_read',"
+                "'owner_restart_change')"
             ),
         ),
         Index("ix_radio_command_source", "source_id", "sequence"),

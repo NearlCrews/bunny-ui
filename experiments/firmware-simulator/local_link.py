@@ -16,13 +16,14 @@ class LocalLink:
     def __init__(self, port: int = 4403) -> None:
         self._link = connect(time.monotonic() + 20, port)
         self._decoder = FrameDecoder()
-        self.node = 0
+        self.node = self.starts = 0
         self.public_key = b""
         firmware, board, role, nonce = "", None, None, 987765
         self.send(mesh_pb2.ToRadio(want_config_id=nonce).SerializeToString())
         for message in self.messages():
             if message.HasField("my_info"):
                 self.node = message.my_info.my_node_num
+                self.starts = message.my_info.reboot_count
             elif message.HasField("metadata"):
                 firmware = message.metadata.firmware_version
                 board = message.metadata.hw_model

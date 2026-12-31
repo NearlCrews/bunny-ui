@@ -38,9 +38,7 @@ def snapshot() -> str:
 
 
 def changed(seconds: int) -> tuple[LocalDisplayExchange, Display]:
-    edit = LocalDisplayExchange(
-        NODE, revision_key=KEY, expected_revision=snapshot(), seconds=seconds
-    )
+    edit = LocalDisplayExchange(NODE, revision_key=KEY, expected_revision=snapshot(), value=seconds)
     first = edit.start()
     (write,) = edit.receive(response(first, report(SECTION)))
     got = admin_pb2.AdminMessage.FromString(
@@ -64,7 +62,7 @@ def test_a_change_keeps_every_other_field_and_waits_for_the_restart(seconds: int
     edit, expected = changed(seconds)
     assert edit.result
     check = LocalDisplayExchange(
-        NODE, revision_key=b"n" * 32, seconds=seconds, expected_section=edit.result.section
+        NODE, revision_key=b"n" * 32, value=seconds, expected_section=edit.result.section
     )
     assert check.receive(response(check.start(), report(expected))) == ()
     assert check.result and (check.result.state, check.result.value) == ("verified", seconds)
@@ -77,7 +75,7 @@ def test_any_difference_after_the_restart_is_reported(field: str) -> None:
     assert edit.result
     reported.ClearField(field)  # pyright: ignore[reportArgumentType]
     check = LocalDisplayExchange(
-        NODE, revision_key=KEY, seconds=45, expected_section=edit.result.section
+        NODE, revision_key=KEY, value=45, expected_section=edit.result.section
     )
     check.receive(response(check.start(), report(reported)))
     assert check.result and check.result.state == "mismatch"
@@ -90,10 +88,10 @@ def test_a_stale_reading_and_a_refusal_never_look_saved() -> None:
     newer.CopyFrom(SECTION)
     newer.flip_screen = False
     for key, section in [(KEY, newer), (b"x" * 32, SECTION)]:
-        edit = LocalDisplayExchange(NODE, revision_key=key, expected_revision=revision, seconds=45)
+        edit = LocalDisplayExchange(NODE, revision_key=key, expected_revision=revision, value=45)
         assert edit.receive(response(edit.start(), report(section))) == ()
         assert edit.result and edit.result.code == "owner_changed" and not edit.write_started
-    edit = LocalDisplayExchange(NODE, revision_key=KEY, expected_revision=revision, seconds=45)
+    edit = LocalDisplayExchange(NODE, revision_key=KEY, expected_revision=revision, value=45)
     (write,) = edit.receive(response(edit.start(), report(SECTION)))
     refused = mesh_pb2.Routing(error_reason=mesh_pb2.Routing.NOT_AUTHORIZED)
     assert edit.receive(response(write, refused)) == ()
@@ -117,13 +115,11 @@ def test_limits_and_special_values(seconds: int, valid: bool) -> None:
     assert valid_display_timeout(seconds) is valid
     if not valid:
         with pytest.raises(ValueError, match="invalid_display_timeout"):
-            LocalDisplayExchange(
-                NODE, revision_key=KEY, expected_revision="0" * 64, seconds=seconds
-            )
+            LocalDisplayExchange(NODE, revision_key=KEY, expected_revision="0" * 64, value=seconds)
 
 
 def test_a_change_needs_a_reading_and_a_check_needs_a_value() -> None:
     with pytest.raises(ValueError, match="invalid_owner_revision"):
-        LocalDisplayExchange(NODE, revision_key=KEY, seconds=45)
+        LocalDisplayExchange(NODE, revision_key=KEY, value=45)
     with pytest.raises(ValueError, match="invalid_owner_action"):
         LocalDisplayExchange(NODE, revision_key=KEY, expected_section="0" * 64)

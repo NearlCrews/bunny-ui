@@ -84,9 +84,10 @@ class OwnerService:
         source: str,
         revision: str,
         value: str | int,
+        confirmed: str | None = None,
     ) -> OwnerOperation:
         action = SETTING_ACTIONS[setting][1]
-        return self.submit(principal, key, target, source, action, revision, value)
+        return self.submit(principal, key, target, source, action, revision, value, confirmed)
 
     def submit(
         self,
@@ -97,10 +98,11 @@ class OwnerService:
         action: OwnerAction,
         revision: str | None = None,
         value: str | int | None = None,
+        confirmed: str | None = None,
     ) -> OwnerOperation:
         require_permissions(principal, *OWNER_PERMISSIONS)
         return self._repository.submit(
-            actor_id(principal), key, target, source, action, revision, value
+            actor_id(principal), key, target, source, action, revision, value, confirmed
         )
 
     def receipt(self, principal: Principal, id: str) -> OwnerOperation:
