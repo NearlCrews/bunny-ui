@@ -552,6 +552,15 @@ test("saves a radio turned off, and asks whether it is free before it connects",
   await expect(dialog).toContainText("The radio itself does not change.");
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(remove).toBeFocused();
+  // A new list would close the dialog before the second press.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/v1/direct/sources", async (route) => {
+    await held;
+    await route.continue();
+  });
   const keys: (string | undefined)[] = [];
   await page.route(
     `**/api/v1/sources/${id}?revision=*`,
@@ -568,6 +577,7 @@ test("saves a radio turned off, and asks whether it is free before it connects",
   const deleted = answer(page, "DELETE", `/sources/${id}`);
   await confirm.click();
   const second = await deleted;
+  release();
   expect(second.status()).toBe(202);
   expect(second.request().headers()["idempotency-key"]).toBe(keys[0]);
   await expect(page).toHaveURL(/\/sources$/);
@@ -576,6 +586,39 @@ test("saves a radio turned off, and asks whether it is free before it connects",
   await expect(page.locator("#main")).not.toContainText(name);
   const left = await read<DirectSource[]>(page, "/direct/sources");
   expect(left.some((row) => row.id === id)).toBe(false);
+});
+
+test("says that a new connection is gone when its deletion got no answer", async ({
+  page,
+}) => {
+  const name = `Synthetic radio ${randomUUID().slice(0, 8)}`;
+  await page.goto(`${HOME}/new-radio`);
+  await field(page, "Name").fill(name);
+  await page
+    .getByRole("radio", { name: "Wi-Fi or network", exact: true })
+    .check();
+  await field(page, "Address").fill("radio.example.invalid");
+  await field(page, "Radio ID").fill("!1234abcd");
+  await button(page, "Save").click();
+  await expect(heading(page)).toHaveText(name);
+  await page.route(
+    "**/api/v1/sources/*?revision=*",
+    async (route) => {
+      await route.fetch();
+      await route.abort("failed");
+    },
+    { times: 1 },
+  );
+  await button(page, "Delete connection").click();
+  await page
+    .getByRole("dialog", { name: `Delete ${name}?` })
+    .getByRole("button", { name: "Delete connection" })
+    .click();
+  // The next list no longer has it, and the page must not wait for it.
+  await expect(page.locator("#main")).toContainText(
+    "This connection does not exist.",
+    { timeout: 40_000 },
+  );
 });
 
 test("stores a MeshCore radio once through a lost answer and a refused repeat", async ({

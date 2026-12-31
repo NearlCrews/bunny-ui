@@ -93,8 +93,9 @@
   const item = $derived(items.find(({ source }) => source.id === page));
   const reported = $derived(snapshot?.sources.find(({ id }) => id === page));
   const adds = $derived(page?.startsWith("new-") ?? false);
-  /** Just stored, and not in the list yet. */
-  const arriving = $derived(!item && page !== null && result.id === page);
+  /** The ID of a new connection that no list had yet. */
+  let awaited = $state("");
+  const arriving = $derived(!item && page !== null && awaited === page);
 
   const scheduler = new RefreshScheduler({
     run: async (signal, mode) => {
@@ -106,6 +107,8 @@
         const waited =
           (!loaded || arriving) && document.activeElement === pageHeading();
         items = newest(read.items, items);
+        // A connection that leaves the list again was deleted, so nothing waits for it.
+        if (items.some(({ source }) => source.id === awaited)) awaited = "";
         // Meshes are never deleted, so a list from before a new one keeps it.
         const ids = new Set(read.networks.map(({ id }) => id));
         networks = [
@@ -139,6 +142,7 @@
       error = "";
       editing = null;
       result = { id: "", text: "" };
+      awaited = "";
       void restoreFocusToHeading();
     });
   });
@@ -203,6 +207,7 @@
   }
 
   function added(id: string, revision: number, body: SourceBody): void {
+    awaited = id;
     saved(id, revision, body, "Saved. Turn it on when you are ready.");
     onvisit(`${HOME}/${id}`);
   }
