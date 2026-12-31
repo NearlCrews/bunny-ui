@@ -25,7 +25,7 @@ Solid text backgrounds are preferred. A translucent map control needs an opaque 
 
 ## Typography and values
 
-The interface font is Overpass, served by BunnyUI itself, with the system font as the fallback. Never load a font from another host. The font definition corrects the height of the text, so that capitals stand in the middle of a button, a field, or a row. Do not move text with padding for that. Identifiers use the code stack in the tokens. Use the weights 400, 600, and 700. Keep text below 18 pixels at weight 400 or greater.
+The interface font is Overpass, served by BunnyUI itself, with the system font as the fallback. Never load a font from another host. The font definition corrects the height of the text, so that capitals stand in the middle of a button, a field, or a row. Do not move text with padding for that. The system font draws the middle dot and separate accents, because Overpass gives them no width in a browser. Identifiers use the code stack in the tokens. Use the weights 400, 600, and 700. Keep text below 18 pixels at weight 400 or greater.
 
 | Role | Size at a 16px root | Line height | Use |
 | --- | --- | --- | --- |

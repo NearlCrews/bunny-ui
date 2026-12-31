@@ -8,9 +8,12 @@
   ascent-override: 98.5%;
   descent-override: 28.1%;
   src: url("./fonts/overpass-latin-variable.woff2") format("woff2-variations");
+  /* The font marks its middle dot and its separate accents as combining marks, so a
+     browser gives them no width. The system font draws those characters instead:
+     U+60, U+A8, U+AF, U+B4, U+B7, U+B8, U+2C6, U+2DA, and U+2DC. */
   unicode-range:
-    U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA,
-    U+2DC, U+300-301, U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B,
+    U+D, U+20-5F, U+61-7E, U+A0-A7, U+A9-AE, U+B0-B3, U+B5-B6, U+B9-FF, U+131,
+    U+152-153, U+2BC, U+300-301, U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B,
     U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033,
     U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FFFD;
 }

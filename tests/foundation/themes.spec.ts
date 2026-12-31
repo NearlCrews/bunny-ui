@@ -158,6 +158,26 @@ test("puts capitals in the middle of a line of text", async ({
   expect(offset).toBeLessThan(1);
 });
 
+test("gives a dot and separate accents their own room in a line", async ({
+  page,
+  request,
+}) => {
+  await logIn(page, request);
+  await page.goto("/settings");
+  await expect(page.locator("#page-heading")).toBeVisible();
+  const narrow = await page.evaluate(async () => {
+    const family = getComputedStyle(document.body).fontFamily;
+    await document.fonts.load(`400 100px ${family}`);
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) throw new Error("The canvas must draw");
+    context.font = `400 100px ${family}`;
+    return [..."\u00b7`\u00a8\u00af\u00b4\u00b8\u02c6\u02da\u02dc"].filter(
+      (character) => context.measureText(character).width < 10,
+    );
+  });
+  expect(narrow).toEqual([]);
+});
+
 test("keeps typed text and the focus when the theme changes", async ({
   page,
   request,
