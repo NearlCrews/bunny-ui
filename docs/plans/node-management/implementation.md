@@ -69,7 +69,7 @@ The v0.1.3 baseline was 223,995 bytes initially and 2,829,713 bytes in total. Th
 
 The isolated verification run passed 808 web unit tests and 3,345 backend unit tests. Of 2,120 integration cases, 2,118 passed on the first run. The error-detail and private-message route checks passed on rerun after correcting how management refusals are raised and adding the new routes to the privacy fixture. The remaining checks passed separately, including API contracts, production builds, 570 compiled-app browser cases, three compatibility browser cases, one MQTT browser case, Docker backup and restore, and dependency audits. Physical hardware acceptance is pending.
 
-### Local name enrollment after v0.1.4
+### Local name enrollment in v0.1.5
 
 Opening **Radio name access** reads the saved state. Enrollment binds the name operation to one qualified radio, source configuration, transport, board, firmware, and role. The role comes from the local device configuration. A cached peer record cannot establish it. Enrolling or revoking access sends no radio command.
 
