@@ -52,8 +52,8 @@ The mesh in these pictures is fictional.
 - **Scheduled summaries** for mesh health and conversations you opt in to summarize.
 - **Phone notifications** when a summary is ready, from an installable web app.
 - **Easier self-hosting** with scheduled backups, visible backup status, and upgrade rollback.
-- **[Node management](docs/plans/node-management/README.md)** starts with the [radio fleet](docs/user-guide/radio-management.md) in development. The name, display timeout, modem preset, and restart work on the first [tested radio](docs/plans/node-management/implementation.md#tested-radios). Next come more settings and MeshCore administration.
+- **[Node management](docs/plans/node-management/README.md)** starts with the [radio fleet](docs/user-guide/radio-management.md). The name, display timeout, modem preset, and restart work on the first [tested radio](docs/plans/node-management/implementation.md#tested-radios), and names also work over the mesh. Next come more radios, more settings, and MeshCore administration.
 
 ## Documentation and contributions
 
-[API and architecture](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Container releases](deploy/RELEASING.md)
+[API and architecture](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Container releases](deploy/RELEASING.md)

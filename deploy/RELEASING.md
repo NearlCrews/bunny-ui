@@ -11,4 +11,4 @@ Use a Docker-compatible release tag of up to 128 characters, other than `latest`
 
 The workflow uses the repository's built-in token to write to the registry. The public packages can be pulled without signing in. Check both package settings after the first publication in a new repository. [GitHub package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
 
-The publisher image is for installations that publish virtual nodes through Tailscale. The [deployment guide](README.md) explains local builds, setup, backups, and recovery. The [contributor guide](../CONTRIBUTING.md) lists the checks to run before publishing a release.
+The publisher image is for installations that publish virtual nodes through Tailscale. The [deployment guide](README.md) explains local builds, setup, backups, and recovery. The [contributor guide](../CONTRIBUTING.md) lists the checks to run before publishing a release. Before you publish, add the version to the [changelog](../CHANGELOG.md), and use the same text as the release notes.

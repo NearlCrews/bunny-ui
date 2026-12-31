@@ -1,0 +1,82 @@
+# Changelog
+
+What changed for people who run BunnyUI. Each version has container images on the [releases page](https://github.com/NearlCrews/bunny-ui/releases), except 0.1.0. To update, follow the [Docker deployment guide](deploy/README.md).
+
+## 0.1.6 (2026-12-31)
+
+### On the map
+
+- While BunnyUI waits for a traceroute, its line fades slowly out and in. An answer gives each hop the color of its owner, with dots for MQTT. Without an answer, the line turns red and gets a cross.
+- A traceroute no longer breaks off at a radio without a position. A dashed line joins the radios on both sides of the gap, and its label names the missing radio or says how many are missing.
+
+### Radio management
+
+- Change more than the name. A Heltec V4 with Meshtastic 2.8.4.069a8b4 and the client role, connected by USB, now also offers its display timeout, its modem preset, and a restart. Each one has its own permission.
+- A new modem preset or a restart can take a radio off its mesh. BunnyUI says what stops working and how to get the radio back, and asks for the last four characters of the radio's ID.
+- Read and change the name of a radio over the mesh, through a connected one. This works between two radios of the tested combination, if the target lists the connected radio's key as an administrator. BunnyUI accepts no answer that arrived through MQTT.
+- Read the name of a MeshCore repeater. The tested combination is a RAK 3401 with MeshCore v1.19.0-a292187, connected by USB.
+- A change that is queued while BunnyUI reads the state of the connected radio now waits. Before, it could be refused as if the connection were gone.
+
+The [radio management guide](docs/user-guide/radio-management.md) explains each setting, and the [list of tested radios](docs/plans/node-management/implementation.md#tested-radios) shows what passed on hardware.
+
+### Fixed
+
+- The map, the radio list, and other parts of a page load again after a lost request, for example when the network of your computer changes.
+- The page of a connection that was deleted right after you added it says so, and no longer keeps loading.
+- BunnyUI does not send Tailscale a key again that it has already refused.
+
+### Updating
+
+The first start updates the database. Make a backup before you update, because an earlier version cannot use the updated database.
+
+## 0.1.5 (2026-12-30)
+
+### On the map
+
+- See whose connections you are looking at. Your radios' lines are solid green, the radio you open has long dashes in a second green, and lines between other radios are short blue dashes. Traceroutes are orange, and MQTT hops are dots.
+- Open **Map legend** to see what each line means. Turn on **All known connections** to see the lines between other radios too. The topology graph has the same switch, and your browser remembers the choice.
+- A traceroute hop over MQTT no longer looks like a strong 0 dB radio signal. BunnyUI labels it **over MQTT**.
+- On a phone, everything you open from **Tools** stays on the screen.
+
+### Radio management
+
+- Change the name of a radio connected by USB. An administrator first allows it under **Radio name access**. BunnyUI then previews the change and reads the name back from the radio. The first tested combination is a Heltec V4 with Meshtastic 2.8.4.069a8b4 and the client role.
+- Name changes work while phone apps and MQTT share the radio. BunnyUI waits while an app is changing settings.
+
+### Fixed
+
+- The dot between two facts has space on both sides. Separate accents and backticks no longer overlap the next letter.
+
+## 0.1.4 (2026-12-30)
+
+### On the map
+
+- Tap a radio on a phone to open its details and center it in the visible part of the map. Tap empty space to collapse the panel, then use the menu button to return.
+- Route lines stay attached to radios and clusters during zoom. Map tools take less room when a radio is selected, and packet notices leave the menu button accessible.
+
+### Radio management
+
+- Open **Settings → Advanced → Radio management** to search the fleet and inspect each radio's identity, firmware evidence, and connections.
+- The first version of the name change passed on the firmware simulator. It was not available for real radios yet.
+
+## 0.1.3 (2026-12-30)
+
+- Retrying a message or reaction after a lost response reuses the original send. Collapsing a conversation keeps new messages unread.
+- The activity feed distinguishes MQTT delivery from evidence of a radio transmission. Expired commands are checked again before the radio can send them.
+- Virtual nodes keep position and environmental telemetry separately during replay. Restarting a Meshtastic handshake discards neighbors from the interrupted response.
+- The Tailscale publisher remembers a refused enrollment after a restart. MQTT connection setup saves the network, source, and channel together.
+- The Docker backup guide explains how to protect recovery secrets and exclude transient data. A database index makes recent radio activity faster to load.
+
+## 0.1.2 (2026-12-29)
+
+- Fresh Docker installations start the Tailscale publisher alongside BunnyUI. Each radio you choose to share can have its own short device name, and the phone connection page shows the full address to enter in the Meshtastic app.
+- The name form asks for the short device name before saving, and confirms when the name is saved. The connection status shows when the name is ready to use.
+- An existing installation needs the [publisher upgrade](deploy/README.md#names-in-tailscale). Review any names already turned on before you enable the publisher.
+
+## 0.1.1 (2026-12-29)
+
+- **Latest packets** loads when the recent traffic includes a traceroute reply.
+
+## 0.1.0 (2026-12-29)
+
+- First public version.
