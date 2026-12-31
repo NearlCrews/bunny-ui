@@ -159,6 +159,9 @@ class Keeper:
     # One step
 
     async def step(self) -> None:
+        # A task that ends during these reads can have changed what they return, so the next
+        # task waits for the reads of the next step.
+        idle = self._work is None or self._work.done()
         plan = await asyncio.to_thread(self._runtime.plan)
         access = await asyncio.to_thread(self._runtime.sealed_access_key)
         if access.revision != self._access.revision:
@@ -170,7 +173,7 @@ class Keeper:
         self._plan, self._access = plan, access
         self._tell()
         await self._record_devices()
-        if self._work is None or self._work.done():
+        if idle:
             self._work = asyncio.create_task(self._next())
         await self._report()
 

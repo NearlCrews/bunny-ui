@@ -267,6 +267,36 @@ def test_a_refused_key_is_not_tried_again_until_it_is_replaced(names: Names) -> 
     play(names, scenario)
 
 
+def test_a_key_that_was_read_before_its_refusal_is_not_tried_again(
+    names: Names, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names.store_key(TOKEN + "x")
+    item = names.add(names.node())
+    read = names.repository.sealed_access_key
+
+    async def scenario(s: Stage) -> None:
+        late: list[str] = []
+
+        def read_early() -> SealedAccessKey:
+            access = read()
+            if s.tailnet.calls and not late:
+                late.append(access.state)
+                s.tailnet.answers.set()
+                while names.repository.access_key().state != "refused":
+                    sleep(0.01)
+                # The keeper also learns of the refusal before this older answer arrives.
+                sleep(0.2)
+            return access
+
+        monkeypatch.setattr(names.repository, "sealed_access_key", read_early)
+        await s.becomes(item, "waiting_for_key", "access_key_refused")
+        await s.settle()
+        assert late == ["unchecked"]
+        assert len(s.tailnet.calls) == 1
+
+    play(names, scenario, answers=False)
+
+
 def test_an_expired_key_is_known_from_its_own_date(names: Names) -> None:
     names.store_key()
     item = names.add(names.node())
