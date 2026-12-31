@@ -343,6 +343,43 @@ def test_a_reply_by_radio_shows_the_hop_of_its_request_over_mqtt() -> None:
 
 
 @pytest.mark.parametrize(
+    ("via_mqtt", "route", "towards", "back", "forward", "reverse"),
+    [
+        # Unknown stays unknown beside a hop over MQTT.
+        (
+            False,
+            [2],
+            [-128, 0],
+            [8, 4],
+            ((False, True), (None, None)),
+            ((), (2, 1)),
+        ),
+        # No relay on the way there.
+        (False, [], [0], [8], ((True,), (None,)), ((), (2,))),
+        # The reply came over MQTT too, so its zero is not a signal either.
+        (True, [2], [8, 0], [0, 4], ((False, True), (2, None)), ((True, False), (None, 1))),
+    ],
+)
+def test_zero_in_a_reply_is_a_hop_over_mqtt_only_where_mqtt_was_possible(
+    via_mqtt: bool,
+    route: list[int],
+    towards: list[int],
+    back: list[int],
+    forward: tuple[object, object],
+    reverse: tuple[object, object],
+) -> None:
+    report = mesh_pb2.RouteDiscovery(
+        route=route, snr_towards=towards, route_back=route, snr_back=back
+    )
+    mp = packet(portnums_pb2.TRACEROUTE_APP, report, via_mqtt=via_mqtt)
+    mp.decoded.request_id = 19
+    found = observation(broker(mp)).traceroute
+    assert found is not None
+    assert (found.forward_mqtt, found.forward_snr_db) == forward
+    assert (found.reverse_mqtt, found.reverse_snr_db) == reverse
+
+
+@pytest.mark.parametrize(
     "topic",
     [
         "wrong/2/e/Other/!aabbccdd",

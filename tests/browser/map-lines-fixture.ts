@@ -17,7 +17,6 @@ export const KINDS = [
   "good",
   "strong",
   "traced",
-  "open",
 ] as const;
 export type Kind = (typeof KINDS)[number];
 

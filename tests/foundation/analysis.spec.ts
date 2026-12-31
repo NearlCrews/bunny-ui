@@ -608,7 +608,7 @@ test("asks before a press on the map discards a limit that was not saved", async
   await expect(limit).toHaveAttribute("aria-invalid", "true");
   // Another change is stored. The refused limit was never sent.
   await weatherSwitch(page).click();
-  await expect(page.getByText("Weather is on.")).toBeVisible();
+  await expect(page.getByText("Weather is on.", { exact: true })).toBeVisible();
   await pressCenter(page);
   const barn = await clearCenter(page);
   await button(page, "Cancel").click();
