@@ -14,13 +14,15 @@ Select a line to see the two radios and the evidence behind it. A local receptio
 
 Open **Map legend** in the map toolbar to see what each line looks like:
 
-- A solid black line, or a white one in the dark theme, belongs to one of your own radios. These are the radios you connected to BunnyUI.
-- Long green dashes belong to a radio you open. They stay while you look at one of its lines.
+- A solid green line belongs to one of your own radios. These are the radios you connected to BunnyUI.
+- Long dashes in another green belong to a radio you open. They stay while you look at one of its lines.
 - Short blue dashes are lines between other radios.
 - Round dots are a hop over MQTT, in the color of the radio they belong to.
 - An orange line with arrows is a traceroute.
 
-A line between your radio and any other one always counts as yours. **Graph legend** explains the lines under **Topology**. There, a broken line is a neighbor report, a route hop, or a guess.
+A line between your radio and any other one always counts as yours. **Graph legend** explains the lines under **Topology**. There, a broken line is a neighbor report, a route hop, or a guess. The graph shows who hears whom by radio, so it leaves out hops over MQTT.
+
+![A graph of a large fictional mesh, with the connections of Hilltop Base and Lake Station in green](media/topology.webp)
 
 Thicker radio lines show a stronger reported signal. For a link with measurements in both directions, the map uses the weaker of the two latest directional readings. Select a line for its summary and observation time. Open **Advanced connection details** for signal readings in dB. When no signal was reported, the summary says that it is unknown. Zoom out and the dotted lines get thinner, with an outline to keep them legible.
 
@@ -42,10 +44,17 @@ Use **Show packets** in the map controls, just above **Pause live updates**. A s
 
 The animation shows the order of observations and hops. A solid path shows a reported radio hop. Round dots show a hop over MQTT. A path that touches your radio has the color of your own lines, and any other path has the color of other radios. A dotted path with a question mark indicates unnamed relays. When BunnyUI cannot tell which transport a path used, the path appears with both switches on. Open the packet or radio details to read that evidence as text.
 
+<details>
+<summary>Show the packet animation</summary>
+
+![Messages spread from radio to radio on a fictional map, and a rule traces a route to Lake Station](media/live-packets.gif)
+
+</details>
+
 ## Trace a route
 
 1. Open the destination radio on the map. Choose **Send traceroute over radio** or **Send traceroute over MQTT** to review the sending radio and channel. Confirm with **Send traceroute**. This uses airtime.
-2. While BunnyUI waits for an answer, a dotted orange line with a question mark points to the radio you asked. When a reply includes a route, **There** and **Back** list the directions and any available signal readings. A reading can be negative, as in the example below. **Signal unknown** means no measurement was reported for that hop. Radios write 0 dB for a hop over MQTT, so BunnyUI shows such a hop as **over MQTT**. In rare cases, this was a real radio signal of 0 dB. Open **Hop evidence** for the receiver, observation time, and connection that provided each direction. A relay without a display name appears by its `!xxxxxxxx` ID, which you can search for in **All radios**. A hop that did not report an ID appears as unknown. Missing positions can leave gaps in the drawn route. The route lines grow thicker as you zoom out.
+2. While BunnyUI waits for an answer, a dotted orange line with a question mark points to the radio you asked. When a reply includes a route, **There** and **Back** list the directions and any available signal readings. A reading can be negative, as in the example below. **Signal unknown** means no measurement was reported for that hop. Radios write 0 dB for a hop over MQTT, so BunnyUI shows such a hop as **over MQTT**. In rare cases, this was a real radio signal of 0 dB. Open **Hop evidence** for the receiver, observation time, and connection that provided each direction. A relay without a display name appears by its `!xxxxxxxx` ID, which you can search for in **All radios**. A hop that did not report an ID appears as unknown, with a question mark on its line. Missing positions can leave gaps in the drawn route. The route lines grow thicker as you zoom out.
 3. Use **Show it again** to replay the saved route, **Send it again** to review a new request, or **More about this radio → Compare routes** to compare saved replies. Comparing and replaying use only records BunnyUI already has.
 
 Choose a Meshtastic channel the destination radio shares. The channel is part of the request whether it travels by radio or through MQTT. It leaves your radio's LoRa frequency and modem preset as configured. An MQTT path also needs gateways that forward the chosen channel. [Meshtastic channel settings](https://meshtastic.org/docs/configuration/radio/channels/) · [MQTT channel forwarding](https://meshtastic.org/docs/software/integrations/mqtt/)

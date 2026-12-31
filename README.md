@@ -4,7 +4,7 @@ BunnyUI is a self-hosted map and activity dashboard for Meshtastic and MeshCore.
 
 [Install with Docker](#run-bunnyui) · [Read the user guide](docs/user-guide/README.md)
 
-![A fictional BunnyUI map with a traceroute between Hilltop Base and Lake Station, signal evidence, and the map toolbar](docs/user-guide/media/map.webp)
+![A traceroute moves across a fictional map. It goes from Hilltop Base through Pine Ridge and Mill Relay, follows a dotted MQTT hop to Lake Station, and returns through Creek Gate, while the panel lists the signal of each hop.](docs/user-guide/media/packet-movement.gif)
 
 ## Run BunnyUI
 
@@ -23,18 +23,21 @@ Open [BunnyUI on the Docker host](http://127.0.0.1:4180/) and use the setup toke
 
 [Connect your first source](docs/user-guide/quick-start.md) · [Docker deployment guide](deploy/README.md)
 
-## Packet movement
+## See your mesh at work
 
-A fictional traceroute passes through Pine Ridge and Mill Relay before reaching Lake Station over MQTT.
+The mesh in these pictures is fictional.
 
-<details>
-<summary>Show the traceroute animation</summary>
+**Watch packets cross the map.** Turn on **Show packets** to see who sent a message and which radios heard it. Dots mark a hop over MQTT. [Read how to follow packets and routes](docs/user-guide/map-and-packets.md)
 
-![The traceroute moves from Hilltop Base through Pine Ridge and Mill Relay, then follows a dotted MQTT hop to Lake Station](docs/user-guide/media/packet-movement.gif)
+![Messages spread from radio to radio on a light map, and a rule traces a route to Lake Station](docs/user-guide/media/live-packets.gif)
 
-</details>
+**See who hears whom.** The topology draws the mesh as a graph, with or without positions. Your own radios and the one you open stand out.
 
-[Read how to follow a route](docs/user-guide/map-and-packets.md)
+![A graph of a large fictional mesh, with the connections of Hilltop Base and Lake Station in green](docs/user-guide/media/topology.webp)
+
+**Take it with you.** Trace a route and read the signal of each hop on a phone, in light or dark.
+
+![Two phones show the map with a traceroute above the details of a radio, one in light and one in dark](docs/user-guide/media/phone.webp)
 
 ## What sets BunnyUI apart
 
@@ -43,19 +46,6 @@ A fictional traceroute passes through Pine Ridge and Mill Relay before reaching 
 - **Automation you can preview.** Try a rule that traces a radio when it is heard again after a day of silence. Review the dry run and set a transmission limit before turning it on.
 - **Optional AI with sources.** Ask “Which links got weaker this week?” and open the calculated facts behind the answer. You can also run those calculations locally without AI. [Use Ask and Calculated facts](docs/user-guide/ask.md).
 - **Weather alongside mesh history.** Add a site and compare its Open-Meteo precipitation history with signal readings from the same period. Use the comparison to investigate when a link changed. [Compare weather and signal](docs/user-guide/ask.md#compare-weather-and-mesh-history).
-
-## More screenshots
-
-<details>
-<summary>Connect a source, start a rule, and see a route on a phone</summary>
-
-![The Add a connection panel offers a radio by address or an MQTT server](docs/user-guide/media/add-connection.webp)
-
-![The New rule panel shows starting points for mesh alerts and automation](docs/user-guide/media/new-rule.webp)
-
-![The map and traceroute details on a phone](docs/user-guide/media/phone.webp)
-
-</details>
 
 ## Roadmap
 
