@@ -1,6 +1,6 @@
 # Find a radio and check what BunnyUI knows
 
-Open **Settings → Advanced → Radio management**. Search by radio name or ID. Open **Filter radios** to narrow the list by protocol, mesh group, or verified connection. From a selected radio on the map, use **More about this radio → Manage radio** to open its record directly.
+Open **Settings → Advanced: expert views, rules, and sharing → Radio management**. Search by radio name or ID. Open **Filter radios** to narrow the list by protocol, mesh group, or verified connection. From a selected radio on the map, use **More about this radio → Manage radio** to open its record directly.
 
 ![Radio management showing the first 25 radios in a fictional fleet, with search and filters](media/radio-management.png)
 
@@ -17,7 +17,7 @@ BunnyUI can change the name of a Heltec V4 with Meshtastic 2.8.4.069a8b4 and the
 
 From the live Meshtastic radio’s details, open **Radio name access**. Check the radio and the named connection. If the connection is unavailable, the page explains why. When BunnyUI has verified that exact hardware, firmware, and connection, an administrator with radio command permission can choose **Allow name reads and changes**. This saves permission in BunnyUI. It sends no command to the radio.
 
-The radio can keep serving a phone app or MQTT meanwhile. If the app is in the middle of saving several settings, a name read or change waits until it finishes. A request that waits longer than a minute expires without changing the radio.
+The radio can keep serving a phone app or MQTT meanwhile. If the app is in the middle of saving several settings, a name read or change waits until it finishes. A request that waits longer than a minute expires without changing the radio. A name change also expires when the name that you read is more than five minutes old.
 
 To revoke permission, open **Radio name access → Remove name access**. You can remove permission while the radio is disconnected. A bookmark to its access page also works if the radio leaves the fleet. If the connection or permission changes while you are reviewing it, BunnyUI shows the updated access. Review the connection again before choosing an action.
 
@@ -27,6 +27,6 @@ If you open management from a paused or historical map view, return to live radi
 
 Some Meshtastic radios retain an older ID in their owner record. BunnyUI can read their name when the radio identity checks out. It keeps the name read-only if the firmware would also change that stored ID.
 
-Once you have allowed access, return to the radio’s details and choose **Radio name → Read name from radio**. The editor uses a recent read from that specific radio. Review the current and proposed names and the sending connection before choosing **Apply name change**. The radio may announce its new name to the mesh.
+Once you have allowed access, return to the radio’s details and choose **Radio name → Read name from radio**. The editor uses a recent read from that specific radio. Choose **Review changes**, and check the current and proposed names and the sending connection before choosing **Apply name change**. The radio may announce its new name to the mesh.
 
 The receipt shows the name read back from the radio. If a change has an unknown outcome, check the receipt and read the name again when the connection returns. Submitting the same change again could repeat a write that already succeeded. A queued request can be canceled before it starts.

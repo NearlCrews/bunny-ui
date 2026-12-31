@@ -1,6 +1,6 @@
 # Radio management
 
-A person looking at a radio needs to know which device it is, how BunnyUI knows about it, and which settings they can actually change. The fleet lives in **Settings → Advanced**. The selected radio's **Manage radio** link opens the same record. Its map selection and keyboard focus can be restored on return. The list, radio details, name editor, and receipt have ordinary URLs.
+A person looking at a radio needs to know which device it is, how BunnyUI knows about it, and which settings they can actually change. The fleet lives in **Settings → Advanced: expert views, rules, and sharing**. The selected radio's **Manage radio** link opens the same record. Its map selection and keyboard focus can be restored on return. The list, radio details, name access, name editor, and receipt have ordinary URLs. A paused or historical map view opens the details without name access. They say so and link to the live details.
 
 ## Fleet
 

@@ -7,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from bunnyui.domain.auth import AuthError
 from bunnyui.domain.command_routing import CommandRadio, CommandRequest, CommandTarget, Operation
 from bunnyui.domain.observations import Protocol, utc_now
 from bunnyui.domain.owner_management import OwnerProfile, OwnerQualification
@@ -229,6 +230,16 @@ def test_substitution_stops_claim_or_write_and_offline_revocation_works(
     assert receipt["state"] == "rejected" and receipt["code"] == reason
     assert not h.set_enrollment(False, previous["revision"]).json()["enrolled"]
     assert h.set_enrollment(True).json()["code"] == reason
+
+
+def test_a_request_without_permission_learns_nothing_about_the_connection(
+    candidate: OwnerHarness,
+) -> None:
+    h = candidate
+    # The permission can end after the API checked it, and nobody allowed this connection yet.
+    for source in (SOURCE, "another-source"):
+        with pytest.raises(AuthError, match="permission_denied"):
+            h.store.submit("former-owner", str(uuid4()), h.target, source, "read", None, None)
 
 
 def test_grants_recovery_readback_and_private_command_queue(owner: OwnerHarness) -> None:

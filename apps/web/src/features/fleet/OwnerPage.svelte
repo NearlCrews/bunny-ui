@@ -251,16 +251,18 @@
   }
 </script>
 
+{#snippet liveOnly()}
+  <p>This view came from a paused or historical selection.</p>
+  <LinkButton href={home} {onnavigate}>Open live radio details</LinkButton>
+{/snippet}
+
 {#if denied}
   <AccessDenied>
     Access to this radio's settings changed. Check your account before
     continuing.
   </AccessDenied>
 {:else if section === "access"}
-  {#if held}
-    <p>This view came from a paused or historical selection.</p>
-    <LinkButton href={home} {onnavigate}>Open live radio details</LinkButton>
-  {:else}
+  {#if held}{@render liveOnly()}{:else}
     <NameAccess {target} {canCommand} />
   {/if}
 {:else if section === "activity"}
@@ -336,8 +338,7 @@
         This account can view saved settings. A live request needs permission to
         use the radio.
       </p>
-    {:else if held}<p>This view came from a paused or historical selection.</p>
-      <LinkButton href={home} {onnavigate}>Open live radio details</LinkButton>
+    {:else if held}{@render liveOnly()}
     {:else}
       <div class="actions">
         <Button disabled={busy} onclick={() => submit("reads")}>
@@ -387,10 +388,12 @@
     </p>
   {/if}
 {/if}
-{#if !denied && !held && !section}
-  <LinkButton href={home + "/access"} {onnavigate}>
-    Radio name access
-  </LinkButton>
+{#if !denied && !section}
+  {#if held}{@render liveOnly()}{:else}
+    <LinkButton href={home + "/access"} {onnavigate}>
+      Radio name access
+    </LinkButton>
+  {/if}
 {/if}
 <ConfirmDialog
   open={!!preview && permitted && fresh}

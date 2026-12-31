@@ -357,12 +357,14 @@ async def qualify(
     name = before.owner.long_name
     if name != args.expect_name:
         raise SystemExit("This radio has another name than --expect-name. Nothing was written.")
+    if before.role is None:
+        raise SystemExit("The radio did not report its device role. Nothing was written.")
     report: dict[str, object] = {
         "transport": "serial",
         "board": mesh_pb2.HardwareModel.Name(before.board),
         "board_number": before.board,
         "firmware": before.firmware,
-        "role": config_pb2.Config.DeviceConfig.Role.Name(before.role or 0),
+        "role": config_pb2.Config.DeviceConfig.Role.Name(before.role),
         "role_number": before.role,
         "canonical_owner_id": before.owner.id == before.id,
     }

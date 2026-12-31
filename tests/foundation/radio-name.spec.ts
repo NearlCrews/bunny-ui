@@ -548,9 +548,13 @@ test("keeps a historical radio read-only across navigation and reload until its 
     "href",
     `${home}/settings/name?view=history`,
   );
+  const live = page.getByRole("link", { name: "Open live radio details" });
+  await expect(live).toHaveAttribute("href", home);
+  await expect(
+    page.getByRole("link", { name: "Radio name access" }),
+  ).toHaveCount(0);
   await name.click();
   await page.reload();
-  const live = page.getByRole("link", { name: "Open live radio details" });
   await expect(live).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Read name from radio" }),

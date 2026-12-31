@@ -24,6 +24,7 @@ _ERRORS = {
     "command_queue_full": _ERROR.RATE_LIMIT_EXCEEDED,
     "command_expired": _ERROR.RATE_LIMIT_EXCEEDED,
     "expired": _ERROR.RATE_LIMIT_EXCEEDED,
+    "radio_busy": _ERROR.RATE_LIMIT_EXCEEDED,
     "radio_channel_disabled": _ERROR.NO_CHANNEL,
     "transmissions_paused": _ERROR.NOT_AUTHORIZED,
     "canceled": _ERROR.NOT_AUTHORIZED,
@@ -53,6 +54,7 @@ _NOTICES = {
     "remote_administration": "BunnyUI does not change the settings of remote nodes for an app.",
     "message_too_long": "Not sent: the message is too long for one packet.",
     "settings_not_read": "Not changed: BunnyUI is still reading the settings. Try again soon.",
+    "radio_busy": "Not changed: BunnyUI is using the radio's settings. Try again in a moment.",
     "administration_not_allowed": _SETTINGS,
 }
 _LIMITED = "Not changed: this connection to one remote node never changes settings."

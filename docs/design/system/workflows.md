@@ -86,11 +86,11 @@ An identity conflict shows a notice with both keys, when each was seen, and `Rev
 
 ## Traceroutes
 
-`Trace route` opens a short review: target, sending source, channel, hop limit, and the earliest permitted send time. Only eligible sources are listed, and one is preselected. Sending creates a command record.
+`Send traceroute over radio` or `Send traceroute over MQTT` opens a short review: target, sending source, channel, hop limit, and the earliest permitted send time. Only eligible sources are listed, and one is preselected. Sending creates a command record.
 
-A result shows the forward and return paths as two ordered lists. Each hop shows the node, the SNR into that hop or `Not reported`, and `Unknown radio` for an unresolved relay. A missing return path reads `Return path not received`. Selecting a result highlights its hops on the map with the traceroute line pattern. Hops without positions are listed, not drawn.
+A result shows the forward and return paths as two ordered lists. Each hop shows the node, the SNR into that hop, `over MQTT`, or `Signal unknown`, and `1 unknown radio` for a relay without a name. A missing return path reads `The way back is unknown.` Selecting a result highlights its hops on the map with the traceroute line pattern. Hops without positions are listed, not drawn.
 
-Node detail and link diagnostics show trace history with the time, source, and outcome, and offer `Compare with previous`.
+Node detail and link diagnostics show trace history with the time, source, and outcome, and offer `Compare routes`. The [packet view](../features/packet-view.md) has the details.
 
 States: never traced, queued, waiting for a reply, rate limited with the next permitted time, completed, no response, unsupported, and outcome unknown.
 

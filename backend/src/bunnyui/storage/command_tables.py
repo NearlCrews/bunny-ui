@@ -31,6 +31,7 @@ TABLE_NAMES = (
     "command_target_pacing",
     "command_control",
     "radio_command_text",
+    "owner_enrollment",
 )
 
 _ACTIVE = text(

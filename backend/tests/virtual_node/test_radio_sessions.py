@@ -816,6 +816,77 @@ def test_a_name_change_shares_the_radio_with_an_app_and_waits_for_its_batch(
     asyncio.run(scenario())
 
 
+def test_a_name_change_waits_until_the_settings_of_an_app_are_read_again(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claims: list[float] = []
+    claim = PostgresOwnerManagement.claim
+
+    def noted(
+        self: PostgresOwnerManagement, profile: OwnerProfile, generation: int, epoch: str
+    ) -> OwnerJob | None:
+        claims.append(time.monotonic())
+        return claim(self, profile, generation, epoch)
+
+    async def scenario() -> None:
+        qualified = frozenset({NAMEABLE})
+        async with (
+            bench(database, NamedRadio) as b,
+            b.source(qualified=qualified),
+            App(b.port) as app,
+        ):
+            radio = b.radio
+            assert isinstance(radio, NamedRadio)
+            await app.handshake()
+            b.nodes.set_administration(b.node.id, b.node.revision, True, "admin", "allow")
+            await asyncio.sleep(0.6)
+            monkeypatch.setattr(PostgresOwnerManagement, "claim", noted)
+            await eventually(lambda: bool(claims))
+            saved = admin_pb2.AdminMessage(set_owner=mesh_pb2.User(long_name="Meadow Hut"))
+            await app.admin(saved, 4201, LOCAL)
+            await eventually(lambda: radio.administered() == ["set_owner"])
+            # The radio needs time to apply a change, so what BunnyUI knows can be old until then.
+            since = time.monotonic() + 0.2
+            await asyncio.sleep(virtual_node_source.APPLY_SECONDS - 0.4)
+            assert [at for at in claims if at > since] == []
+            await eventually(lambda: claims[-1] > since)
+
+    asyncio.run(scenario())
+
+
+def test_an_app_hears_that_the_settings_are_in_use(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looking, answered = Event(), Event()
+
+    def stuck(*_: object) -> None:
+        looking.set()
+        answered.wait(10)
+
+    async def scenario() -> None:
+        async with (
+            bench(database, NamedRadio) as b,
+            b.source(qualified=frozenset({NAMEABLE})),
+            App(b.port) as app,
+        ):
+            radio = b.radio
+            assert isinstance(radio, NamedRadio)
+            await app.handshake()
+            b.nodes.set_administration(b.node.id, b.node.revision, True, "admin", "allow")
+            await asyncio.sleep(0.6)
+            monkeypatch.setattr(virtual_node_source, "BUSY_SECONDS", 0.2)
+            monkeypatch.setattr(PostgresOwnerManagement, "claim", stuck)
+            try:
+                await eventually(looking.is_set)
+                await app.admin(admin_pb2.AdminMessage(begin_edit_settings=True), 4201, LOCAL)
+                await eventually(lambda: app.results(4201) == [ERROR.RATE_LIMIT_EXCEEDED])
+                assert radio.administered() == []
+            finally:
+                answered.set()
+
+    asyncio.run(scenario())
+
+
 def test_an_app_can_change_settings_while_the_collector_looks_for_a_name_change(
     database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:

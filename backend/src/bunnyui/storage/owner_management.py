@@ -246,13 +246,13 @@ class PostgresOwnerManagement:
             lookup_request(session, scoped, fingerprint, expire=release_request, clock=utc_now)
             prior = session.scalar(select(CommandRow).where(CommandRow.request_key == scoped))
             state = _state(session)
+            if not permitted(session, actor):
+                raise AuthError("permission_denied", 403)
             if prior is not None:
                 if prior.fingerprint != fingerprint:
                     raise AuthError("idempotency_conflict", 409)
                 return operation(prior, state, utc_now())
             local = self._require_binding(session, target, source, state)
-            if not permitted(session, actor):
-                raise AuthError("permission_denied", 403)
             lock_radio(session, local.profile.native_id)
             now = utc_now()
             latest = _latest(session, target)
