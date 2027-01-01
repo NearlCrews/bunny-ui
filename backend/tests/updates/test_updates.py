@@ -19,7 +19,6 @@ from bunnyui.domain.auth import Principal
 from bunnyui.domain.release_notes import read_notes
 from bunnyui.domain.updates import (
     Release,
-    ReleaseList,
     UpdateCheckError,
     UpdateError,
     UpdateProblem,
@@ -49,17 +48,15 @@ def principal(*permissions: str) -> Principal:
 ADMIN = principal("admin")
 
 
-def listed(*versions: str, complete: bool = True) -> ReleaseList:
-    return ReleaseList(
-        tuple(release(version, NOW, read_notes("- Fictional")) for version in versions), complete
-    )
+def listed(*versions: str) -> tuple[Release, ...]:
+    return tuple(release(version, NOW, read_notes("- Fictional")) for version in versions)
 
 
 class Source:
-    def __init__(self, found: ReleaseList) -> None:
+    def __init__(self, found: tuple[Release, ...]) -> None:
         self.found, self.error, self.asked = found, cast(UpdateProblem | None, None), 0
 
-    def releases(self) -> ReleaseList:
+    def releases(self) -> tuple[Release, ...]:
         self.asked += 1
         if self.error is not None:
             raise UpdateCheckError(self.error)
@@ -91,6 +88,12 @@ def service(
     return UpdateService(Repository(), source, clock=clock, installed=INSTALLED, **options)
 
 
+def read(target: UpdateService) -> UpdateState:
+    state = target.state(ADMIN)
+    assert state is not None
+    return state
+
+
 def versions(state: UpdateState) -> list[str]:
     return [found.version for found in state.releases]
 
@@ -113,42 +116,38 @@ def test_versions_are_compared_as_numbers() -> None:
 
 
 def test_all_newer_releases_and_nothing_else() -> None:
-    state = service(
-        Source(listed("0.1.10", "0.1.9", "0.1.8", "0.1.7", "0.1.6")),
-        local_build=False,
-        command="cd /fictional && ./deploy/compose.sh update",
-    ).state(ADMIN)
+    state = read(
+        service(
+            Source(listed("0.1.10", "0.1.9", "0.1.8", "0.1.7", "0.1.6")),
+            local_build=False,
+            command="cd /fictional && ./deploy/compose.sh update",
+        )
+    )
     assert versions(state) == ["0.1.10", "0.1.9", "0.1.8"]
-    assert state.supported and state.notice and not state.more_releases and not state.local_build
+    assert state.notice and not state.local_build
     assert state.installed == INSTALLED
     assert state.checked_at == NOW
     assert state.command == "cd /fictional && ./deploy/compose.sh update"
 
 
 def test_an_installation_ahead_of_the_releases_gets_no_notice() -> None:
-    state = service(Source(listed("0.1.7", "0.1.6"))).state(ADMIN)
+    state = read(service(Source(listed("0.1.7", "0.1.6"))))
     assert state.releases == () and not state.notice and state.checked_at == NOW
-
-
-def test_notes_that_are_missing_are_named() -> None:
-    assert service(Source(listed("0.1.9", "0.1.8", complete=False))).state(ADMIN).more_releases
-    for found in (listed("0.1.8", "0.1.7", complete=False), listed("0.1.7", complete=False)):
-        assert not service(Source(found)).state(ADMIN).more_releases
 
 
 def test_it_asks_again_only_after_a_time() -> None:
     now = NOW
     source = Source(listed("0.1.8"))
     target = service(source, lambda: now)
-    target.state(ADMIN)
+    read(target)
     now += CHECK_EVERY - timedelta(seconds=1)
-    target.state(ADMIN)
+    read(target)
     assert source.asked == 1
     now += timedelta(seconds=1)
-    assert target.state(ADMIN).checked_at == now and source.asked == 2
+    assert read(target).checked_at == now and source.asked == 2
     # Someone corrected the clock of the computer.
     now = NOW - timedelta(days=1)
-    target.state(ADMIN)
+    read(target)
     assert source.asked == 3
 
 
@@ -164,28 +163,28 @@ def test_trouble_keeps_what_was_known(problem: UpdateProblem, wait: timedelta) -
     now = NOW
     source = Source(listed("0.1.8"))
     target = service(source, lambda: now)
-    target.state(ADMIN)
+    read(target)
     source.error = problem
     now += CHECK_EVERY
-    state = target.state(ADMIN)
+    state = read(target)
     assert versions(state) == ["0.1.8"] and state.notice
     assert state.problem is problem and state.checked_at == NOW
     now += wait - timedelta(seconds=1)
-    target.state(ADMIN)
+    read(target)
     assert source.asked == 2
     source.error = None
     now += timedelta(seconds=1)
-    assert target.state(ADMIN).problem is None
+    assert read(target).problem is None
 
 
 def test_a_release_that_was_called_back_is_not_offered_anymore() -> None:
     now = NOW
     source = Source(listed("0.1.8", "0.1.7"))
     target = service(source, lambda: now)
-    assert target.state(ADMIN).notice
+    assert read(target).notice
     source.found = listed("0.1.7")
     now += CHECK_EVERY
-    state = target.state(ADMIN)
+    state = read(target)
     assert not state.notice and state.releases == ()
 
 
@@ -197,7 +196,7 @@ def test_a_skip_ends_with_the_next_release() -> None:
     assert not state.notice and versions(state) == ["0.1.8"] and state.skipped_version == "0.1.8"
     source.found = listed("0.1.9", "0.1.8")
     now += CHECK_EVERY
-    assert target.state(ADMIN).notice
+    assert read(target).notice
     target.save(ADMIN, 1, True, "0.1.9", "two")
     assert target.save(ADMIN, 2, True, None, "three").notice
 
@@ -207,15 +206,14 @@ def test_nothing_is_asked_while_the_check_is_off() -> None:
     target = service(source)
     state = target.save(ADMIN, 0, False, None, "one")
     assert source.asked == 0
-    assert state.supported and not state.check_enabled and not state.notice
+    assert not state.check_enabled and not state.notice
     assert state.releases == () and state.checked_at is None
     assert target.save(ADMIN, 1, True, None, "two").notice and source.asked == 1
 
 
 def test_the_replay_asks_nobody_and_has_nothing_to_update() -> None:
     target = service(None)
-    state = target.state(ADMIN)
-    assert not state.supported and not state.notice and not state.check_enabled
+    assert target.state(ADMIN) is None
     with pytest.raises(UpdateError, match="updates_unavailable"):
         target.save(ADMIN, 0, True, None, "one")
 
@@ -224,7 +222,7 @@ def test_two_callers_make_one_request() -> None:
     entered, answer = Event(), Event()
 
     class Slow(Source):
-        def releases(self) -> ReleaseList:
+        def releases(self) -> tuple[Release, ...]:
             found = super().releases()
             entered.set()
             assert answer.wait(5)
@@ -233,7 +231,7 @@ def test_two_callers_make_one_request() -> None:
     source = Slow(listed("0.1.8"))
     target = service(source)
     states: list[UpdateState] = []
-    threads = [Thread(target=lambda: states.append(target.state(ADMIN))) for _ in range(4)]
+    threads = [Thread(target=lambda: states.append(read(target))) for _ in range(4)]
     for thread in threads:
         thread.start()
     assert entered.wait(5)
@@ -284,10 +282,8 @@ def save(web: TestClient, origin: str = ORIGIN, **changes: Any) -> Any:
 
 
 def test_the_routes_return_plain_data() -> None:
-    found = replace(
-        listed("0.1.8").releases[0], notes=read_notes("<b>x</b> [y](https://example.org)")
-    )
-    web = client(ADMIN, service(Source(ReleaseList((found,)))))
+    found = replace(listed("0.1.8")[0], notes=read_notes("<b>x</b> [y](https://example.org)"))
+    web = client(ADMIN, service(Source((found,))))
     answer = web.get("/api/v1/updates")
     assert answer.status_code == 200
     (shown,) = answer.json()["releases"]

@@ -127,7 +127,7 @@ def test_long_notes_are_cut() -> None:
     notes = read_notes("x" * (MAX_NOTES + 1))
     assert notes.cut and len(notes.blocks[0].spans[0].text) == MAX_NOTES
     assert not read_notes("x" * MAX_NOTES).cut
-    assert read_notes("") == read_notes(" \n\n\u200b\n```\n\n```\n") == Notes()
+    assert read_notes("") == read_notes(" \n\n\u200b\n```\n\n```\n") == Notes((), cut=False)
 
 
 @pytest.mark.parametrize(

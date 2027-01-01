@@ -29,9 +29,12 @@ def router(context: Context) -> APIRouter:
     routes = APIRouter(prefix="/api/v1/updates")
     admin = Depends(context.require("admin"))
 
-    @routes.get("", response_model=UpdateState, openapi_extra=policy("admin"))
-    def state(principal: Annotated[Principal, admin]) -> UpdateState:
-        """Return the newer releases. BunnyUI asks GitHub first if its answer is old."""
+    @routes.get("", response_model=UpdateState | None, openapi_extra=policy("admin"))
+    def state(principal: Annotated[Principal, admin]) -> UpdateState | None:
+        """Return the newer releases, after asking GitHub if the last answer is old.
+
+        The fixture mode has nothing to update, and returns null.
+        """
         return service(context).state(principal)
 
     @routes.put("/settings", response_model=UpdateState, openapi_extra=mutation_policy("admin"))

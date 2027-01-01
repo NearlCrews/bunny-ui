@@ -58,13 +58,6 @@ def release(version: str, published_at: datetime, notes: Notes) -> Release:
     return Release(version, f"{RELEASES_PAGE}/tag/v{version}", published_at, notes)
 
 
-@dataclass(frozen=True)
-class ReleaseList:
-    releases: tuple[Release, ...] = ()
-    # False when GitHub has older ones than these.
-    complete: bool = True
-
-
 def newer_releases(listed: Iterable[Release], installed: str) -> tuple[Release, ...]:
     """Return the releases after this version, the newest one first."""
     found = {release.version: release for release in listed if is_newer(release.version, installed)}
@@ -82,22 +75,18 @@ class UpdateSettings:
 
 @dataclass(frozen=True)
 class UpdateState:
-    # False in the fixture mode, which has nothing to update.
-    supported: bool
     installed: str
     # Built from the source, so that it can already contain a part of the next release.
     local_build: bool
-    revision: int = 0
-    check_enabled: bool = False
-    skipped_version: str | None = None
+    revision: int
+    check_enabled: bool
+    skipped_version: str | None
     # The last time that GitHub answered, and what went wrong after that.
-    checked_at: datetime | None = None
-    problem: UpdateProblem | None = None
+    checked_at: datetime | None
+    problem: UpdateProblem | None
     # After the installed version, the newest one first.
-    releases: tuple[Release, ...] = ()
-    # There are more of them on the page of the releases.
-    more_releases: bool = False
+    releases: tuple[Release, ...]
     # Whether to point at the newest release. It is false for one that a person skipped.
-    notice: bool = False
+    notice: bool
     # What updates this installation. Without it, the installer did not start BunnyUI.
-    command: str | None = None
+    command: str | None

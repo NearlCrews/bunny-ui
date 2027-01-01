@@ -4137,11 +4137,11 @@ export type Notes = {
     /**
      * Blocks
      */
-    blocks?: Array<Block>;
+    blocks: Array<Block>;
     /**
      * Cut
      */
-    cut?: boolean;
+    cut: boolean;
 };
 
 /**
@@ -8401,15 +8401,15 @@ export type UpdateState = {
     /**
      * Check Enabled
      */
-    check_enabled?: boolean;
+    check_enabled: boolean;
     /**
      * Checked At
      */
-    checked_at?: string | null;
+    checked_at: string | null;
     /**
      * Command
      */
-    command?: string | null;
+    command: string | null;
     /**
      * Installed
      */
@@ -8419,30 +8419,22 @@ export type UpdateState = {
      */
     local_build: boolean;
     /**
-     * More Releases
-     */
-    more_releases?: boolean;
-    /**
      * Notice
      */
-    notice?: boolean;
-    problem?: UpdateProblem | null;
+    notice: boolean;
+    problem: UpdateProblem | null;
     /**
      * Releases
      */
-    releases?: Array<Release>;
+    releases: Array<Release>;
     /**
      * Revision
      */
-    revision?: number;
+    revision: number;
     /**
      * Skipped Version
      */
-    skipped_version?: string | null;
-    /**
-     * Supported
-     */
-    supported: boolean;
+    skipped_version: string | null;
 };
 
 /**
@@ -18778,9 +18770,11 @@ export type StateApiV1UpdatesGetError = StateApiV1UpdatesGetErrors[keyof StateAp
 
 export type StateApiV1UpdatesGetResponses = {
     /**
+     * Response State Api V1 Updates Get
+     *
      * Successful Response
      */
-    200: UpdateState;
+    200: UpdateState | null;
 };
 
 export type StateApiV1UpdatesGetResponse = StateApiV1UpdatesGetResponses[keyof StateApiV1UpdatesGetResponses];

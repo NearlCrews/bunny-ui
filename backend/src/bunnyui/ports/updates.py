@@ -2,13 +2,13 @@
 
 from typing import Protocol
 
-from bunnyui.domain.updates import ReleaseList, UpdateSettings
+from bunnyui.domain.updates import Release, UpdateSettings
 
 
 class ReleaseSource(Protocol):
     """One host with the public list of releases. It receives nothing about this installation."""
 
-    def releases(self) -> ReleaseList: ...
+    def releases(self) -> tuple[Release, ...]: ...
 
 
 class UpdateRepository(Protocol):

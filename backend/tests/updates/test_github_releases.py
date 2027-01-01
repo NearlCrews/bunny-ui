@@ -38,7 +38,7 @@ def source(value: object, status: int = 200) -> GitHubReleases:
 
 
 def versions(value: object) -> list[str]:
-    return [found.version for found in source(value).releases().releases]
+    return [found.version for found in source(value).releases()]
 
 
 def problem(target: GitHubReleases) -> UpdateProblem:
@@ -49,9 +49,8 @@ def problem(target: GitHubReleases) -> UpdateProblem:
 
 def test_the_real_list() -> None:
     listed = source(PUBLISHED).releases()
-    assert [found.version for found in listed.releases] == [f"0.1.{n}" for n in range(6, -1, -1)]
-    assert listed.complete
-    newest = listed.releases[0]
+    assert [found.version for found in listed] == [f"0.1.{n}" for n in range(6, -1, -1)]
+    newest = listed[0]
     assert newest.url == f"{RELEASES_PAGE}/tag/v0.1.6"
     assert newest.published_at.tzinfo is UTC
     assert newest.notes.blocks
@@ -85,14 +84,13 @@ def test_an_entry_of_another_form_is_left_out(changes: dict[str, object]) -> Non
 
 
 def test_notes_can_be_missing() -> None:
-    found = source([entry("0.1.6", body=None), entry("0.1.5", body=["x"])]).releases().releases
+    found = source([entry("0.1.6", body=None), entry("0.1.5", body=["x"])]).releases()
     assert [item.notes.blocks for item in found] == [(), ()]
 
 
-def test_a_full_page_can_hide_older_releases() -> None:
-    listed = source([entry(f"0.{number}.0") for number in range(MOST_RELEASES + 5)]).releases()
-    assert not listed.complete and len(listed.releases) == MOST_RELEASES
-    assert source([]).releases().complete
+def test_a_longer_list_than_wanted_is_cut() -> None:
+    assert len(versions([entry(f"0.{n}.0") for n in range(MOST_RELEASES + 5)])) == MOST_RELEASES
+    assert versions([]) == []
 
 
 @pytest.mark.parametrize(
@@ -150,7 +148,7 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
 def test_the_connection_says_nothing_more_and_is_bounded(
     server: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert GitHubReleases().releases().releases == ()
+    assert GitHubReleases().releases() == ()
     ((path, headers),) = server["seen"]
     assert path == "/releases"
     assert headers.pop("Host").startswith("127.0.0.1:")
@@ -175,5 +173,5 @@ def test_the_connection_says_nothing_more_and_is_bounded(
 
 def test_the_time_of_a_release_is_in_utc() -> None:
     listed = source([entry("0.1.6", published_at="2027-01-09T14:00:00+02:00")]).releases()
-    (found,) = listed.releases
+    (found,) = listed
     assert found.published_at == datetime(2027, 1, 9, 12, tzinfo=UTC)

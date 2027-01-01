@@ -7450,7 +7450,6 @@
       "Notes": {
         "properties": {
           "blocks": {
-            "default": [],
             "items": {
               "$ref": "#/components/schemas/Block"
             },
@@ -7458,11 +7457,14 @@
             "type": "array"
           },
           "cut": {
-            "default": false,
             "title": "Cut",
             "type": "boolean"
           }
         },
+        "required": [
+          "blocks",
+          "cut"
+        ],
         "title": "Notes",
         "type": "object"
       },
@@ -15291,7 +15293,6 @@
       "UpdateState": {
         "properties": {
           "check_enabled": {
-            "default": false,
             "title": "Check Enabled",
             "type": "boolean"
           },
@@ -15326,13 +15327,7 @@
             "title": "Local Build",
             "type": "boolean"
           },
-          "more_releases": {
-            "default": false,
-            "title": "More Releases",
-            "type": "boolean"
-          },
           "notice": {
-            "default": false,
             "title": "Notice",
             "type": "boolean"
           },
@@ -15347,7 +15342,6 @@
             ]
           },
           "releases": {
-            "default": [],
             "items": {
               "$ref": "#/components/schemas/Release"
             },
@@ -15355,7 +15349,6 @@
             "type": "array"
           },
           "revision": {
-            "default": 0,
             "title": "Revision",
             "type": "integer"
           },
@@ -15369,16 +15362,19 @@
               }
             ],
             "title": "Skipped Version"
-          },
-          "supported": {
-            "title": "Supported",
-            "type": "boolean"
           }
         },
         "required": [
-          "supported",
           "installed",
-          "local_build"
+          "local_build",
+          "revision",
+          "check_enabled",
+          "skipped_version",
+          "checked_at",
+          "problem",
+          "releases",
+          "notice",
+          "command"
         ],
         "title": "UpdateState",
         "type": "object"
@@ -38055,14 +38051,22 @@
     },
     "/api/v1/updates": {
       "get": {
-        "description": "Return the newer releases. BunnyUI asks GitHub first if its answer is old.",
+        "description": "Return the newer releases, after asking GitHub if the last answer is old.\n\nThe fixture mode has nothing to update, and returns null.",
         "operationId": "state_api_v1_updates_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UpdateState"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UpdateState"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response State Api V1 Updates Get"
                 }
               }
             },

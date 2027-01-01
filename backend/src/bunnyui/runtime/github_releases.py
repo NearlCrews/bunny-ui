@@ -21,7 +21,6 @@ from typing import Any, cast
 from bunnyui.domain.release_notes import read_notes
 from bunnyui.domain.updates import (
     Release,
-    ReleaseList,
     UpdateCheckError,
     UpdateProblem,
     release,
@@ -54,7 +53,7 @@ class GitHubReleases:
     def __init__(self, get: Get = get) -> None:
         self._get = get
 
-    def releases(self) -> ReleaseList:
+    def releases(self) -> tuple[Release, ...]:
         answer = self._get(RELEASES_URL)
         if answer.status in _LIMITED:
             raise UpdateCheckError(UpdateProblem.LIMITED)
@@ -66,13 +65,8 @@ class GitHubReleases:
             listed = None
         if not isinstance(listed, list):
             raise UpdateCheckError(UpdateProblem.INVALID)
-        values = cast(list[object], listed)
-        return ReleaseList(
-            tuple(
-                found for value in values[:MOST_RELEASES] if (found := _release(value)) is not None
-            ),
-            complete=len(values) < MOST_RELEASES,
-        )
+        values = cast(list[object], listed)[:MOST_RELEASES]
+        return tuple(found for value in values if (found := _release(value)) is not None)
 
 
 def _release(value: object) -> Release | None:

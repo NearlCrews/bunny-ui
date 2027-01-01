@@ -2170,7 +2170,9 @@ export const statusApiV1StorageStatusGet = <ThrowOnError extends boolean = false
 /**
  * State
  *
- * Return the newer releases. BunnyUI asks GitHub first if its answer is old.
+ * Return the newer releases, after asking GitHub if the last answer is old.
+ *
+ * The fixture mode has nothing to update, and returns null.
  */
 export const stateApiV1UpdatesGet = <ThrowOnError extends boolean = false>(options?: Options<StateApiV1UpdatesGetData, ThrowOnError>): RequestResult<StateApiV1UpdatesGetResponses, StateApiV1UpdatesGetErrors, ThrowOnError> => (options?.client ?? client).get<StateApiV1UpdatesGetResponses, StateApiV1UpdatesGetErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

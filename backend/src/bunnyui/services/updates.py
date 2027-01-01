@@ -1,7 +1,6 @@
 """Whether there is a newer BunnyUI, and what an administrator decided about it."""
 
 from collections.abc import Callable
-from dataclasses import replace
 from datetime import datetime, timedelta
 from threading import Lock
 
@@ -9,7 +8,7 @@ from bunnyui.domain.auth import Permission, Principal, require_permissions
 from bunnyui.domain.command_routing import require_range
 from bunnyui.domain.observations import utc_now
 from bunnyui.domain.updates import (
-    ReleaseList,
+    Release,
     UpdateCheckError,
     UpdateError,
     UpdateProblem,
@@ -36,7 +35,7 @@ class ReleaseWatch:
         self._source, self._clock, self._lock = source, clock, Lock()
         self._asked_at: datetime | None = None
         self._wait = CHECK_EVERY
-        self.found = ReleaseList()
+        self.found: tuple[Release, ...] = ()
         self.checked_at: datetime | None = None
         self.problem: UpdateProblem | None = None
 
@@ -83,36 +82,27 @@ class UpdateService:
         self._watch = ReleaseWatch(source, clock) if source is not None else None
         self._local_build, self._command, self._installed = local_build, command, installed
 
-    def state(self, principal: Principal) -> UpdateState:
+    def state(self, principal: Principal) -> UpdateState | None:
         require_permissions(principal, Permission.ADMIN.value)
-        if self._watch is None:
-            return UpdateState(False, self._installed, self._local_build)
-        settings = self._repository.settings()
-        state = UpdateState(
-            True,
-            self._installed,
-            self._local_build,
-            settings.revision,
-            settings.check_enabled,
-            settings.skipped_version,
-            command=self._command,
-        )
-        return self._checked(self._watch, state) if settings.check_enabled else state
+        return self._state(self._watch) if self._watch is not None else None
 
-    def _checked(self, watch: ReleaseWatch, state: UpdateState) -> UpdateState:
-        watch.refresh()
-        found = watch.found
-        newer = newer_releases(found.releases, self._installed)
-        # Older notes are missing only if the oldest release of the list is a newer one, too.
-        reaches = any(not is_newer(item.version, self._installed) for item in found.releases)
-        skipped = state.skipped_version
-        return replace(
-            state,
+    def _state(self, watch: ReleaseWatch) -> UpdateState:
+        settings = self._repository.settings()
+        if settings.check_enabled:
+            watch.refresh()
+        newer = newer_releases(watch.found, self._installed) if settings.check_enabled else ()
+        skipped = settings.skipped_version
+        return UpdateState(
+            installed=self._installed,
+            local_build=self._local_build,
+            revision=settings.revision,
+            check_enabled=settings.check_enabled,
+            skipped_version=skipped,
             checked_at=watch.checked_at,
-            problem=watch.problem,
+            problem=watch.problem if settings.check_enabled else None,
             releases=newer,
-            more_releases=bool(newer) and not found.complete and not reaches,
             notice=bool(newer) and (skipped is None or is_newer(newer[0].version, skipped)),
+            command=self._command,
         )
 
     def save(
@@ -132,4 +122,4 @@ class UpdateService:
         self._repository.save(
             revision, check_enabled, skipped_version, actor_id(principal), request_key
         )
-        return self.state(principal)
+        return self._state(self._watch)

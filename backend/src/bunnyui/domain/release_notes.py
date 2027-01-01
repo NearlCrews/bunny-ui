@@ -40,9 +40,9 @@ class Block:
 
 @dataclass(frozen=True)
 class Notes:
-    blocks: tuple[Block, ...] = ()
+    blocks: tuple[Block, ...]
     # The release has more text than this.
-    cut: bool = False
+    cut: bool
 
 
 def read_notes(text: str) -> Notes:
