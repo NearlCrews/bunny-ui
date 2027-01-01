@@ -6,3 +6,100 @@
   justify-content: space-between;
   gap: var(--space-2);
 }
+.reply-quote-btn {
+  display: grid;
+  gap: var(--space-1);
+  inline-size: 100%;
+  min-block-size: var(--size-controlTouch);
+  margin-block-end: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-inline-start: 3px solid var(--color-selection-indicator);
+  border-radius: var(--radius-control);
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+  text-align: start;
+  cursor: pointer;
+}
+.reply-quote-btn:disabled {
+  cursor: default;
+}
+.reply-quote-btn:hover:not(:disabled) {
+  background: var(--color-background-hover);
+}
+.reply-quote-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--typography-role-caption-size);
+}
+.reply-quote-meta {
+  color: var(--color-text-secondary);
+}
+.reply-quote-sender {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+.reply-quote-action {
+  color: var(--color-text-link);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.reply-quote-body {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+}
+.reply-quote-missing {
+  font-style: italic;
+}
+.reply-quote-unreceived {
+  display: grid;
+  gap: var(--space-1);
+  margin-block-end: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-background-inset);
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+}
+.reply-quote-unreceived-title {
+  margin: 0;
+  font-weight: 600;
+}
+.reply-quote-unreceived-note {
+  margin: 0;
+  font-style: italic;
+}
+.chain-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--size-controlTouch);
+  margin-block-start: var(--space-2);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-selection-indicator);
+  border-radius: var(--radius-round);
+  background: var(--color-selection-surface);
+  color: var(--color-text-primary);
+  font-size: var(--typography-role-caption-size);
+  font-weight: 600;
+  cursor: pointer;
+}
+.chain-link-btn:hover {
+  background: var(--color-background-hover);
+}
+@media (forced-colors: active) {
+  .reply-quote-btn,
+  .reply-quote-unreceived,
+  .chain-link-btn {
+    border: 1px solid CanvasText;
+  }
+}
