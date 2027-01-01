@@ -32,74 +32,63 @@
   let warnWrap = $state<HTMLSpanElement>();
   let traceCloseBtn = $state<HTMLButtonElement>();
 
-  const delivery = $derived(message.delivery);
-  const viewContext = $derived(resolveDeliveryContext(ctx));
-  const showInline = $derived(
-    Boolean(delivery && hasInlineDelivery(delivery.state)),
-  );
-  const tone = $derived(delivery ? deliveryTone(delivery.state) : "neutral");
-  const note = $derived(showInline ? deliveryNote(message, viewContext) : "");
-  const steps = $derived(
-    showInline && traceOpen ? buildDeliveryTrace(message, viewContext) : [],
-  );
-  const canRetry = $derived(
-    Boolean(
-      showInline &&
-      viewContext.canSend &&
-      viewContext.onretry &&
-      message.text !== null,
-    ),
-  );
-  const safeRetry = $derived(
-    canRetry &&
-      Boolean(
-        delivery && ["refused", "expired", "canceled"].includes(delivery.state),
-      ),
-  );
-  const duplicateRetry = $derived(
-    canRetry &&
-      Boolean(
-        delivery && ["no_confirmation", "unknown"].includes(delivery.state),
-      ),
-  );
+  const view = $derived.by(() => {
+    const delivery = message.delivery;
+    if (!delivery || !hasInlineDelivery(delivery.state)) return null;
+    const context = resolveDeliveryContext(ctx);
+    const canRetry = Boolean(
+      context.canSend && context.onretry && message.text !== null,
+    );
+    const retry: "safe" | "duplicate" | null = !canRetry
+      ? null
+      : ["refused", "expired", "canceled"].includes(delivery.state)
+        ? "safe"
+        : ["no_confirmation", "unknown"].includes(delivery.state)
+          ? "duplicate"
+          : null;
+    return {
+      delivery,
+      context,
+      tone: deliveryTone(delivery.state),
+      note: deliveryNote(message, context),
+      retry,
+      steps: traceOpen ? buildDeliveryTrace(message, context) : [],
+    };
+  });
 
-  function closeTrace(): void {
-    traceOpen = false;
+  function close(kind: "trace" | "warn"): void {
+    if (kind === "trace") traceOpen = false;
+    else warnOpen = false;
     void tick().then(() => {
-      traceWrap?.querySelector("button")?.focus();
-    });
-  }
-
-  function closeWarn(): void {
-    warnOpen = false;
-    void tick().then(() => {
-      warnWrap?.querySelector("button")?.focus();
+      (kind === "trace" ? traceWrap : warnWrap)
+        ?.querySelector("button")
+        ?.focus();
     });
   }
 </script>
 
-{#if delivery && showInline}
-  <div class={["message-delivery", `is-${tone}`]}>
-    {#if note}
+{#if view}
+  <div class={["message-delivery", `is-${view.tone}`]}>
+    {#if view.note}
       <p class="message-delivery-note">
-        {#if tone === "danger" || tone === "attention"}
+        {#if view.tone !== "neutral"}
           <MessageIcon name="alert" size="small" />
-        {:else if delivery.state === "waiting"}
+        {:else if view.delivery.state === "waiting"}
           <MessageIcon name="clock" size="small" />
         {/if}
-        <span>{note}</span>
+        <span>{view.note}</span>
       </p>
     {/if}
 
     <div class="message-delivery-actions">
-      {#if safeRetry}
+      {#if view.retry === "safe"}
         <Button
           variant="secondary"
-          onclick={() => viewContext.onretry?.(message, "safe")}
+          onclick={() => view.context.onretry?.(message, "safe")}
         >
           Edit and send again
         </Button>
-      {:else if duplicateRetry}
+      {:else if view.retry === "duplicate"}
         <span bind:this={warnWrap}>
           <Button
             variant="secondary"
@@ -110,11 +99,11 @@
           </Button>
         </span>
       {/if}
-      {#if delivery.can_cancel}
+      {#if view.delivery.can_cancel}
         <Button
           variant="quiet"
           pending={canceling}
-          onclick={() => oncancel(delivery.command_id)}
+          onclick={() => oncancel(view.delivery.command_id)}
         >
           Cancel
         </Button>
@@ -133,18 +122,18 @@
       </span>
     </div>
 
-    {#if warnOpen && duplicateRetry}
+    {#if warnOpen && view.retry === "duplicate"}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape closes warning) -->
       <div
         class="message-duplicate-warn"
         role="region"
         aria-label="Duplicate message warning"
-        onkeydown={onEscape(closeWarn)}
+        onkeydown={onEscape(() => close("warn"))}
       >
         <p class="message-duplicate-text">
           <MessageIcon name="alert" size="small" />
           <span>
-            {viewContext.target} may already have received this. Sending again transmits
+            {view.context.target} may already have received this. Sending again transmits
             a second message.
           </span>
         </p>
@@ -153,12 +142,14 @@
             variant="secondary"
             onclick={() => {
               warnOpen = false;
-              viewContext.onretry?.(message, "duplicate");
+              view.context.onretry?.(message, "duplicate");
             }}
           >
             Edit and send again
           </Button>
-          <Button variant="quiet" onclick={closeWarn}>Keep as is</Button>
+          <Button variant="quiet" onclick={() => close("warn")}>
+            Keep as is
+          </Button>
         </div>
       </div>
     {/if}
@@ -169,9 +160,9 @@
         title="What happened"
         closeLabel="Hide details"
         bind:closeBtn={traceCloseBtn}
-        onclose={closeTrace}
+        onclose={() => close("trace")}
       >
-        <DeliveryTrace {steps} />
+        <DeliveryTrace steps={view.steps} />
       </MessageDrawer>
     {/if}
   </div>

@@ -4,6 +4,7 @@
     DeliveryState,
     Message,
     MessageDelivery,
+    MessageNode,
   } from "../../shared/messages-api";
   import Composer from "./Composer.svelte";
   import { setDeliveryContext } from "./delivery-trace";
@@ -12,24 +13,15 @@
 
   const uid = $props.id();
   const at = "2026-12-24T12:30:00Z";
-  const ridge = {
-    id: "fictional-ridge",
-    name: "Fictional Ridge",
-    native_id: "!00000001",
-    own: false,
-  };
-  const valley = {
-    id: "fictional-valley",
-    name: "Fictional Valley",
-    native_id: "!00000003",
-    own: false,
-  };
-  const radio = {
-    id: "fictional-radio",
-    name: "Fictional radio",
-    native_id: "!00000002",
-    own: true,
-  };
+  const node = (id: string, name: string, own = false): MessageNode => ({
+    id,
+    name,
+    native_id: `!0000000${id.slice(-1)}`,
+    own,
+  });
+  const ridge = node("fictional-ridge-1", "Fictional Ridge");
+  const valley = node("fictional-valley-3", "Fictional Valley");
+  const radio = node("fictional-radio-2", "Fictional radio", true);
   const delivery = (
     state: DeliveryState,
     reason: string | null = null,
@@ -83,34 +75,24 @@
     reply_preview: null,
     reactions: [],
   };
-  const sampleReactions: Message[] = [
-    {
-      ...received,
-      id: "rx-1",
-      sequence: 2,
-      sender: radio,
-      outgoing: true,
-      origin: "web",
-      text: "👍",
-      verified: false,
-      tapback: true,
-      answers_packet: true,
-      reply_to: "reference",
-      receptions: [],
-      delivery: delivery("sent"),
-    },
-    {
-      ...received,
-      id: "rx-2",
-      sequence: 3,
-      sender: valley,
-      text: "👍",
-      verified: false,
-      tapback: true,
-      answers_packet: true,
-      reply_to: "reference",
-    },
-  ];
+  const rx = (
+    id: string,
+    sequence: number,
+    sender: MessageNode,
+    extra: Partial<Message> = {},
+  ): Message => ({
+    ...received,
+    id,
+    sequence,
+    sender,
+    text: "👍",
+    verified: false,
+    tapback: true,
+    answers_packet: true,
+    reply_to: "reference",
+    receptions: [],
+    ...extra,
+  });
   const sent = (
     state: DeliveryState,
     reason: string | null = null,
@@ -125,13 +107,10 @@
     receptions: [],
     delivery: delivery(state, reason, extra),
   });
-  const stories: Array<{
-    name: string;
-    message: Message;
-  }> = [
-    {
-      name: "Received with grouped reactions",
-      message: {
+  const stories: Array<[string, Message]> = [
+    [
+      "Received with grouped reactions",
+      {
         ...received,
         answers_packet: true,
         reply_to: "earlier",
@@ -143,31 +122,30 @@
           text: "Is the south footbridge open?",
           text_state: "stored",
         },
-        reactions: sampleReactions,
+        reactions: [
+          rx("rx-1", 2, radio, {
+            outgoing: true,
+            origin: "web",
+            delivery: delivery("sent"),
+          }),
+          rx("rx-2", 3, valley),
+        ],
       },
-    },
-    {
-      name: "Received, text not stored",
-      message: { ...received, text: null, text_state: "not_stored" },
-    },
-    {
-      name: "Waiting",
-      message: sent("waiting", null, {
-        earliest_send_at: "2026-12-24T12:35:08Z",
-      }),
-    },
-    { name: "Handed to radio", message: sent("dispatched") },
-    { name: "Delivered", message: sent("delivered") },
-    { name: "Not confirmed", message: sent("no_confirmation") },
-    {
-      name: "Refused (airtime limit)",
-      message: sent("refused", "duty_cycle_limit"),
-    },
-    {
-      name: "Refused (missing public key)",
-      message: sent("refused", "pki_unknown_pubkey"),
-    },
-    { name: "May have been sent", message: sent("unknown") },
+    ],
+    [
+      "Received, text not stored",
+      { ...received, text: null, text_state: "not_stored" },
+    ],
+    [
+      "Waiting",
+      sent("waiting", null, { earliest_send_at: "2026-12-24T12:35:08Z" }),
+    ],
+    ["Handed to radio", sent("dispatched")],
+    ["Delivered", sent("delivered")],
+    ["Not confirmed", sent("no_confirmation")],
+    ["Refused (airtime limit)", sent("refused", "duty_cycle_limit")],
+    ["Refused (missing public key)", sent("refused", "pki_unknown_pubkey")],
+    ["May have been sent", sent("unknown")],
   ];
   const conversation: Conversation = {
     id: "reference",
@@ -216,15 +194,15 @@
 <div class="ui-field">
   <label for={uid}>Message state</label>
   <select id={uid} bind:value={selected}>
-    {#each stories as option, index (option.name)}
-      <option value={index}>{option.name}</option>
+    {#each stories as [name], index (name)}
+      <option value={index}>{name}</option>
     {/each}
   </select>
 </div>
 {#if story}
   <ol class="messages-items">
     <MessageItem
-      message={story.message}
+      message={story[1]}
       answered={undefined}
       context={{
         canAct: true,
