@@ -36,12 +36,14 @@ type bench struct {
 	mu       sync.Mutex
 	conn     net.Conn
 	reports  map[string]nameReport
+	web      webReport
 	arrived  int
 	headers  []string
 	sessions int
 	stopRun  context.CancelFunc
 	finished chan struct{}
 	log      bytes.Buffer
+	signIn   time.Duration
 }
 
 func newBench(t *testing.T) *bench {
@@ -95,7 +97,7 @@ func (b *bench) openKeeper() {
 func (b *bench) read(conn net.Conn) {
 	lines := bufio.NewScanner(conn)
 	for lines.Scan() {
-		var got struct{ Names []nameReport }
+		var got reports
 		if json.Unmarshal(lines.Bytes(), &got) != nil {
 			return
 		}
@@ -104,6 +106,10 @@ func (b *bench) read(conn net.Conn) {
 		b.reports = map[string]nameReport{}
 		for _, report := range got.Names {
 			b.reports[report.ID] = report
+		}
+		b.web = webReport{}
+		if got.Web != nil {
+			b.web = *got.Web
 		}
 		b.mu.Unlock()
 	}
@@ -147,7 +153,10 @@ func (b *bench) start() {
 	p, err := newPublisher(b.state, options{
 		controlPath: filepath.Join(b.sockets, "control.sock"),
 		appsPath:    filepath.Join(b.sockets, "apps.sock"),
+		pagePath:    filepath.Join(b.sockets, "web.sock"),
 		controlURL:  b.tailnet.URL(),
+		certificate: simulatedCertificates(b.tailnet.URL()),
+		signInTime:  b.signIn,
 		log: func(event string, values ...string) {
 			b.mu.Lock()
 			defer b.mu.Unlock()
@@ -183,7 +192,7 @@ func (b *bench) until(what string, met func() bool) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.t.Fatalf("never happened: %s\nreports: %+v\nlog:\n%s", what, b.reports, b.log.String())
+	b.t.Fatalf("never happened: %s\nreports: %+v %+v\nlog:\n%s", what, b.reports, b.web, b.log.String())
 }
 
 func (b *bench) send(value map[string]any) {
@@ -261,7 +270,7 @@ func with(name wantedName, state string) wantedName {
 func (b *bench) dial(phone, name string) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	conn, err := b.tailnet.Dial(ctx, phone, name)
+	conn, err := b.tailnet.Dial(ctx, phone, name, "4403")
 	if err == nil {
 		b.t.Cleanup(func() { conn.Close() })
 	}

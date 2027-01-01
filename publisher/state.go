@@ -24,6 +24,7 @@ import (
 //	names/ID/         one name
 //	  name.json       what this program remembers about it
 //	  tailscale/      what the Tailscale library stores
+//	names/web/        the name of the web page, with web.json in place of name.json
 type stateDir string
 
 var (
@@ -120,8 +121,16 @@ type remembered struct {
 }
 
 func readRemembered(dir string) (remembered, error) {
-	var got remembered
-	raw, err := os.ReadFile(filepath.Join(dir, "name.json"))
+	return readMemory[remembered](filepath.Join(dir, "name.json"))
+}
+
+func (r remembered) write(dir string) error {
+	return writeMemory(filepath.Join(dir, "name.json"), r)
+}
+
+func readMemory[T any](path string) (T, error) {
+	var got T
+	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return got, nil
 	}
@@ -131,15 +140,15 @@ func readRemembered(dir string) (remembered, error) {
 	return got, json.Unmarshal(raw, &got)
 }
 
-func (r remembered) write(dir string) error {
-	raw, err := json.Marshal(r)
+func writeMemory(path string, memory any) error {
+	raw, err := json.Marshal(memory)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return writeWhole(filepath.Join(dir, "name.json"), raw)
+	return writeWhole(path, raw)
 }
 
 // writeWhole leaves either the old or the new content after a power failure.

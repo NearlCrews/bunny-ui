@@ -24,13 +24,11 @@ const (
 
 // name keeps one published name as the plan wants it. Only its own goroutine touches the device.
 type name struct {
+	worker
 	id      string
 	dir     string
 	options options
 	changed func()
-	wake    chan struct{}
-	quit    chan struct{}
-	gone    chan struct{}
 
 	mu     sync.Mutex
 	wanted wantedName
@@ -44,12 +42,12 @@ type name struct {
 	report      nameReport
 
 	// Owned by the goroutine.
-	memory       remembered
-	saved        remembered
-	device       *device
-	startAfter   time.Time
-	offlineSince time.Time
-	wasRunning   bool
+	memory     remembered
+	saved      remembered
+	device     *device
+	startAfter time.Time
+	outage     outage
+	wasRunning bool
 }
 
 func newName(id string, dir string, options options, changed func()) (*name, error) {
@@ -58,11 +56,11 @@ func newName(id string, dir string, options options, changed func()) (*name, err
 		return nil, err
 	}
 	n := &name{
-		id: id, dir: dir, options: options, changed: changed, memory: memory, saved: memory,
-		wake: make(chan struct{}, 1), quit: make(chan struct{}), gone: make(chan struct{}),
+		worker: newWorker(), id: id, dir: dir, options: options, changed: changed,
+		memory: memory, saved: memory,
 	}
 	n.wanted = wantedName{ID: id, State: wantClosed}
-	go n.run()
+	go n.run(n.step, n.stop)
 	return n, nil
 }
 
@@ -107,13 +105,6 @@ func (n *name) forget() {
 	n.poke()
 }
 
-func (n *name) poke() {
-	select {
-	case n.wake <- struct{}{}:
-	default:
-	}
-}
-
 func (n *name) current() (nameReport, bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -121,24 +112,6 @@ func (n *name) current() (nameReport, bool) {
 }
 
 // The goroutine
-
-func (n *name) run() {
-	defer close(n.gone)
-	ticker := time.NewTicker(lookEvery)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-n.quit:
-			n.stop()
-			return
-		case <-n.wake:
-		case <-ticker.C:
-		}
-		if n.step() {
-			return
-		}
-	}
-}
 
 // step brings the device closer to what is wanted. It returns true when the name is deleted.
 func (n *name) step() bool {
@@ -219,7 +192,7 @@ func (n *name) begin(wanted wantedName, key string) (nameReport, bool) {
 	case time.Now().Before(n.startAfter):
 		return nameReport{State: stateConnecting, Code: "start_failed"}, true
 	}
-	device, err := startDevice(n.id, n.deviceDir(), wanted.Label, key, n.options, n.poke)
+	device, err := startDevice(n.id, n.deviceDir(), wanted.Label, key, []string{appTag}, n.options, n.poke)
 	if err != nil {
 		if key != "" {
 			return n.failed(wanted, "start_failed"), true
@@ -227,7 +200,7 @@ func (n *name) begin(wanted wantedName, key string) (nameReport, bool) {
 		n.startAfter = time.Now().Add(startAgain)
 		return nameReport{State: stateConnecting, Code: "start_failed"}, true
 	}
-	n.device, n.wasRunning, n.offlineSince = device, false, time.Time{}
+	n.device, n.wasRunning, n.outage = device, false, outage{}
 	return nameReport{}, false
 }
 
@@ -272,7 +245,7 @@ func (n *name) observe(wanted wantedName) nameReport {
 		since := time.Since(n.device.startedAt)
 		switch {
 		case n.wasRunning || (n.memory.Joined && since > settleTime):
-			if status.Self != nil && status.Self.KeyExpiry != nil && status.Self.KeyExpiry.Before(time.Now()) {
+			if expired(status) {
 				return n.lost(wanted, stateExpired)
 			}
 			return n.lost(wanted, stateRemoved)
@@ -299,11 +272,7 @@ func (n *name) serve(wanted wantedName, online bool) nameReport {
 		report.Code = "listen_failed"
 	}
 	report.Listening = n.device.listener != nil
-	if online {
-		n.offlineSince = time.Time{}
-	} else if n.offlineSince.IsZero() {
-		n.offlineSince = time.Now()
-	} else if time.Since(n.offlineSince) > offlineTime {
+	if n.outage.matters(online) {
 		report.State, report.Code = stateConnecting, "tailscale_unreachable"
 	}
 	return report

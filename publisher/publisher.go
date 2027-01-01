@@ -17,9 +17,13 @@ const (
 type options struct {
 	controlPath string
 	appsPath    string
-	// Only tests set this. It is empty for the real Tailscale.
-	controlURL string
-	log        func(event string, values ...string)
+	// pagePath is where the app answers the browsers that this program passes on.
+	pagePath string
+	log      func(event string, values ...string)
+	// Only tests set these. They are empty for the real Tailscale.
+	controlURL  string
+	certificate certificateSource
+	signInTime  time.Duration
 }
 
 // publisher follows the plan of the keeper. Without the keeper, it keeps the last plan.
@@ -30,6 +34,7 @@ type publisher struct {
 
 	mu    sync.Mutex
 	names map[string]*name
+	web   *webName
 }
 
 func newPublisher(state stateDir, options options) (*publisher, error) {
@@ -38,7 +43,14 @@ func newPublisher(state stateDir, options options) (*publisher, error) {
 	if err != nil {
 		return nil, err
 	}
+	if p.web, err = newWebName(state.path("names", webID), options, p.change); err != nil {
+		// Without what it remembers, this name needs a new sign-in. The others go on.
+		options.log("name_unreadable", "publication", webID)
+	}
 	for _, id := range ids {
+		if id == webID {
+			continue
+		}
 		if err := p.addLocked(id); err != nil {
 			// The others must not wait for one damaged file.
 			options.log("name_unreadable", "publication", id)
@@ -104,6 +116,8 @@ func (p *publisher) close() {
 	for _, n := range p.names {
 		close(n.quit)
 	}
+	close(p.web.quit)
+	<-p.web.gone
 	for _, n := range p.names {
 		<-n.gone
 	}
@@ -131,7 +145,7 @@ func (p *publisher) talk(ctx context.Context, conn net.Conn) {
 	})
 	for {
 		conn.SetWriteDeadline(time.Now().Add(reportEvery))
-		if json.NewEncoder(conn).Encode(map[string]any{"names": p.reports()}) != nil {
+		if json.NewEncoder(conn).Encode(p.reports()) != nil {
 			return
 		}
 		select {
@@ -143,16 +157,16 @@ func (p *publisher) talk(ctx context.Context, conn net.Conn) {
 	}
 }
 
-func (p *publisher) reports() []nameReport {
+func (p *publisher) reports() reports {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	reports := []nameReport{}
+	all := reports{Names: []nameReport{}, Web: p.web.current()}
 	for _, n := range p.names {
 		if report, known := n.current(); known {
-			reports = append(reports, report)
+			all.Names = append(all.Names, report)
 		}
 	}
-	return reports
+	return all
 }
 
 func (p *publisher) handle(got message) {
@@ -176,6 +190,7 @@ func (p *publisher) handle(got message) {
 				n.leave(got.Plan.Epoch)
 			}
 		}
+		p.web.follow(got.Plan.Web, got.Plan.Epoch)
 	case got.Key != nil:
 		if n := p.names[got.Key.ID]; n != nil {
 			n.useKey(*got.Key)

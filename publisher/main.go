@@ -1,8 +1,9 @@
-// Command publisher gives each published virtual node a device of its own in the tailnet.
+// Command publisher gives each published virtual node a device of its own in the tailnet, and
+// one more to the web page if a person asked for it.
 //
 // It holds the private keys of those devices and nothing else: no database account, no stored
 // Tailscale key, and no radio. The keeper in the connectors process says which names to serve,
-// and the session service speaks to the apps.
+// the session service speaks to the apps, and the app answers the browsers.
 package main
 
 import (
@@ -74,11 +75,14 @@ func serve(state stateDir) error {
 		return errors.Join(err, errMoved)
 	}
 	prepareLibrary()
+	controlURL := os.Getenv("BUNNY_UI_PUBLISHER_CONTROL_URL")
 	p, err := newPublisher(state, options{
 		controlPath: filepath.Join(sockets, "control.sock"),
 		appsPath:    filepath.Join(sockets, "apps.sock"),
-		controlURL:  os.Getenv("BUNNY_UI_PUBLISHER_CONTROL_URL"),
+		pagePath:    os.Getenv("BUNNY_UI_PUBLISHER_PAGE"),
 		log:         logEvent,
+		controlURL:  controlURL,
+		certificate: simulatedCertificates(controlURL),
 	})
 	if err != nil {
 		return err

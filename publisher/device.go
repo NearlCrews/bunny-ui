@@ -37,7 +37,9 @@ type device struct {
 	withKey bool
 	// refused says that Tailscale answered the key with an error or with a sign-in page.
 	refused atomic.Bool
-	cancel  context.CancelFunc
+	// ctx ends with the device.
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	listener net.Listener
 	mu       sync.Mutex
@@ -46,13 +48,13 @@ type device struct {
 	running  sync.WaitGroup
 }
 
-func startDevice(id, dir, label, key string, options options, wake func()) (*device, error) {
+func startDevice(id, dir, label, key string, tags []string, options options, wake func()) (*device, error) {
 	quiet := func(string, ...any) {}
 	server := &tsnet.Server{
 		Dir:           dir,
 		Hostname:      label,
 		AuthKey:       key,
-		AdvertiseTags: []string{appTag},
+		AdvertiseTags: tags,
 		ControlURL:    options.controlURL,
 		Logf:          quiet,
 		UserLogf:      quiet,
@@ -69,7 +71,7 @@ func startDevice(id, dir, label, key string, options options, wake func()) (*dev
 	ctx, cancel := context.WithCancel(context.Background())
 	d := &device{
 		id: id, appsPath: options.appsPath, server: server, client: client, startedAt: time.Now(),
-		withKey: key != "", cancel: cancel, relays: map[net.Conn]bool{},
+		withKey: key != "", ctx: ctx, cancel: cancel, relays: map[net.Conn]bool{},
 	}
 	d.running.Go(func() { d.watch(ctx, wake) })
 	return d, nil
@@ -100,6 +102,11 @@ func (d *device) status() (*ipnstate.Status, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), askTimeout)
 	defer cancel()
 	return d.client.StatusWithoutPeers(ctx)
+}
+
+// expired says that the sign-in of the device ended by its date, and not by a person.
+func expired(status *ipnstate.Status) bool {
+	return status.Self != nil && status.Self.KeyExpiry != nil && status.Self.KeyExpiry.Before(time.Now())
 }
 
 func (d *device) listen(wake func()) error {

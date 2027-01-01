@@ -29,6 +29,21 @@ const (
 	stateRemoved    = "removed"
 )
 
+// What this program observes about the name of the web page, besides off and connecting.
+const (
+	stateSignIn        = "sign_in"
+	stateApproval      = "waiting_for_approval"
+	stateNeedsAdmin    = "needs_approval"
+	stateNoMagicDNS    = "no_magic_dns"
+	stateNoHTTPS       = "no_https"
+	stateNoCertificate = "no_certificate"
+	stateReady         = "ready"
+)
+
+// webID is the fixed name of the directory for the web page, so that an older database finds
+// the same device again.
+const webID = "web"
+
 const maxMessage = 1 << 20
 
 type wantedName struct {
@@ -38,9 +53,19 @@ type wantedName struct {
 	State    string `json:"state"`
 }
 
+// wantedWeb is the name of the web page. SignIn is the number of the last press that asked for
+// a sign-in, and 0 if none counts any more. Nothing else starts a sign-in.
+type wantedWeb struct {
+	Revision int64  `json:"revision"`
+	Label    string `json:"label"`
+	State    string `json:"state"`
+	SignIn   int64  `json:"sign_in"`
+}
+
 type plan struct {
 	Epoch string       `json:"epoch"`
 	Names []wantedName `json:"names"`
+	Web   *wantedWeb   `json:"web,omitempty"`
 }
 
 type joinKey struct {
@@ -72,6 +97,25 @@ type nameReport struct {
 	KeyReceived string `json:"key_received,omitempty"`
 }
 
+type webReport struct {
+	Revision int64  `json:"revision"`
+	State    string `json:"state"`
+	Code     string `json:"code,omitempty"`
+	FullName string `json:"full_name,omitempty"`
+	// SignInURL adds BunnyUI to the network of whoever opens it, so no log may have it.
+	SignInURL string `json:"sign_in_url,omitempty"`
+	ExpiresAt string `json:"expires_at,omitempty"`
+	RetryAt   string `json:"retry_at,omitempty"`
+	// Account is the one that approved this device.
+	Account string `json:"account,omitempty"`
+	Removed bool   `json:"removed,omitempty"`
+}
+
+type reports struct {
+	Names []nameReport `json:"names"`
+	Web   *webReport   `json:"web,omitempty"`
+}
+
 var (
 	// An ID becomes a directory name, so nothing else may pass.
 	validID    = regexp.MustCompile(`^[A-Za-z0-9-]{1,36}$`)
@@ -93,10 +137,16 @@ func readMessage(line []byte) (message, error) {
 		seen := map[string]bool{}
 		for _, name := range got.Plan.Names {
 			known := name.State == wantOpen || name.State == wantClosed || name.State == wantRetire
-			if !validID.MatchString(name.ID) || !validLabel.MatchString(name.Label) || name.Revision < 1 || !known || seen[name.ID] {
+			if name.ID == webID || !validID.MatchString(name.ID) || !validLabel.MatchString(name.Label) || name.Revision < 1 || !known || seen[name.ID] {
 				return message{}, errMessage
 			}
 			seen[name.ID] = true
+		}
+		if web := got.Plan.Web; web != nil {
+			known := web.State == wantOpen || web.State == wantRetire
+			if !validLabel.MatchString(web.Label) || web.Revision < 1 || web.SignIn < 0 || !known {
+				return message{}, errMessage
+			}
 		}
 	case got.Key != nil && got.Plan == nil && got.Forget == nil:
 		if !validID.MatchString(got.Key.ID) || got.Key.Revision < 1 || got.Key.Key == "" {

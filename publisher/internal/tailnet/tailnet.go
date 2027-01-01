@@ -1,12 +1,14 @@
 // Package tailnet is a fictional tailnet for tests: the control server that Tailscale uses for
 // its own tests, with the parts that BunnyUI depends on added to it. Those are keys for one
-// device, names that are taken, devices that are removed or expire, and four API calls.
+// device, links that a person approves, names that are taken, devices that are removed or
+// expire, settings that are off, certificates, and four API calls.
 //
 // It is never a part of an image, and it knows no real account.
 package tailnet
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -37,6 +39,10 @@ const (
 	keyID = "kFictional1CNTRL"
 	// Token opens the simulated API, and nothing else in the world.
 	Token = "tskey-api-" + keyID + "-fictional"
+	// The links look real, because BunnyUI accepts no others. Nothing ever opens one.
+	linkStart = "https://login.tailscale.com/a/"
+	// A sign-in of a person lasts this long, unless the person turns that off.
+	signInPeriod = 180 * 24 * time.Hour
 )
 
 // Tailnet is one fictional tailnet. Every method may be called from any goroutine.
@@ -53,7 +59,12 @@ type Tailnet struct {
 	calls    []string
 	taken    []net.Conn
 	made     int
-	refusals map[string]bool // token, tag, key, offline
+	refusals map[string]bool           // what Refuse lists
+	links    map[string]chan struct{}  // closed once a person approved it
+	owned    map[key.NodePublic]string // a device of a person, and the name that it asked for
+	fresh    map[key.NodePublic]bool   // approved, and not seen since
+	machines map[key.NodePublic]bool   // waits for an administrator
+	issuer   *issuer
 	phones   map[string]*tsnet.Server
 	dir      string
 }
@@ -110,6 +121,11 @@ func Start(address string) (*Tailnet, error) {
 		cleanup: &noTest{}, keys: map[string]bool{}, labels: map[key.NodePublic]string{},
 		removed: map[key.NodePublic]bool{}, reserved: map[string]bool{},
 		refusals: map[string]bool{}, phones: map[string]*tsnet.Server{}, dir: dir,
+		links: map[string]chan struct{}{}, owned: map[key.NodePublic]string{},
+		fresh: map[key.NodePublic]bool{}, machines: map[key.NodePublic]bool{},
+	}
+	if t.issuer, err = newIssuer(); err != nil {
+		return nil, err
 	}
 	t.control = &testcontrol.Server{
 		Logf:             quiet,
@@ -168,9 +184,15 @@ func (t *Tailnet) inspect(r *http.Request) (int, string, string) {
 	switch r.URL.Path {
 	case "/machine/map":
 		var request tailcfg.MapRequest
-		if json.Unmarshal(raw, &request) == nil && t.removed[request.NodeKey] {
+		if json.Unmarshal(raw, &request) != nil {
+			return 0, "", ""
+		}
+		if t.removed[request.NodeKey] {
 			// A device that was removed learns it from this status.
 			return http.StatusNotFound, "", "node not found"
+		}
+		if _, owned := t.owned[request.NodeKey]; owned && request.Hostinfo != nil {
+			t.seenLocked(r, &request)
 		}
 	case "/machine/register":
 		var request tailcfg.RegisterRequest
@@ -191,13 +213,21 @@ func (t *Tailnet) registerLocked(r *http.Request, request *tailcfg.RegisterReque
 		return 0, "", ""
 	}
 	if request.Auth == nil || request.Auth.AuthKey == "" {
-		if request.Followup != "" {
-			// Nobody ever signs in to a fictional tailnet.
+		if approved := t.links[request.Followup]; approved != nil {
 			t.mu.Unlock()
-			<-r.Context().Done()
+			select {
+			case <-r.Context().Done():
+				t.mu.Lock()
+				return http.StatusRequestTimeout, "", "nobody came"
+			case <-approved:
+			}
 			t.mu.Lock()
+			return t.approvedLocked(r, request)
 		}
-		return answer(tailcfg.RegisterResponse{AuthURL: t.URL() + "/a/fictional"})
+		t.made++
+		link := fmt.Sprintf("%sfictional%d", linkStart, t.made)
+		t.links[link] = make(chan struct{})
+		return answer(tailcfg.RegisterResponse{AuthURL: link})
 	}
 	unused, known := t.keys[request.Auth.AuthKey]
 	if !known || !unused || t.refusals["key"] {
@@ -211,12 +241,101 @@ func (t *Tailnet) registerLocked(r *http.Request, request *tailcfg.RegisterReque
 	t.labels[request.NodeKey] = label
 	delete(t.removed, request.NodeKey)
 	request.Hostinfo.Hostname = label
+	pass(r, request)
+	return 0, "", ""
+}
+
+// pass lets the control server read a request that was changed.
+func pass(r *http.Request, request any) {
 	raw, err := json.Marshal(request)
 	if err != nil {
-		return http.StatusInternalServerError, "", "not encoded"
+		panic(err)
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
+}
+
+// approvedLocked adds the device of a person. One that signs in again keeps its name.
+func (t *Tailnet) approvedLocked(r *http.Request, request *tailcfg.RegisterRequest) (int, string, string) {
+	wanted := request.Hostinfo.Hostname
+	label, again := t.labels[request.OldNodeKey]
+	if again = again && !t.removed[request.OldNodeKey]; again {
+		delete(t.labels, request.OldNodeKey)
+		delete(t.owned, request.OldNodeKey)
+	} else {
+		label = t.freeLocked(wanted)
+		request.OldNodeKey = key.NodePublic{}
+	}
+	t.labels[request.NodeKey], t.owned[request.NodeKey] = label, wanted
+	t.fresh[request.NodeKey] = true
+	delete(t.removed, request.NodeKey)
+	t.machines[request.NodeKey] = t.refusals["approval"] && !again
+	if again {
+		// The control server moves the old entry only for its own links.
+		if node := t.control.Node(request.OldNodeKey); node != nil {
+			node.Key = request.NodeKey
+			t.control.UpdateNode(node)
+		}
+	}
+	request.Hostinfo.Hostname, request.Followup = label, ""
+	pass(r, request)
 	return 0, "", ""
+}
+
+// seenLocked handles what a device of a person says about itself: it may want another name.
+func (t *Tailnet) seenLocked(r *http.Request, request *tailcfg.MapRequest) {
+	node := t.control.Node(request.NodeKey)
+	if node == nil {
+		return
+	}
+	wanted := request.Hostinfo.Hostname
+	if wanted != t.owned[request.NodeKey] {
+		delete(t.labels, request.NodeKey)
+		t.owned[request.NodeKey], t.labels[request.NodeKey] = wanted, t.freeLocked(wanted)
+		node.Name = t.labels[request.NodeKey] + "." + Domain + "."
+		t.control.UpdateNode(node)
+	}
+	if t.fresh[request.NodeKey] {
+		delete(t.fresh, request.NodeKey)
+		node.KeyExpiry = time.Now().Add(signInPeriod)
+		node.MachineAuthorized = !t.machines[request.NodeKey]
+		t.control.UpdateNode(node)
+	}
+	// The control server makes the certificate name from this one.
+	request.Hostinfo.Hostname = t.labels[request.NodeKey]
+	if t.refusals["https"] {
+		request.Hostinfo.Hostname = "https-is-off"
+	}
+	pass(r, request)
+}
+
+// Approve is a person who opens the link and presses the button there.
+func (t *Tailnet) Approve(link string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	approved := t.links[link]
+	if approved == nil {
+		return false
+	}
+	select {
+	case <-approved:
+		return false
+	default:
+		close(approved)
+		return true
+	}
+}
+
+// Accept is an administrator who approves the device itself.
+func (t *Tailnet) Accept(id string) bool {
+	device, found := t.find(id)
+	if found {
+		t.mu.Lock()
+		delete(t.machines, device.node.Key)
+		t.mu.Unlock()
+		device.node.MachineAuthorized = true
+		t.control.UpdateNode(device.node)
+	}
+	return found
 }
 
 // freeLocked numbers a name that is taken, and says so to nobody, as Tailscale does.
@@ -253,7 +372,9 @@ func (t *Tailnet) Devices() []Device {
 	defer t.mu.Unlock()
 	devices := []Device{}
 	for _, node := range t.control.AllNodes() {
-		if label, ours := t.labels[node.Key]; ours && !t.removed[node.Key] && len(node.Tags) > 0 {
+		label, ours := t.labels[node.Key]
+		_, owned := t.owned[node.Key]
+		if ours && !t.removed[node.Key] && (owned || len(node.Tags) > 0) {
 			devices = append(devices, Device{string(node.StableID), label, node.Tags, node})
 		}
 	}
@@ -313,12 +434,16 @@ func (t *Tailnet) Reserve(label string) {
 	t.reserved[label] = true
 }
 
-// Refuse turns one failure on or off: token, tag, key, or offline.
+// Refuse turns one failure on or off: token, tag, key, offline, or certificate. The settings
+// approval, dns, and https are also such failures.
 func (t *Tailnet) Refuse(what string, on bool) {
 	t.mu.Lock()
 	t.refusals[what] = on
 	t.mu.Unlock()
-	if what == "offline" && on {
+	if what == "dns" {
+		t.control.SetDNSConfig(&tailcfg.DNSConfig{Proxied: !on})
+	}
+	if (what == "offline" && on) || what == "https" {
 		t.interrupt()
 	}
 }
@@ -399,7 +524,7 @@ func reply(w http.ResponseWriter, status int, body any) {
 // Phones
 
 // Dial connects from a phone of the fictional tailnet. Each phone is a device of its own.
-func (t *Tailnet) Dial(ctx context.Context, phone, label string) (net.Conn, error) {
+func (t *Tailnet) Dial(ctx context.Context, phone, label, port string) (net.Conn, error) {
 	server, err := t.phone(phone)
 	if err != nil {
 		return nil, err
@@ -411,7 +536,7 @@ func (t *Tailnet) Dial(ctx context.Context, phone, label string) (net.Conn, erro
 	if !found {
 		return nil, errors.New("no such name")
 	}
-	return server.Dial(ctx, "tcp", net.JoinHostPort(device.node.Addresses[0].Addr().String(), "4403"))
+	return server.Dial(ctx, "tcp", net.JoinHostPort(device.node.Addresses[0].Addr().String(), port))
 }
 
 // Address is where a phone's connections come from, once it has one.
@@ -465,8 +590,23 @@ func (t *Tailnet) simulator(w http.ResponseWriter, r *http.Request) {
 		t.Reserve(id)
 	case "refuse":
 		t.Refuse(query.Get("what"), query.Get("on") == "true")
+	case "approve":
+		found = t.Approve(query.Get("link"))
+	case "accept":
+		found = t.Accept(id)
+	case "certificate":
+		both, err := t.Certificate(id)
+		if err != nil {
+			reply(w, http.StatusServiceUnavailable, nil)
+			return
+		}
+		w.Write(both)
+		return
+	case "authority":
+		w.Write(t.issuer.authority)
+		return
 	case "dial":
-		port, err := t.door(r.Context(), query.Get("phone"), id)
+		port, err := t.door(r.Context(), query.Get("phone"), id, cmp.Or(query.Get("port"), "4403"))
 		if err != nil {
 			reply(w, http.StatusBadGateway, map[string]any{"message": err.Error()})
 			return
@@ -484,8 +624,8 @@ func (t *Tailnet) simulator(w http.ResponseWriter, r *http.Request) {
 }
 
 // door connects a phone to a name, and opens a local port for the one program that uses it.
-func (t *Tailnet) door(ctx context.Context, phone, label string) (int, error) {
-	far, err := t.Dial(ctx, phone, label)
+func (t *Tailnet) door(ctx context.Context, phone, label, port string) (int, error) {
+	far, err := t.Dial(ctx, phone, label, port)
 	if err != nil {
 		return 0, err
 	}
