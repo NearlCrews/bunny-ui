@@ -5,12 +5,19 @@ from typing import Protocol
 
 from bunnyui.domain.command_routing import CommandRadio, CommandTarget
 from bunnyui.domain.message_views import (
+    MAX_CONVERSATIONS,
+    CancelAuthority,
     Conversation,
     ConversationList,
+    MarkAllReadResult,
     Message,
+    MessageAnchor,
     MessagePage,
     MessagePolicy,
+    MessageSearchPage,
+    MessageSearchQuery,
     MessageSenders,
+    ReactionMode,
     ReadPosition,
 )
 
@@ -31,15 +38,42 @@ class MessageRoute:
 class MessageRepository(Protocol):
     """An account names whose read position applies. An exact retry of a change repeats nothing."""
 
-    def conversations(self, account: str) -> ConversationList: ...
+    def conversations(
+        self, account: str, *, before: str | None = None, limit: int = MAX_CONVERSATIONS
+    ) -> ConversationList: ...
 
     def conversation(self, conversation_id: str, account: str) -> Conversation: ...
 
     def page(
-        self, conversation_id: str, account: str, before: str | None, limit: int
+        self,
+        conversation_id: str,
+        account: str,
+        *,
+        before: str | None = None,
+        after: str | None = None,
+        around: str | None = None,
+        anchor: MessageAnchor | None = None,
+        limit: int = 50,
+        reactions: ReactionMode = "listed",
+        authority: CancelAuthority | None = None,
     ) -> MessagePage: ...
 
+    def search(
+        self,
+        query: MessageSearchQuery,
+        *,
+        authority: CancelAuthority | None = None,
+    ) -> MessageSearchPage: ...
+
     def read(self, conversation_id: str, account: str, sequence: int) -> ReadPosition: ...
+
+    def read_all(
+        self,
+        account: str,
+        *,
+        network_id: str | None = None,
+        up_to_sequence: int | None = None,
+    ) -> MarkAllReadResult: ...
 
     def open_direct(self, source_id: str, node_id: str, account: str) -> Conversation: ...
 
@@ -47,7 +81,9 @@ class MessageRepository(Protocol):
 
     def route(self, conversation_id: str, source_id: str, reply_to: str | None) -> MessageRoute: ...
 
-    def sent(self, command_id: str) -> tuple[str, Message]:
+    def sent(
+        self, command_id: str, *, authority: CancelAuthority | None = None
+    ) -> tuple[str, Message]:
         """Return the conversation and the message of a command."""
         ...
 

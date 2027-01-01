@@ -25,30 +25,34 @@ A channel is identified by its name within a network. Two radios of one network 
 
 Text that is still on its way is not in backups. Stored text is. A deletion does not reach a backup that already exists.
 
-Text never enters an event, a log, an export, an audit record, or the spool of a source. The event `messages.changed` names nothing, because every observer can receive it. While the database is away, a source process holds the text of up to 500 messages in memory, for up to 24 hours. If that process also stops, those messages arrive without their text.
+Text never enters an event, a log, an export, an audit record, or the spool of a source. Search words follow the same rule: search uses a `POST` request body so words never enter a URL, access log, event, audit record, or error. The event `messages.changed` names nothing, because every observer can receive it. `GET /api/v1/snapshot` exposes `messages_cursor` (`"{epoch}:{messages_sequence}"`), which advances only when `messages.changed` is emitted so open screens do not reload on unrelated mesh events. While the database is away, a source process holds the text of up to 500 messages in memory, for up to 24 hours. If that process also stops, those messages arrive without their text.
 
 ## Requests
 
 | Request | Permission | Effect |
 | --- | --- | --- |
-| `GET /api/v1/conversations` | `messages:read` | The networks with their settings, the direct radios, and up to 500 conversations with their unread count and their newest message. A reaction is not shown there, and the text follows the storage rules |
+| `GET /api/v1/conversations` | `messages:read` | The networks with their settings, the direct radios, `unread_total` (capped at 1,000), `max_sequence`, and up to 500 conversations ordered newest-first with empty conversations last and keyset pagination via `before` and `limit`. Each conversation carries its unread count, `latest_sequence`, `peer_wrote_last`, `unread_replies_to_own`, and newest non-reaction message. A reaction is not shown there and never counts as unread |
 | `POST /api/v1/conversations` | `messages:send` and `messages:read` | Opens the direct conversation of one radio and one node. It sends nothing |
-| `GET /api/v1/conversations/{id}/messages` | `messages:read` | One page, from the newest message |
-| `POST /api/v1/conversations/{id}/messages` | `messages:send` and `messages:read` | Queues a message, a reply, or a tapback |
+| `GET /api/v1/conversations/{id}/messages` | `messages:read` | One page from newest to oldest, with opaque `(at, id)` cursors (`before` and `after`), jump anchors (`around` and `anchor=latest\|unread`), `first_unread_id`, `reply_preview`, and `reactions=listed\|attached` (default `listed` for older clients; `attached` counts only non-reaction messages toward `limit` and attaches reactions to their parent message) |
+| `POST /api/v1/messages/search` | `messages:read` | Searches local 30-day stored non-reaction text with literal `%`, `_`, and `\` matching, optional conversation, sender, and date filters, keyset pagination, and unsearchable channel and missing-text counts. Returns `404 conversation_not_found` for an unknown conversation |
+| `POST /api/v1/conversations/{id}/messages` | `messages:send` and `messages:read` | Queues a message, a reply, or a tapback. Normalizes `\r\n` and `\r` line endings to `\n` before checking |
 | `POST /api/v1/commands/{command_id}/cancel` | `messages:send` and `messages:read` for the original sender, or `radio:command` | Cancels a waiting message |
 | `GET /api/v1/conversations/{id}/senders` | `messages:send` and `messages:read` | The radios of the conversation, and why one of them cannot send |
 | `PUT /api/v1/conversations/{id}/read` | `messages:read` | Moves the read position forward |
+| `PUT /api/v1/conversations/read` | `messages:read` | Moves the read position forward across unread conversations (optionally filtered by `network_id` and bounded by `up_to_sequence`) |
 | `PUT /api/v1/conversations/{id}/storage` | `admin` and `messages:read` | Turns the text of a channel on or off |
 | `PUT /api/v1/message-policies/{network_id}` | `admin` and `messages:read` | Turns the text of direct messages on or off |
 | `DELETE /api/v1/messages/{id}/text`, `/conversations/{id}/text`, and `/message-text` | `admin` and `messages:read` | Deletes the text of one message, one conversation, or everything |
 | `GET` and `POST /api/v1/decoding-jobs` | `admin` and `messages:read` | Lists jobs, or starts one |
 | `POST /api/v1/decoding-jobs/{id}/stop` and `/continue` | `admin` and `messages:read` | Stops or continues a job |
 
-Changes of storage, deletions, and jobs are audited without any text. Turning storage off keeps the text that is already stored.
+Changes of storage, deletions, and jobs are audited without any text. Turning storage off keeps the text that is already stored. Read requests take no locks, so a page already being read during a deletion can still show that text for that moment; `messages.changed` tells open views to reload, and every read started after confirmation sees the deletion.
 
 The downgrade from migration 18 refuses while stored text or a message from the browser exists, because the earlier code can read neither. Restore a backup instead.
 
-Every browser session of the owner shares one read position for each conversation. An API credential has its own. Only text that arrived live, or that a source delivered late from its spool, counts as unread. Retained, cached, imported, and decoded messages do not.
+Every browser session of the owner shares one read position for each conversation. An API credential has its own. Only non-reaction text that arrived live, or that a source delivered late from its spool, counts as unread. Reactions, retained, cached, imported, and decoded messages do not.
+
+Message cursors encode `(at, id)` without a sequence, so they keep working after a boundary row expires. If a delayed earlier reception moves a message timestamp earlier, that message can appear on two adjacent pages; clients merge messages by ID.
 
 ## One message
 
@@ -64,15 +68,16 @@ The text is stored in the transaction that creates the command. A restart of any
 
 | State | Meaning |
 | --- | --- |
-| `waiting` | The message is in the queue. It can still be canceled |
-| `sent` | The radio transmitted it, or another node repeated it |
+| `waiting` | The message is in the queue. It can still be canceled by an authorized caller (`delivery.can_cancel`) |
+| `dispatched` | BunnyUI handed the message to the radio or its broker proxy, and has no proof yet that the radio transmitted it over RF. Channel messages without transmission proof stay `dispatched` |
+| `sent` | The radio reported transmission (`transmit_report`), another gateway reported receiving it over RF (`broker_copy` without MQTT), or a non-conflicting message has a live or delayed non-MQTT RF reception from another source or from the sending radio with at least one hop |
 | `delivered` | The target confirmed it. A channel message never has this state |
 | `no_confirmation` | The target did not answer within 2 minutes. The message may still have arrived |
 | `refused` | It did not leave. The reason names the cause |
 | `unknown` | The connection ended while the message was leaving. BunnyUI does not send it again |
 | `expired`, `canceled` | It did not leave |
 
-Deleting the text of a waiting message does not stop it. Cancel it instead.
+`delivery.earliest_send_at` is populated only while `delivery.state` is `waiting`. `delivery.evidence` exposes chronological sanitized command evidence (including `source_name`, `gateway_name`, and inconclusive errors such as `max_retransmit` and `timeout`). Deleting the text of a waiting message does not stop it. Cancel it instead.
 
 ## Decoding stored packets later
 

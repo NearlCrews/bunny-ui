@@ -666,3 +666,99 @@ def test_a_send_during_a_clock_rollback_keeps_a_deletion_marker(api: Api) -> Non
     assert result.status_code == 202
     assert result.json()["text_state"] == "deleted"
     assert tables_with(bench, SENTINEL) == {"radio_command_text"}
+
+
+def test_reply_preview_never_leaks_deleted_expired_or_unsaved_parent_text(api: Api) -> None:
+    bench = api.bench
+    # 1. Expired parent text (stored first, then aged past 30 days and swept).
+    store_channel(bench, enabled=True)
+    hear(bench, packet_id=9404, body="Expired secret")
+    bench.clock.advance(31 * 86_400)
+    with bench.session() as session:
+        sweep_messages(session, bench.clock.now)
+    hear(bench, packet_id=9405, body="Reply to expired", reply_to=9404)
+
+    # 2. Unsaved parent text (channel storage off).
+    store_channel(bench, enabled=False)
+    bench.clock.advance(5)
+    hear(bench, packet_id=9400, body="Unsaved secret")
+    store_channel(bench, enabled=True)
+    bench.clock.advance(5)
+    hear(bench, packet_id=9401, body="Reply to unsaved", reply_to=9400)
+
+    # 3. Deleted parent text.
+    bench.clock.advance(5)
+    hear(bench, packet_id=9402, body="Deleted secret")
+    bench.clock.advance(5)
+    hear(bench, packet_id=9403, body="Reply to deleted", reply_to=9402)
+    deleted_parent = next(m for m in messages(bench) if m.packet_id == 9402)
+    assert api.call("DELETE", f"/messages/{deleted_parent.id}/text").status_code == 204
+
+    page = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10")
+    by_packet = {item["packet_id"]: item for item in page["messages"]}
+    for reply_pkt, expected_state in (
+        (9401, "not_stored"),
+        (9403, "deleted"),
+        (9405, "expired"),
+    ):
+        preview = by_packet[reply_pkt]["reply_preview"]
+        assert preview is not None
+        assert preview["text"] is None
+        assert preview["text_state"] == expected_state
+    raw = str(page)
+    for secret in ("Unsaved secret", "Deleted secret", "Expired secret"):
+        assert secret not in raw
+
+
+def test_search_requires_messages_read_and_never_logs_or_audits_query_words(
+    api: Api, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    bench = api.bench
+    store_channel(bench)
+    hear(bench, body=f"meeting about {SENTINEL}")
+    secret_term = "topsecret-search-needle-941"
+
+    others = api.credential(*sorted(ALL_PERMISSIONS - {"messages:read"}))
+    denied = api.call("POST", "/messages/search", {"query": secret_term}, headers=others)
+    assert denied.status_code == 403
+    assert SENTINEL not in denied.text and secret_term not in denied.text
+
+    # Browser session POST and PUT without valid Origin are refused.
+    bad_origin = api.client.post(
+        "/api/v1/messages/search",
+        headers={"Origin": "https://evil.invalid"},
+        json={"query": secret_term},
+    )
+    assert bad_origin.status_code == 403 and bad_origin.json()["code"] == "origin_denied"
+    assert secret_term not in bad_origin.text
+
+    bad_read_origin = api.client.put(
+        "/api/v1/conversations/read",
+        headers={"Origin": "https://evil.invalid"},
+        json={},
+    )
+    assert bad_read_origin.status_code == 403 and bad_read_origin.json()["code"] == "origin_denied"
+
+    read_denied = api.call("PUT", "/conversations/read", {}, headers=others)
+    assert read_denied.status_code == 403 and SENTINEL not in read_denied.text
+
+    # Valid search, invalid-query 422, and unknown-conversation 404 never leak query words.
+    ok = api.call("POST", "/messages/search", {"query": f"{secret_term} {SENTINEL}"})
+    assert ok.status_code == 200 and ok.json()["hits"] == []
+
+    bad_ctrl = api.call("POST", "/messages/search", {"query": f"{secret_term}\x07"})
+    assert bad_ctrl.status_code == 422 and bad_ctrl.json()["code"] == "invalid_search_query"
+    assert secret_term not in bad_ctrl.text
+
+    missing = api.call(
+        "POST",
+        "/messages/search",
+        {"query": secret_term, "conversation_id": "missing-conversation"},
+    )
+    assert missing.status_code == 404 and missing.json()["code"] == "conversation_not_found"
+    assert secret_term not in missing.text
+
+    # Search words never enter logs, audit records, UI events, or any database table.
+    assert secret_term not in caplog.text
+    assert tables_with(bench, secret_term) == set()

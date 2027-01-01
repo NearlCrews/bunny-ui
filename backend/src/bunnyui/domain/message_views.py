@@ -1,24 +1,40 @@
 """What a person with permission to read messages sees. A representation leaves text out."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import Literal
 
 from bunnyui.domain.command_routing import Operation
-from bunnyui.domain.commands import WAITING_STATES, CommandState
+from bunnyui.domain.commands import CommandState
 from bunnyui.domain.messages import ConversationKind, MessageOrigin, TextState
 
 MAX_CONVERSATIONS = 500
 MAX_MESSAGE_PAGE = 100
 # A count stops here. A person needs no exact number above it.
 MAX_UNREAD = 100
+MAX_UNREAD_TOTAL = 1000
+MAX_REACTIONS_PER_MESSAGE = 100
+MAX_CURSOR_LENGTH = 256
+MAX_SEARCH_QUERY = 120
+MAX_SEARCH_TERMS = 8
+MAX_SEARCH_PAGE = 50
+MAX_UNSEARCHABLE_CHANNELS = 50
+MAX_MISSING_TEXT_COUNT = 1000
+SEARCH_TIMEOUT_MS = 5000
+REPLY_CLOCK_SKEW = timedelta(seconds=30)
+
+ReactionMode = Literal["listed", "attached"]
+MessageAnchor = Literal["latest", "unread"]
 
 
 class DeliveryState(StrEnum):
     """What is known about a message that left, or did not leave, through BunnyUI."""
 
     WAITING = "waiting"
-    # The radio took the message. Nobody confirmed that a node received it.
+    # Handed to the radio or broker proxy without proof yet that the radio transmitted it.
+    DISPATCHED = "dispatched"
+    # The radio reported transmission, or another node received or repeated it over RF.
     SENT = "sent"
     # The target confirmed a direct message. A channel message never gets here.
     DELIVERED = "delivered"
@@ -30,14 +46,18 @@ class DeliveryState(StrEnum):
     CANCELED = "canceled"
 
 
-def delivery_state(state: CommandState, operation: Operation) -> DeliveryState:
-    if state in WAITING_STATES:
-        return DeliveryState.WAITING
+def delivery_state(
+    state: CommandState, operation: Operation, *, transmitted: bool = False
+) -> DeliveryState:
     match state:
+        case CommandState.ACCEPTED | CommandState.QUEUED:
+            return DeliveryState.WAITING
         case CommandState.COMPLETED:
             return DeliveryState.DELIVERED
         case CommandState.NO_RESPONSE if operation is Operation.DIRECT_TEXT:
             return DeliveryState.NO_CONFIRMATION
+        case CommandState.NO_RESPONSE:
+            return DeliveryState.SENT if transmitted else DeliveryState.DISPATCHED
         case CommandState.REJECTED:
             return DeliveryState.REFUSED
         case CommandState.OUTCOME_UNKNOWN:
@@ -46,9 +66,43 @@ def delivery_state(state: CommandState, operation: Operation) -> DeliveryState:
             return DeliveryState.EXPIRED
         case CommandState.CANCELED:
             return DeliveryState.CANCELED
-        case _:
-            # Nothing answers a channel message, so its end adds no knowledge.
+        case CommandState.TRANSMITTED | CommandState.GATEWAY_HANDLED:
             return DeliveryState.SENT
+        case CommandState.DISPATCHED | CommandState.BROKER_ACCEPTED:
+            return DeliveryState.SENT if transmitted else DeliveryState.DISPATCHED
+
+
+DeliveryEvidenceKind = Literal[
+    "broker_ack",
+    "broker_copy",
+    "transmit_report",
+    "routing_ack",
+    "routing_error",
+]
+
+
+@dataclass(frozen=True)
+class DeliveryEvidence:
+    """One sanitized command observation shown in delivery history."""
+
+    kind: DeliveryEvidenceKind
+    at: datetime
+    source_id: str
+    source_name: str | None
+    gateway_id: str | None
+    gateway_name: str | None
+    via_mqtt: bool
+    self_origin: bool
+    error_code: str | None
+
+
+@dataclass(frozen=True)
+class CancelAuthority:
+    """Who is reading messages, to decide which waiting commands they may cancel."""
+
+    can_cancel_any: bool
+    actor: str
+    can_cancel_own: bool
 
 
 @dataclass(frozen=True)
@@ -98,6 +152,10 @@ class Conversation:
     # Messages with text that arrived after the read position, up to `MAX_UNREAD`.
     unread: int
     read_sequence: int
+    # Highest sequence of a non-tapback message in this conversation, or 0 when empty.
+    latest_sequence: int
+    peer_wrote_last: bool
+    unread_replies_to_own: int
 
 
 @dataclass(frozen=True)
@@ -115,6 +173,9 @@ class ConversationList:
     radios: tuple[MessageRadio, ...]
     conversations: tuple[Conversation, ...]
     truncated: bool
+    unread_total: int
+    max_sequence: int
+    next_before: str | None
 
 
 @dataclass(frozen=True)
@@ -136,6 +197,12 @@ class MessageDelivery:
     reason: str | None
     changed_at: datetime
     source_id: str
+    queued_at: datetime
+    earliest_send_at: datetime | None
+    dispatched_at: datetime | None
+    response_deadline: datetime | None
+    can_cancel: bool
+    evidence: tuple[DeliveryEvidence, ...]
 
 
 @dataclass(frozen=True)
@@ -149,9 +216,42 @@ class MessageDecoding:
 
 
 @dataclass(frozen=True)
+class ReplyPreview:
+    """Summary of the parent message that a reply answers, without leaking deleted text."""
+
+    id: str
+    sender: MessageNode
+    outgoing: bool
+    at: datetime
+    text: str | None = field(repr=False)
+    text_state: TextState
+
+
+@dataclass(frozen=True)
+class MessageReaction:
+    """One reaction attached to its parent message."""
+
+    id: str
+    sequence: int
+    packet_id: int | None
+    sender: MessageNode
+    at: datetime
+    origin: MessageOrigin
+    outgoing: bool
+    text: str | None = field(repr=False)
+    text_state: TextState
+    verified: bool
+    conflicting: bool
+    receptions: tuple[MessageReception, ...]
+    delivery: MessageDelivery | None
+    decoding: MessageDecoding | None
+
+
+@dataclass(frozen=True)
 class Message:
     id: str
     sequence: int
+    packet_id: int | None
     sender: MessageNode
     at: datetime
     origin: MessageOrigin
@@ -161,21 +261,26 @@ class Message:
     # The packet that this message answers, and its message when that is known.
     answers_packet: bool
     reply_to: str | None
+    reply_preview: ReplyPreview | None
     tapback: bool
     verified: bool
     conflicting: bool
     receptions: tuple[MessageReception, ...]
     delivery: MessageDelivery | None
     decoding: MessageDecoding | None
+    reactions: tuple[MessageReaction, ...]
 
 
 @dataclass(frozen=True)
 class MessagePage:
-    """Messages from newest to oldest. Pass `next_before` back to continue."""
+    """Messages from newest to oldest. Pass `next_before` or `next_after` back to continue."""
 
     conversation: Conversation
     messages: tuple[Message, ...]
     next_before: str | None
+    next_after: str | None
+    anchor_id: str | None
+    first_unread_id: str | None
 
 
 @dataclass(frozen=True)
@@ -205,3 +310,50 @@ class MessageSenders:
 class ReadPosition:
     conversation_id: str
     sequence: int
+
+
+@dataclass(frozen=True)
+class MarkAllReadResult:
+    updated: int
+    read_sequence: int
+
+
+@dataclass(frozen=True)
+class MessageSearchQuery:
+    """Validated search parameters. Terms are excluded from repr so words never enter logs."""
+
+    terms: tuple[str, ...] = field(repr=False)
+    conversation_id: str | None = None
+    sender_id: str | None = None
+    since: datetime | None = None
+    until: datetime | None = None
+    before: str | None = None
+    limit: int = 25
+
+
+@dataclass(frozen=True)
+class UnsearchableChannel:
+    id: str
+    network_id: str
+    channel: str
+    everyone: bool
+
+
+@dataclass(frozen=True)
+class MessageSearchHit:
+    conversation_id: str
+    conversation_kind: ConversationKind
+    conversation_channel: str | None
+    conversation_everyone: bool
+    conversation_nodes: tuple[MessageNode, ...]
+    message: Message
+
+
+@dataclass(frozen=True)
+class MessageSearchPage:
+    hits: tuple[MessageSearchHit, ...]
+    next_before: str | None
+    retention_days: int
+    unsearchable_channels: tuple[UnsearchableChannel, ...]
+    unsearchable_channels_truncated: bool
+    missing_text_count: int

@@ -288,13 +288,23 @@ def decode_command(row: CommandRow) -> Command:
 def write_progress(row: CommandRow, command: Command) -> None:
     """Store what can change. The request and its columns never do."""
     sent = command.dispatch
-    if row.state != command.state and command.request.operation in MESSAGES:
+    if command.request.operation in MESSAGES:
         session = object_session(row)
         if session is not None:
             # A dispatch already took the body. Every other end must discard it here.
-            if command.terminal and sent is None and command.request.client is None:
+            if (
+                row.state != command.state.value
+                and command.terminal
+                and sent is None
+                and command.request.client is None
+            ):
                 session.execute(delete(CommandTextRow).where(CommandTextRow.command_id == row.id))
-            announce_messages(session)
+            if (row.state, _utc(row.earliest_send_at), len(row.evidence or ())) != (
+                command.state.value,
+                command.earliest_send_at,
+                len(command.evidence),
+            ):
+                announce_messages(session)
     row.state = command.state.value
     row.changed_at = command.changed_at
     row.earliest_send_at = command.earliest_send_at

@@ -280,7 +280,10 @@ def add_sent_message(
     session.flush()
     if state == TextState.STORED and message.text is not None:
         store_text(session, row, message.text)
-    conversation.latest_at = max(conversation.latest_at, now)
+    if not row.tapback:
+        conversation.latest_at = (
+            now if conversation.latest_at is None else max(conversation.latest_at, now)
+        )
     announce_messages(session)
 
 

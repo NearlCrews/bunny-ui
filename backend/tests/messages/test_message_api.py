@@ -1,6 +1,7 @@
 """Who may read, count, and delete messages through the HTTP API."""
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from itertools import combinations, pairwise
 from typing import Any
 from uuid import uuid4
@@ -9,14 +10,15 @@ import pytest
 from bunnyui.domain.messages import ConversationKey, TextState
 from bunnyui.runtime.message_worker import MessageWorker
 from bunnyui.storage.auth_tables import AuditRow
-from bunnyui.storage.message_tables import MessageReadRow
-from sqlalchemy import select
+from bunnyui.storage.message_tables import MessageReadRow, MessageRow
+from sqlalchemy import delete, select
 
 from backend.tests.messages.support import (
     CHANNEL_ID,
     DIRECT_ID,
     SENTINEL,
     Api,
+    direct_key,
     hear,
     inputs,
     messages,
@@ -62,6 +64,8 @@ def routes(message_id: str) -> list[tuple[str, str, Any, set[str]]]:
             {"messages:read", "messages:send"},
         ),
         ("PUT", f"/conversations/{CHANNEL_ID}/read", {"sequence": 1}, read),
+        ("PUT", "/conversations/read", {"up_to_sequence": 1}, read),
+        ("POST", "/messages/search", {"query": "x"}, read),
         (
             "PUT",
             f"/conversations/{CHANNEL_ID}/storage",
@@ -327,3 +331,628 @@ def test_a_direct_conversation_opens_before_its_first_message(api: Api) -> None:
         ({"node_id": "missing"}, "node_not_found"),
     ):
         assert api.call("POST", "/conversations", {**value, **changes}).json()["code"] == code
+
+
+def test_messages_cursor_stays_stable_on_non_message_observations(api: Api) -> None:
+    before = api.get("/snapshot")
+    assert before["messages_cursor"] == f"{api.bench.epoch}:0"
+    api.bench.introduce(SENDER)
+    api.bench.observe(
+        RADIO_A,
+        packet_id=9901,
+        port="TELEMETRY_APP",
+        text=None,
+        packet_type="telemetry",
+        payload="telemetry",
+    )
+    api.bench.project()
+    after = api.get("/snapshot")
+    assert after["cursor"] != before["cursor"]
+    assert after["messages_cursor"] == before["messages_cursor"]
+
+
+def test_reply_preview_resolves_parent_from_earlier_page_and_distinguishes_missing_parent(
+    api: Api,
+) -> None:
+    api.bench.introduce(SENDER)
+    store_channel(api.bench)
+    hear(api.bench, packet_id=9100, body="Parent on older page")
+    for idx in range(3):
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9101 + idx, body=f"Filler {idx}")
+    api.bench.clock.advance(10)
+    hear(api.bench, packet_id=9110, body="Reply to older", reply_to=9100)
+    api.bench.clock.advance(10)
+    hear(api.bench, packet_id=9111, body="Reply to missing", reply_to=99999)
+
+    page = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=2")
+    missing_reply, older_reply = page["messages"]
+    parent_row = messages(api.bench)[0]
+
+    assert older_reply["answers_packet"] is True
+    assert older_reply["reply_to"] == parent_row.id
+    preview = older_reply["reply_preview"]
+    assert preview is not None
+    assert preview["id"] == parent_row.id
+    assert preview["text"] == "Parent on older page"
+    assert preview["text_state"] == "stored"
+    assert preview["outgoing"] is False
+    assert preview["sender"]["native_id"] == node(SENDER)
+
+    assert missing_reply["answers_packet"] is True
+    assert missing_reply["reply_to"] is None
+    assert missing_reply["reply_preview"] is None
+
+
+def test_reply_preview_resolves_under_clock_skew_and_packet_id_reuse(api: Api) -> None:
+    store_channel(api.bench)
+    t0 = api.bench.clock.now
+    # Reply recorded 10 seconds earlier than its parent due to source clock skew.
+    hear(api.bench, packet_id=9200, body="Parent with later clock", received_at=t0)
+    hear(
+        api.bench,
+        packet_id=9201,
+        body="Reply 10s earlier",
+        reply_to=9200,
+        received_at=t0 - timedelta(seconds=10),
+    )
+    # Reuse packet_id 9200 a day later, then reply to the reused parent.
+    api.bench.clock.advance(86_500)
+    t1 = api.bench.clock.now
+    hear(api.bench, packet_id=9200, body="Reused parent", payload="reused", received_at=t1)
+    hear(
+        api.bench,
+        packet_id=9202,
+        body="Reply to reused",
+        reply_to=9200,
+        received_at=t1 + timedelta(seconds=5),
+    )
+
+    page = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10")
+    by_text = {item["text"]: item for item in page["messages"]}
+    assert by_text["Reply 10s earlier"]["reply_preview"]["text"] == "Parent with later clock"
+    assert by_text["Reply to reused"]["reply_preview"]["text"] == "Reused parent"
+
+
+def test_reactions_attach_to_parent_even_days_later_and_respect_packet_id_reuse(
+    api: Api,
+) -> None:
+    store_channel(api.bench)
+    t0 = api.bench.clock.now
+    hear(api.bench, packet_id=9300, body="Original parent", received_at=t0)
+    # Two days later, someone reacts to the original parent, then packet_id 9300 is reused.
+    api.bench.clock.advance(2 * 86_400)
+    t1 = api.bench.clock.now
+    hear(api.bench, packet_id=9301, body="👍", reply_to=9300, tapback=True, received_at=t1)
+    api.bench.clock.advance(86_400)
+    t2 = api.bench.clock.now
+    hear(api.bench, packet_id=9300, body="Reused parent", payload="reused", received_at=t2)
+    hear(
+        api.bench,
+        packet_id=9302,
+        body="🔥",
+        reply_to=9300,
+        tapback=True,
+        received_at=t2 + timedelta(seconds=10),
+    )
+
+    # Default reactions=listed preserves legacy behavior (tapbacks in messages, reactions empty).
+    listed = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10")
+    assert len(listed["messages"]) == 4
+    assert all(item["reactions"] == [] for item in listed["messages"])
+
+    # reactions=attached excludes tapbacks from page count and attaches each to its exact parent.
+    attached = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10&reactions=attached")
+    assert len(attached["messages"]) == 2
+    by_text = {item["text"]: item for item in attached["messages"]}
+    assert [r["text"] for r in by_text["Original parent"]["reactions"]] == ["👍"]
+    assert [r["text"] for r in by_text["Reused parent"]["reactions"]] == ["🔥"]
+
+
+def test_before_and_after_cursors_survive_expired_boundary_row(api: Api) -> None:
+    store_channel(api.bench)
+    for idx in range(9):
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9500 + idx, body=f"msg {idx}")
+
+    # Walk three pages older through the HTTP API.
+    p1 = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=3&reactions=attached")
+    assert [m["text"] for m in p1["messages"]] == ["msg 8", "msg 7", "msg 6"]
+    assert p1["next_before"] is not None and p1["next_after"] is None
+
+    # Delete the boundary row (msg 6) to simulate 90-day retention expiration.
+    boundary_id = p1["messages"][-1]["id"]
+    api.bench.edit(
+        lambda session: (
+            session.execute(delete(MessageRow).where(MessageRow.id == boundary_id)) and None
+        )
+    )
+
+    p2 = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?limit=3&reactions=attached&before={p1['next_before']}"
+    )
+    assert [m["text"] for m in p2["messages"]] == ["msg 5", "msg 4", "msg 3"]
+    assert p2["next_before"] is not None and p2["next_after"] is not None
+
+    p3 = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?limit=3&reactions=attached&before={p2['next_before']}"
+    )
+    assert [m["text"] for m in p3["messages"]] == ["msg 2", "msg 1", "msg 0"]
+    assert p3["next_before"] is None and p3["next_after"] is not None
+
+    # Delete the boundary row of p3 (msg 2) and walk three pages newer via next_after.
+    p3_top_id = p3["messages"][0]["id"]
+    api.bench.edit(
+        lambda session: (
+            session.execute(delete(MessageRow).where(MessageRow.id == p3_top_id)) and None
+        )
+    )
+    n1 = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?limit=2&reactions=attached&after={p3['next_after']}"
+    )
+    assert [m["text"] for m in n1["messages"]] == ["msg 4", "msg 3"]
+    assert n1["next_after"] is not None
+    n2 = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?limit=2&reactions=attached&after={n1['next_after']}"
+    )
+    assert [m["text"] for m in n2["messages"]] == ["msg 7", "msg 5"]
+    assert n2["next_after"] is not None
+    n3 = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?limit=2&reactions=attached&after={n2['next_after']}"
+    )
+    assert [m["text"] for m in n3["messages"]] == ["msg 8"]
+    assert n3["next_after"] is None
+
+
+def test_legacy_message_id_before_cursor_still_works(api: Api) -> None:
+    store_channel(api.bench)
+    for idx in range(4):
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9520 + idx, body=f"legacy {idx}")
+    rows = messages(api.bench)
+    page = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=2&before={rows[2].id}")
+    assert [m["text"] for m in page["messages"]] == ["legacy 1", "legacy 0"]
+    # after requires an encoded cursor, not a legacy message ID.
+    bad = api.call("GET", f"/conversations/{CHANNEL_ID}/messages?after={rows[1].id}")
+    assert (bad.status_code, bad.json()["code"]) == (422, "invalid_page_cursor")
+
+
+def test_pages_count_only_messages_and_not_reactions(api: Api) -> None:
+    store_channel(api.bench)
+    for idx in range(10):
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9550 + idx, body=f"real {idx}")
+        for r in range(2):
+            api.bench.clock.advance(1)
+            hear(
+                api.bench,
+                packet_id=9600 + idx * 10 + r,
+                body="👍",
+                reply_to=9550 + idx,
+                tapback=True,
+            )
+    attached = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10&reactions=attached")
+    assert len(attached["messages"]) == 10
+    assert attached["next_before"] is None
+    assert all(len(m["reactions"]) == 2 for m in attached["messages"])
+
+    listed = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10&reactions=listed")
+    assert len(listed["messages"]) == 10
+    assert listed["next_before"] is not None
+    assert all(m["reactions"] == [] for m in listed["messages"])
+
+
+def test_around_pages_in_both_directions_without_gaps_or_duplicates(api: Api) -> None:
+    store_channel(api.bench)
+    for idx in range(15):
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9700 + idx, body=f"item {idx}")
+    api.bench.clock.advance(5)
+    hear(api.bench, packet_id=9799, body="👍", reply_to=9707, tapback=True)
+    rows = messages(api.bench)
+    real_rows = [r for r in rows if not r.tapback]
+    tap_row = next(r for r in rows if r.tapback)
+
+    # A tapback can never be an around target in either reactions mode.
+    for mode in ("listed", "attached"):
+        missing = api.call(
+            "GET", f"/conversations/{CHANNEL_ID}/messages?around={tap_row.id}&reactions={mode}"
+        )
+        assert (missing.status_code, missing.json()["code"]) == (404, "message_not_found")
+
+    target = real_rows[7]
+    center = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?around={target.id}&limit=3&reactions=attached"
+    )
+    assert center["anchor_id"] == target.id
+    assert [m["text"] for m in center["messages"]] == ["item 8", "item 7", "item 6"]
+    assert center["next_before"] is not None and center["next_after"] is not None
+
+    # Walk older to the beginning (3+ pages).
+    older_texts: list[str] = []
+    cursor = center["next_before"]
+    pages_older = 0
+    while cursor is not None:
+        page = api.get(
+            f"/conversations/{CHANNEL_ID}/messages?before={cursor}&limit=2&reactions=attached"
+        )
+        older_texts.extend(m["text"] for m in page["messages"])
+        cursor = page["next_before"]
+        pages_older += 1
+    assert pages_older == 3
+    assert older_texts == ["item 5", "item 4", "item 3", "item 2", "item 1", "item 0"]
+
+    # Walk newer to the live end (3+ pages).
+    newer_pages: list[list[str]] = []
+    cursor = center["next_after"]
+    while cursor is not None:
+        page = api.get(
+            f"/conversations/{CHANNEL_ID}/messages?after={cursor}&limit=2&reactions=attached"
+        )
+        newer_pages.append([m["text"] for m in page["messages"]])
+        cursor = page["next_after"]
+    assert len(newer_pages) == 3
+    newer_texts = [t for batch in reversed(newer_pages) for t in batch]
+    assert newer_texts == ["item 14", "item 13", "item 12", "item 11", "item 10", "item 9"]
+
+    combined = [*newer_texts, *[m["text"] for m in center["messages"]], *older_texts]
+    assert combined == [f"item {i}" for i in reversed(range(15))]
+
+    # Also works in listed mode.
+    listed_center = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?around={target.id}&limit=3&reactions=listed"
+    )
+    assert listed_center["anchor_id"] == target.id
+    assert target.id in [m["id"] for m in listed_center["messages"]]
+
+
+def test_anchor_unread_opens_at_first_unread_even_past_50_unread_and_falls_back_when_all_read(
+    api: Api,
+) -> None:
+    store_channel(api.bench)
+    for idx in range(70):
+        api.bench.clock.advance(5)
+        hear(api.bench, packet_id=9800 + idx, body=f"u {idx}")
+    rows = messages(api.bench)
+    assert (
+        api.call(
+            "PUT", f"/conversations/{CHANNEL_ID}/read", {"sequence": rows[9].sequence}
+        ).status_code
+        == 200
+    )
+
+    page = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?anchor=unread&limit=20&reactions=attached"
+    )
+    assert page["anchor_id"] == rows[10].id
+    assert page["first_unread_id"] == rows[10].id
+    assert page["next_before"] is not None and page["next_after"] is not None
+    # 5 read messages before m10 (m5..m9), m10 itself, and 14 newer unread (m11..m24).
+    assert [m["text"] for m in page["messages"]] == [f"u {i}" for i in reversed(range(5, 25))]
+
+    # Mark all read: anchor=unread falls back to latest.
+    assert (
+        api.call(
+            "PUT", f"/conversations/{CHANNEL_ID}/read", {"sequence": rows[-1].sequence}
+        ).status_code
+        == 200
+    )
+    fallback = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?anchor=unread&limit=20&reactions=attached"
+    )
+    assert fallback["anchor_id"] is None
+    assert fallback["first_unread_id"] is None
+    assert fallback["next_after"] is None
+    assert fallback["messages"][0]["text"] == "u 69"
+
+
+def test_mutually_exclusive_paging_parameters_return_422(api: Api) -> None:
+    store_channel(api.bench)
+    hear(api.bench, packet_id=9901, body="solo")
+    (row,) = messages(api.bench)
+    for query in (
+        f"before={row.id}&after={row.id}",
+        f"before={row.id}&around={row.id}",
+        f"after={row.id}&around={row.id}",
+        f"before={row.id}&anchor=latest",
+        f"around={row.id}&anchor=unread",
+    ):
+        res = api.call("GET", f"/conversations/{CHANNEL_ID}/messages?{query}")
+        assert (res.status_code, res.json()["code"]) == (422, "invalid_page_cursor"), query
+
+
+def test_empty_conversations_sort_after_active_and_list_paginates_without_gaps(api: Api) -> None:
+    keys = [ConversationKey.for_channel(NETWORK, name) for name in ("Alpha", "Beta", "Gamma")]
+    for idx, key in enumerate(keys):
+        store_channel(api.bench, key=key)
+        api.bench.clock.advance(60)
+        hear(api.bench, packet_id=9910 + idx, channel=key.channel, body=f"msg {idx}")
+    # Empty channels created after all active messages must still sort last.
+    api.bench.clock.advance(60)
+    empty_keys = [ConversationKey.for_channel(NETWORK, name) for name in ("QuietA", "QuietB")]
+    for key in empty_keys:
+        store_channel(api.bench, key=key, enabled=False)
+
+    seen_names: list[str] = []
+    pages = 0
+    cursor: str | None = None
+    while True:
+        suffix = f"&before={cursor}" if cursor is not None else ""
+        listed = api.get(f"/conversations?limit=2{suffix}")
+        assert listed["max_sequence"] > 0
+        seen_names.extend(item["channel"] for item in listed["conversations"])
+        pages += 1
+        cursor = listed["next_before"]
+        if cursor is None:
+            assert listed["truncated"] is False
+            break
+        assert listed["truncated"] is True
+    assert pages == 3
+    # Active conversations first (newest to oldest), then empty conversations.
+    assert seen_names[:3] == ["Gamma", "Beta", "Alpha"]
+    assert set(seen_names[3:]) == {"QuietA", "QuietB"}
+
+
+def test_catch_up_flags_report_peer_wrote_last_and_unread_replies_to_own_accurately(
+    api: Api,
+) -> None:
+    own = RADIO_NODES[RADIO_A]
+    # Direct conversation: own message, then peer replies to own, plus a tapback on own.
+    hear(api.bench, BROKER, sender=own, direct_to=SENDER, packet_id=9930, body="Own hello")
+    api.bench.clock.advance(10)
+    hear(
+        api.bench,
+        sender=SENDER,
+        direct_to=own,
+        packet_id=9931,
+        body="Peer reply to own",
+        reply_to=9930,
+    )
+    api.bench.clock.advance(10)
+    hear(
+        api.bench,
+        sender=SENDER,
+        direct_to=own,
+        packet_id=9932,
+        body="👍",
+        reply_to=9930,
+        tapback=True,
+    )
+    direct = api.conversation(DIRECT_ID)
+    direct_rows = [r for r in messages(api.bench, direct_key()) if not r.tapback]
+    assert direct["peer_wrote_last"] is True
+    assert direct["unread_replies_to_own"] == 1
+    assert direct["latest_sequence"] == direct_rows[-1].sequence
+
+    # Own reply clears peer_wrote_last while unread peer message remains.
+    api.bench.clock.advance(10)
+    hear(api.bench, BROKER, sender=own, direct_to=SENDER, packet_id=9933, body="Own follow-up")
+    assert api.conversation(DIRECT_ID)["peer_wrote_last"] is False
+
+    # Marking read clears unread_replies_to_own.
+    assert (
+        api.call(
+            "PUT",
+            f"/conversations/{DIRECT_ID}/read",
+            {"sequence": api.conversation(DIRECT_ID)["latest_sequence"]},
+        ).status_code
+        == 200
+    )
+    assert api.conversation(DIRECT_ID)["unread_replies_to_own"] == 0
+
+    # Channel conversation: peer replies to own (counts) and peer replies to peer (does not count).
+    store_channel(api.bench)
+    hear(api.bench, BROKER, sender=own, packet_id=9940, body="Own channel post")
+    api.bench.clock.advance(10)
+    hear(api.bench, sender=SENDER, packet_id=9941, body="Reply to own", reply_to=9940)
+    api.bench.clock.advance(10)
+    hear(api.bench, sender=SENDER + 1, packet_id=9942, body="Reply to peer", reply_to=9941)
+    ch = api.conversation(CHANNEL_ID)
+    assert ch["peer_wrote_last"] is False
+    assert ch["unread_replies_to_own"] == 1
+
+
+def test_unread_total_counts_beyond_page_limit_and_excludes_tapbacks(api: Api) -> None:
+    counts = [("Ch1", 2), ("Ch2", 3), ("Ch3", 4)]
+    pkt = 9950
+    for name, count in counts:
+        key = ConversationKey.for_channel(NETWORK, name)
+        store_channel(api.bench, key=key)
+        for _ in range(count):
+            api.bench.clock.advance(5)
+            hear(api.bench, packet_id=pkt, channel=name, body=f"msg {pkt}")
+            pkt += 1
+        # Add a tapback that must not count toward unread_total.
+        api.bench.clock.advance(1)
+        hear(api.bench, packet_id=pkt, channel=name, body="👍", reply_to=pkt - 1, tapback=True)
+        pkt += 1
+
+    listed = api.get("/conversations?limit=1")
+    assert len(listed["conversations"]) == 1
+    assert listed["truncated"] is True
+    assert listed["unread_total"] == 9
+    assert listed["max_sequence"] >= 9
+
+
+def test_mark_all_read_advances_monotonically_respects_up_to_sequence_and_announces(
+    api: Api,
+) -> None:
+    ch1 = ConversationKey.for_channel(NETWORK, "First")
+    ch2 = ConversationKey.for_channel(NETWORK, "Second")
+    store_channel(api.bench, key=ch1)
+    store_channel(api.bench, key=ch2)
+    hear(api.bench, packet_id=9970, channel="First", body="One")
+    hear(api.bench, packet_id=9971, channel="Second", body="Two")
+
+    listed = api.get("/conversations")
+    max_seq = listed["max_sequence"]
+    assert listed["unread_total"] == 2
+
+    # A new message arrives after the list was read.
+    api.bench.clock.advance(5)
+    hear(api.bench, packet_id=9972, channel="First", body="Three after load")
+    api.bench.project()
+    cursor_before = api.get("/snapshot")["messages_cursor"]
+
+    res = api.call("PUT", "/conversations/read", {"up_to_sequence": max_seq})
+    assert res.status_code == 200, res.text
+    assert res.json() == {"updated": 2, "read_sequence": max_seq}
+    api.bench.project()
+    assert api.get("/snapshot")["messages_cursor"] != cursor_before
+    # The message that arrived after max_seq remains unread.
+    assert api.get("/conversations")["unread_total"] == 1
+
+    # Repeating with an older sequence does nothing and never moves backward.
+    older = api.call("PUT", "/conversations/read", {"up_to_sequence": max_seq - 1})
+    assert older.status_code == 200 and older.json() == {"updated": 0, "read_sequence": 0}
+
+    # Unknown network_id returns 404.
+    unknown = api.call("PUT", "/conversations/read", {"network_id": "missing-net"})
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "network_not_found")
+
+    # Mark remaining unread without up_to_sequence.
+    final = api.call("PUT", "/conversations/read", {})
+    assert final.status_code == 200 and final.json()["updated"] == 1
+    assert api.get("/conversations")["unread_total"] == 0
+
+
+def test_search_matches_terms_filters_paginates_and_reports_unsearchable_coverage(
+    api: Api,
+) -> None:
+    api.bench.introduce(SENDER)
+    api.bench.introduce(SENDER + 1)
+    store_channel(api.bench)
+    unsearchable = ConversationKey.for_channel(NETWORK, "Beacon Test")
+    store_channel(api.bench, key=unsearchable, enabled=False)
+    hear(api.bench, packet_id=9810, channel="Beacon Test", body="bridge hidden")
+
+    t0 = api.bench.clock.now
+    hear(api.bench, sender=SENDER, packet_id=9811, body="Maple Creek bridge plank one")
+    api.bench.clock.advance(60)
+    hear(
+        api.bench,
+        sender=SENDER + 1,
+        packet_id=9812,
+        body="Checked maple creek bridge bolts",
+        reply_to=9811,
+    )
+    api.bench.clock.advance(60)
+    hear(
+        api.bench,
+        sender=SENDER,
+        direct_to=RADIO_NODES[RADIO_A],
+        packet_id=9813,
+        body="Direct bridge update for harbor",
+    )
+    api.bench.clock.advance(60)
+    t_end = api.bench.clock.now
+
+    # Multi-term case-insensitive AND search with pagination.
+    p1 = api.call("POST", "/messages/search", {"query": "MAPLE bridge", "limit": 1})
+    assert p1.status_code == 200, p1.text
+    d1 = p1.json()
+    assert d1["retention_days"] == 30
+    assert len(d1["hits"]) == 1
+    assert d1["hits"][0]["message"]["packet_id"] == 9812
+    assert d1["hits"][0]["message"]["reply_preview"]["text"] == "Maple Creek bridge plank one"
+    assert d1["hits"][0]["message"]["reactions"] == []
+    assert d1["hits"][0]["conversation_channel"] == "Fictional"
+    assert d1["next_before"] is not None
+    assert [c["channel"] for c in d1["unsearchable_channels"]] == ["Beacon Test"]
+    assert d1["unsearchable_channels_truncated"] is False
+    assert d1["missing_text_count"] == 1
+
+    p2 = api.call(
+        "POST",
+        "/messages/search",
+        {"query": "MAPLE bridge", "limit": 1, "before": d1["next_before"]},
+    )
+    assert p2.status_code == 200, p2.text
+    d2 = p2.json()
+    assert [h["message"]["packet_id"] for h in d2["hits"]] == [9811]
+    assert d2["next_before"] is None
+
+    # Filter by conversation_id, sender_id, and date range.
+    direct_only = api.call(
+        "POST",
+        "/messages/search",
+        {"query": "bridge", "conversation_id": DIRECT_ID},
+    )
+    assert direct_only.status_code == 200
+    assert [h["message"]["packet_id"] for h in direct_only.json()["hits"]] == [9813]
+    assert direct_only.json()["hits"][0]["conversation_kind"] == "direct"
+    assert len(direct_only.json()["hits"][0]["conversation_nodes"]) == 2
+    assert direct_only.json()["unsearchable_channels"] == []
+
+    by_sender = api.call("POST", "/messages/search", {"query": "bridge", "sender_id": SENDER_ID})
+    assert by_sender.status_code == 200
+    assert [h["message"]["packet_id"] for h in by_sender.json()["hits"]] == [9813, 9811]
+
+    by_date = api.call(
+        "POST",
+        "/messages/search",
+        {
+            "query": "",
+            "since": (t0 + timedelta(seconds=30)).isoformat(),
+            "until": t_end.isoformat(),
+        },
+    )
+    assert by_date.status_code == 200
+    assert [h["message"]["packet_id"] for h in by_date.json()["hits"]] == [9813, 9812]
+
+    # Validation and error codes.
+    unknown = api.call("POST", "/messages/search", {"query": "bridge", "conversation_id": "nope"})
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "conversation_not_found")
+    for bad_body, code in (
+        ({"query": "   "}, "invalid_search_query"),
+        ({"query": "x" * 121}, "invalid_search_query"),
+        ({"query": "a b c d e f g h i"}, "invalid_search_query"),
+        ({"query": "bad\x07query"}, "invalid_search_query"),
+        (
+            {"since": t_end.isoformat(), "until": t0.isoformat()},
+            "invalid_search_range",
+        ),
+    ):
+        res = api.call("POST", "/messages/search", bad_body)
+        assert (res.status_code, res.json()["code"]) == (422, code), bad_body
+
+
+def test_search_treats_percent_underscore_and_backslash_as_literal_characters(api: Api) -> None:
+    store_channel(api.bench)
+    samples = [
+        (9820, "Battery at 50% now"),
+        (9821, "Battery at 500 now"),
+        (9822, "file_name_1"),
+        (9823, "fileXnameX1"),
+        (9824, r"path\to\log"),
+        (9825, "pathtolog"),
+    ]
+    for pkt, body in samples:
+        api.bench.clock.advance(5)
+        hear(api.bench, packet_id=pkt, body=body)
+
+    for term, expected_pkt in (("50%", 9820), ("file_name", 9822), (r"path\to", 9824)):
+        res = api.call("POST", "/messages/search", {"query": term})
+        assert res.status_code == 200, res.text
+        assert [h["message"]["packet_id"] for h in res.json()["hits"]] == [expected_pkt], term
+
+
+def test_search_excludes_deleted_expired_unsaved_and_tapback_immediately(api: Api) -> None:
+    store_channel(api.bench)
+    hear(api.bench, packet_id=9830, body="Old lantern note")
+    api.bench.clock.advance(31 * 86_400)
+    # Even before maintenance sweeps message_text, 31-day-old text must not match.
+    hear(api.bench, packet_id=9831, body="Fresh lantern note")
+    hear(api.bench, packet_id=9832, body="lantern", reply_to=9831, tapback=True)
+
+    before_del = api.call("POST", "/messages/search", {"query": "lantern"})
+    assert before_del.status_code == 200
+    assert [h["message"]["packet_id"] for h in before_del.json()["hits"]] == [9831]
+
+    fresh_id = next(m.id for m in messages(api.bench) if m.packet_id == 9831)
+    assert api.call("DELETE", f"/messages/{fresh_id}/text").status_code == 204
+
+    after_del = api.call("POST", "/messages/search", {"query": "lantern"})
+    assert after_del.status_code == 200
+    assert after_del.json()["hits"] == []
+    assert after_del.json()["missing_text_count"] == 1

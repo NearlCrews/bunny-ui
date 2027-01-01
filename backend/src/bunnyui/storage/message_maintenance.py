@@ -19,7 +19,7 @@ from bunnyui.storage.message_tables import (
     MessageRow,
     MessageTextRow,
 )
-from sqlalchemy import Delete, delete, select, update
+from sqlalchemy import Delete, delete, func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -95,7 +95,8 @@ def _silent_conversations(now: datetime) -> Delete:
         select(ConversationRow.id)
         .where(
             ConversationRow.kind == ConversationKind.DIRECT,
-            ConversationRow.latest_at < now - MESSAGE_LIFETIME,
+            func.coalesce(ConversationRow.latest_at, ConversationRow.created_at)
+            < now - MESSAGE_LIFETIME,
             ~ConversationRow.store_text,
             ConversationRow.purged_before.is_(None),
             ~select(MessageRow.id).where(MessageRow.conversation_id == ConversationRow.id).exists(),

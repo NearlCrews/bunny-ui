@@ -34,6 +34,7 @@ from backend.tests.messages.support import (
     DIRECT_ID,
     SENTINEL,
     Api,
+    direct_key,
     hear,
     messages,
     node,
@@ -126,7 +127,7 @@ def test_a_message_is_in_its_conversation_from_the_start(api: Api) -> None:
     assert packet.decoded.payload.decode() == SENTINEL and packet.to == 0xFFFFFFFF
     # A broadcast has no node that could confirm it, so the radio must not ask for that.
     assert not packet.want_ack and not packet.pki_encrypted
-    assert latest(api)["delivery"]["state"] == "sent"
+    assert latest(api)["delivery"]["state"] == "dispatched"
 
 
 def test_a_copy_of_a_sent_message_joins_it(api: Api) -> None:
@@ -160,7 +161,7 @@ def test_a_direct_message_is_delivered_only_when_its_target_confirms(api: Api) -
     assert packet.pki_encrypted and packet.public_key == KEY
     # The radio reports that it repeated its own packet. The target said nothing.
     evidence(api.bench, command, EvidenceKind.ROUTING_ACK, OWN)
-    assert latest(api, DIRECT_ID)["delivery"]["state"] == "sent"
+    assert latest(api, DIRECT_ID)["delivery"]["state"] == "dispatched"
     evidence(api.bench, command, EvidenceKind.ROUTING_ACK, SENDER)
     assert latest(api, DIRECT_ID)["delivery"]["state"] == "delivered"
 
@@ -173,7 +174,7 @@ def test_silence_is_no_confirmation_and_never_a_failure(api: Api, direct: bool) 
     send(api, conversation)
     api.bench.end_period(claimed(api.bench))
     state = latest(api, conversation)["delivery"]["state"]
-    assert state == ("no_confirmation" if direct else "sent")
+    assert state == ("no_confirmation" if direct else "dispatched")
     assert api.bench.claim() is None
 
 
@@ -202,7 +203,7 @@ def test_a_retry_of_a_request_sends_nothing_again(api: Api) -> None:
     first = send(api, key=key).json()
     claimed(api.bench)
     again = send(api, key=key).json()
-    assert again["id"] == first["id"] and again["delivery"]["state"] == "sent"
+    assert again["id"] == first["id"] and again["delivery"]["state"] == "dispatched"
     assert len(api.bench.queued()) == len(messages(api.bench)) == 1
     open_direct(api)
     conflict = send(api, DIRECT_ID, key=key)
@@ -566,3 +567,397 @@ def test_a_number_that_a_node_uses_again_does_not_hide_its_new_message(api: Api)
     unnamed = replace(again, channel_name=None)
     with bench.session() as session:
         assert deleted_packets(session, (cached, late, again, unnamed)) == ({cached, late}, set())
+
+
+def test_messages_cursor_advances_on_message_read_delivery_evidence_and_restore(api: Api) -> None:
+    def cursor() -> str:
+        api.bench.project()
+        value = api.get("/snapshot")["messages_cursor"]
+        assert isinstance(value, str)
+        return value
+
+    open_direct(api)
+    c0 = cursor()
+    hear(api.bench, direct_to=OWN, body="Incoming")
+    c1 = cursor()
+    assert c1 != c0
+
+    seq = messages(api.bench, direct_key())[0].sequence
+    assert api.call("PUT", f"/conversations/{DIRECT_ID}/read", {"sequence": seq}).status_code == 200
+    c2 = cursor()
+    assert c2 != c1
+
+    assert send(api, DIRECT_ID, text="Outgoing").status_code == 202
+    c3 = cursor()
+    assert c3 != c2
+
+    command = claimed(api.bench)
+    c4 = cursor()
+    assert c4 != c3
+
+    # Inconclusive max_retransmit evidence keeps state dispatched, yet must advance messages_cursor.
+    assert command.dispatch is not None
+    api.bench.commands.add_evidence(
+        command.request.id,
+        CommandEvidence(
+            EvidenceKind.ROUTING_ERROR,
+            RADIO_A,
+            1,
+            NETWORK,
+            command.dispatch.packet_id,
+            node(OWN),
+            node(OWN),
+            api.bench.clock.now,
+            "live",
+            error_code="max_retransmit",
+        ),
+        api.bench.epoch,
+    )
+    c5 = cursor()
+    assert c5 != c4
+
+    # Pacing forecast change on a waiting message must also advance messages_cursor
+    # even when CommandRow.state stays queued.
+    assert send(api, DIRECT_ID, text="Waiting behind").status_code == 202
+    assert api.bench.claim() is None
+    api.bench.commands.add_evidence(
+        command.request.id,
+        CommandEvidence(
+            EvidenceKind.ROUTING_ERROR,
+            RADIO_A,
+            1,
+            NETWORK,
+            command.dispatch.packet_id,
+            node(OWN),
+            node(OWN),
+            api.bench.clock.now,
+            "live",
+            error_code="duty_cycle_limit",
+        ),
+        api.bench.epoch,
+    )
+    c6 = cursor()
+    assert c6 != c5
+    api.bench.clock.advance(1)
+    assert api.bench.claim() is None
+    c7 = cursor()
+    assert c7 != c6
+
+    old_epoch = api.bench.epoch
+    api.bench.restore(paused=False)
+    c8 = cursor()
+    assert c8.split(":")[0] == api.bench.epoch
+    assert api.bench.epoch != old_epoch
+
+
+def test_dispatched_and_broker_accepted_are_never_shown_as_sent(api: Api) -> None:
+    open_direct(api)
+    assert send(api, DIRECT_ID).status_code == 202
+    command = claimed(api.bench)
+    assert command.dispatch is not None
+    shown = latest(api, DIRECT_ID)
+    assert shown["packet_id"] == command.dispatch.packet_id
+    assert shown["delivery"]["state"] == "dispatched"
+    assert shown["delivery"]["earliest_send_at"] is None
+    assert shown["delivery"]["dispatched_at"] is not None
+    assert shown["delivery"]["response_deadline"] is not None
+    # Broker ack, self copy, MQTT copy, and self routing ack never prove RF transmission.
+    for kind, gateway, via_mqtt, origin in (
+        (EvidenceKind.BROKER_ACK, None, False, OWN),
+        (EvidenceKind.BROKER_COPY, node(OWN), False, OWN),
+        (EvidenceKind.BROKER_COPY, node(SENDER), True, OWN),
+        (EvidenceKind.ROUTING_ACK, None, False, OWN),
+    ):
+        api.bench.commands.add_evidence(
+            command.request.id,
+            CommandEvidence(
+                kind,
+                RADIO_A,
+                1,
+                NETWORK,
+                command.dispatch.packet_id,
+                node(origin),
+                node(SENDER if kind is EvidenceKind.BROKER_COPY else OWN),
+                api.bench.clock.now,
+                "live",
+                gateway_id=gateway,
+                via_mqtt=via_mqtt,
+            ),
+            api.bench.epoch,
+        )
+        assert latest(api, DIRECT_ID)["delivery"]["state"] == "dispatched"
+
+
+def test_sent_requires_transmit_report_gateway_handled_or_other_rf_reception(api: Api) -> None:
+    open_channel(api)
+    api.bench.introduce(SENDER)
+
+    # 1. TRANSMIT_REPORT promotes to sent and names the reporting source.
+    assert send(api, text="Report proof").status_code == 202
+    cmd1 = claimed(api.bench)
+    assert cmd1.dispatch is not None
+    assert latest(api)["delivery"]["state"] == "dispatched"
+    api.bench.commands.add_evidence(
+        cmd1.request.id,
+        CommandEvidence(
+            EvidenceKind.TRANSMIT_REPORT,
+            RADIO_A,
+            1,
+            NETWORK,
+            cmd1.dispatch.packet_id,
+            node(OWN),
+            "!ffffffff",
+            api.bench.clock.now,
+            "live",
+        ),
+        api.bench.epoch,
+    )
+    d1 = latest(api)["delivery"]
+    assert d1["state"] == "sent"
+    assert d1["evidence"][0]["kind"] == "transmit_report"
+    assert d1["evidence"][0]["source_name"] == f"Fictional {RADIO_A}"
+
+    # 2. Remote RF BROKER_COPY promotes to sent and names the uplinking gateway.
+    api.bench.clock.advance(60)
+    api.bench.report()
+    assert send(api, text="Gateway proof").status_code == 202
+    cmd2 = claimed(api.bench)
+    assert cmd2.dispatch is not None
+    api.bench.commands.add_evidence(
+        cmd2.request.id,
+        CommandEvidence(
+            EvidenceKind.BROKER_COPY,
+            RADIO_A,
+            1,
+            NETWORK,
+            cmd2.dispatch.packet_id,
+            node(OWN),
+            "!ffffffff",
+            api.bench.clock.now,
+            "live",
+            gateway_id=node(SENDER),
+            via_mqtt=False,
+        ),
+        api.bench.epoch,
+    )
+    d2 = latest(api)["delivery"]
+    assert d2["state"] == "sent"
+    assert d2["evidence"][0]["gateway_id"] == node(SENDER)
+    assert d2["evidence"][0]["gateway_name"] is not None
+
+    # 3. MQTT reception does not prove RF transmission; another RF source does.
+    api.bench.clock.advance(60)
+    api.bench.report()
+    assert send(api, text="RF proof").status_code == 202
+    cmd3 = claimed(api.bench)
+    assert cmd3.dispatch is not None
+    hear(api.bench, BROKER, body=None, sender=OWN, packet_id=cmd3.dispatch.packet_id)
+    assert latest(api)["delivery"]["state"] == "dispatched"
+    hear(api.bench, "radio-b", body=None, sender=OWN, packet_id=cmd3.dispatch.packet_id)
+    assert latest(api)["delivery"]["state"] == "sent"
+
+    # 4. Own radio echo (0 hops) proves nothing; own radio hearing >= 1 hop proves repeat.
+    api.bench.clock.advance(60)
+    api.bench.report()
+    assert send(api, text="Self hop proof").status_code == 202
+    cmd4 = claimed(api.bench)
+    assert cmd4.dispatch is not None
+    hear(
+        api.bench,
+        RADIO_A,
+        body=None,
+        sender=OWN,
+        packet_id=cmd4.dispatch.packet_id,
+        hop_start=3,
+        hop_limit=3,
+    )
+    assert latest(api)["delivery"]["state"] == "dispatched"
+    api.bench.clock.advance(60)
+    api.bench.report()
+    assert send(api, text="Self repeated").status_code == 202
+    cmd5 = claimed(api.bench)
+    assert cmd5.dispatch is not None
+    hear(
+        api.bench,
+        RADIO_A,
+        body=None,
+        sender=OWN,
+        packet_id=cmd5.dispatch.packet_id,
+        hop_start=3,
+        hop_limit=2,
+    )
+    assert latest(api)["delivery"]["state"] == "sent"
+
+    # 5. Conflicting payload reception never counts as transmission proof.
+    api.bench.clock.advance(60)
+    api.bench.report()
+    assert send(api, text="Conflict check").status_code == 202
+    cmd6 = claimed(api.bench)
+    assert cmd6.dispatch is not None
+    hear(
+        api.bench,
+        BROKER,
+        body="First",
+        payload="p1",
+        sender=OWN,
+        packet_id=cmd6.dispatch.packet_id,
+    )
+    hear(
+        api.bench,
+        "radio-b",
+        body="Different",
+        payload="p2",
+        sender=OWN,
+        packet_id=cmd6.dispatch.packet_id,
+    )
+    shown6 = latest(api)
+    assert shown6["conflicting"] is True
+    assert shown6["delivery"]["state"] == "dispatched"
+
+
+def test_channel_no_response_without_proof_stays_dispatched_and_with_proof_is_sent(
+    api: Api,
+) -> None:
+    open_channel(api)
+    assert send(api, text="No proof").status_code == 202
+    api.bench.end_period(claimed(api.bench))
+    assert latest(api)["delivery"]["state"] == "dispatched"
+
+    api.bench.clock.advance(60)
+    api.bench.report()
+    assert send(api, text="With proof").status_code == 202
+    cmd = claimed(api.bench)
+    assert cmd.dispatch is not None
+    hear(api.bench, "radio-b", body=None, sender=OWN, packet_id=cmd.dispatch.packet_id)
+    api.bench.end_period(cmd)
+    assert latest(api)["delivery"]["state"] == "sent"
+
+
+def test_delivery_exposes_timing_and_inconclusive_evidence_such_as_max_retransmit(
+    api: Api,
+) -> None:
+    open_direct(api)
+    assert send(api, DIRECT_ID, text="First").status_code == 202
+    first_cmd = claimed(api.bench)
+    assert first_cmd.dispatch is not None
+    assert send(api, DIRECT_ID, text="Second").status_code == 202
+    # Claim returns None due to radio pacing and records earliest_send_at on the waiting row.
+    assert api.bench.claim() is None
+    waiting_delivery = latest(api, DIRECT_ID)["delivery"]
+    assert waiting_delivery["state"] == "waiting"
+    assert waiting_delivery["queued_at"] is not None
+    assert waiting_delivery["earliest_send_at"] is not None
+    assert waiting_delivery["dispatched_at"] is None
+    assert waiting_delivery["response_deadline"] is None
+
+    # After dispatch, earliest_send_at becomes null even though the row retains its old value.
+    api.bench.clock.advance(60)
+    api.bench.report()
+    second_cmd = claimed(api.bench)
+    assert second_cmd.dispatch is not None
+    dispatched_delivery = latest(api, DIRECT_ID)["delivery"]
+    assert dispatched_delivery["state"] == "dispatched"
+    assert dispatched_delivery["earliest_send_at"] is None
+    assert dispatched_delivery["dispatched_at"] is not None
+    assert dispatched_delivery["response_deadline"] is not None
+
+    # Inconclusive max_retransmit stays in evidence without refusing the message.
+    api.bench.commands.add_evidence(
+        second_cmd.request.id,
+        CommandEvidence(
+            EvidenceKind.ROUTING_ERROR,
+            RADIO_A,
+            1,
+            NETWORK,
+            second_cmd.dispatch.packet_id,
+            node(OWN),
+            node(OWN),
+            api.bench.clock.now,
+            "live",
+            error_code="max_retransmit",
+        ),
+        api.bench.epoch,
+    )
+    with_ev = latest(api, DIRECT_ID)["delivery"]
+    assert with_ev["state"] == "dispatched" and with_ev["reason"] is None
+    assert len(with_ev["evidence"]) == 1
+    ev = with_ev["evidence"][0]
+    assert (ev["kind"], ev["error_code"], ev["self_origin"], ev["source_id"]) == (
+        "routing_error",
+        "max_retransmit",
+        True,
+        RADIO_A,
+    )
+
+
+def test_can_cancel_matches_cancel_endpoint_for_owner_other_sender_rule_and_app(api: Api) -> None:
+    open_channel(api)
+    sender_a = api.credential("messages:send", "messages:read")
+    sender_b = api.credential("messages:send", "messages:read")
+    reader_only = api.credential("messages:read")
+    value = {"source_id": RADIO_A, "text": "From A", "epoch": api.bench.epoch}
+    sent_a = api.call("POST", f"/conversations/{CHANNEL_ID}/messages", value, headers=sender_a)
+    assert sent_a.status_code == 202
+    assert sent_a.json()["delivery"]["can_cancel"] is True
+
+    # Rule message waiting in queue.
+    api.bench.enable(message_rule())
+    hear(api.bench, body="ping")
+    api.bench.settle()
+
+    # App message waiting in queue.
+    def add_vn(session: Any) -> None:
+        session.add(
+            VirtualNodeRow(
+                id="endpoint", revision=1, name="Fictional", source_id=RADIO_A, port=4403,
+                enabled=True, lan=False, tailnet=False, max_sessions=8, can_send=True,
+                created_at=api.bench.clock.now, updated_at=api.bench.clock.now,
+            )
+        )  # fmt: skip
+
+    api.bench.edit(add_vn)
+    req = app_request(api.bench)
+    api.bench.commands.submit(req, "virtual-node:endpoint", req.id, api.bench.epoch)
+
+    def by_origin(headers: dict[str, str] | None) -> dict[str, dict[str, Any]]:
+        items = api.get(f"/conversations/{CHANNEL_ID}/messages", headers=headers)["messages"]
+        return {item["origin"]: item["delivery"] for item in items if item["delivery"] is not None}
+
+    owner_map = by_origin(None)
+    a_map = by_origin(sender_a)
+    b_map = by_origin(sender_b)
+    r_map = by_origin(reader_only)
+
+    assert all(owner_map[origin]["can_cancel"] is True for origin in ("web", "rule", "app"))
+    assert a_map["web"]["can_cancel"] is True
+    assert a_map["rule"]["can_cancel"] is False
+    assert a_map["app"]["can_cancel"] is False
+    assert all(b_map[origin]["can_cancel"] is False for origin in ("web", "rule", "app"))
+    assert all(r_map[origin]["can_cancel"] is False for origin in ("web", "rule", "app"))
+
+    # Verify HTTP cancel endpoint agrees with can_cancel.
+    for origin in ("rule", "app"):
+        cmd_id = a_map[origin]["command_id"]
+        assert api.call("POST", f"/commands/{cmd_id}/cancel", headers=sender_a).status_code == 403
+    web_cmd = a_map["web"]["command_id"]
+    assert api.call("POST", f"/commands/{web_cmd}/cancel", headers=sender_b).status_code == 403
+    assert api.call("POST", f"/commands/{web_cmd}/cancel", headers=sender_a).status_code == 200
+
+
+def test_send_normalizes_crlf_and_cr_while_still_rejecting_tabs_and_nulls(api: Api) -> None:
+    open_channel(api)
+    key = str(uuid4())
+    first = send(api, text="line one\r\nline two\rline three", key=key)
+    assert first.status_code == 202, first.text
+    assert first.json()["text"] == "line one\nline two\nline three"
+    retry = send(api, text="line one\nline two\nline three", key=key)
+    assert retry.status_code == 202 and retry.json()["id"] == first.json()["id"]
+
+    hear(api.bench)
+    reply_id = messages(api.bench)[-1].id
+    for bad_tap in ("👍\r\n👍", "👍\r👍"):
+        res = send(api, text=bad_tap, reply_to=reply_id, tapback=True)
+        assert (res.status_code, res.json()["code"]) == (422, "invalid_tapback")
+    for bad_text in ("a\tb", "a\0b"):
+        res = send(api, text=bad_text)
+        assert (res.status_code, res.json()["code"]) == (422, "invalid_message_text")

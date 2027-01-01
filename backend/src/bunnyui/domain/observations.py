@@ -145,6 +145,7 @@ class Snapshot:
     # None means not reported. It does not mean that every list is complete.
     bounds: SnapshotBounds | None = None
     rule_sent_at: datetime | None = None
+    messages_cursor: str | None = None
 
     def __post_init__(self) -> None:
         require_utc(self.occurred_at)

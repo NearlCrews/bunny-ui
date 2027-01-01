@@ -84,11 +84,14 @@ MAX_QUEUED_TRANSITIONS = 100
 
 def _emit(session: Session, state: RuntimeState, kind: str, payload: EventData) -> None:
     state.sequence += 1
+    public_kind = public_event_kind(kind)
+    if public_kind == MESSAGES_CHANGED:
+        state.messages_sequence += 1
     session.add(
         UIEvent(
             epoch=state.epoch,
             sequence=state.sequence,
-            kind=public_event_kind(kind),
+            kind=public_kind,
             permission_scope="observe:read",
             occurred_at=utc_now(),
             payload=payload,
@@ -506,6 +509,7 @@ class Projector:
                     raise RuntimeError("foundation state is missing")
                 state.epoch = uuid4()
                 state.sequence = 0
+                state.messages_sequence = 0
                 state.retained_from = 1
                 state.transmissions_paused = True
                 # A restored copy must not bring back permission to change a radio.

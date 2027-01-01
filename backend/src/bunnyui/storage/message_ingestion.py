@@ -204,7 +204,8 @@ def ensure_conversation(session: Session, key: ConversationKey, at: datetime) ->
             second_node_id=second,
             store_text=False,
             revision=0,
-            latest_at=at,
+            created_at=at,
+            latest_at=None,
         )
         .on_conflict_do_nothing()
         .returning(ConversationRow.id)
@@ -339,6 +340,7 @@ def _record(
     if content is not None and state != TextState.STORED:
         content = replace(content, body=None)
     if message is None:
+        is_tapback = content is not None and content.tapback
         message = MessageRow(
             id=str(uuid7()),
             conversation_id=conversation.id,
@@ -348,13 +350,15 @@ def _record(
             at=at,
             origin=MessageOrigin.RADIO if provenance is None else MessageOrigin.DECODING,
             outgoing=outgoing,
-            counts_as_unread=row.counts_as_traffic and not outgoing and provenance is None,
+            counts_as_unread=(
+                row.counts_as_traffic and not outgoing and provenance is None and not is_tapback
+            ),
             text_state=TextState.UNAVAILABLE if state == TextState.STORED else state,
             fingerprint=observation.fingerprint,
             fingerprint_kind=observation.fingerprint_kind,
             conflicting=False,
             reply_to=content.reply_to if content is not None else None,
-            tapback=content is not None and content.tapback,
+            tapback=is_tapback,
             verified=content is not None and content.verified,
             receptions=[_reception(row, observation)],
             decoded_by=provenance,
@@ -383,7 +387,12 @@ def _record(
             message.decoded_by = provenance
             if provenance is not None:
                 message.counts_as_unread = False
-    conversation.latest_at = max(conversation.latest_at, message.at)
+    if not message.tapback:
+        conversation.latest_at = (
+            message.at
+            if conversation.latest_at is None
+            else max(conversation.latest_at, message.at)
+        )
     session.info[_CHANGED] = True
     return gained
 
@@ -495,9 +504,11 @@ def _join(
         message.verified = message.verified or content.verified
         if message.reply_to is None:
             message.reply_to, message.tapback = content.reply_to, content.tapback
+    if message.tapback:
+        message.counts_as_unread = False
     if received_first:
         message.at = row.received_at
-    if row.counts_as_traffic and not message.outgoing and not decoded:
+    if row.counts_as_traffic and not message.outgoing and not decoded and not message.tapback:
         message.counts_as_unread = True
     if len(message.receptions) < MAX_RECEPTIONS and all(
         item["source_id"] != row.source_id for item in message.receptions

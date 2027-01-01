@@ -1422,6 +1422,10 @@ export type Conversation = {
      */
     latest_at: string | null;
     /**
+     * Latest Sequence
+     */
+    latest_sequence: number;
+    /**
      * Network Id
      */
     network_id: string;
@@ -1429,6 +1433,10 @@ export type Conversation = {
      * Nodes
      */
     nodes: Array<MessageNode>;
+    /**
+     * Peer Wrote Last
+     */
+    peer_wrote_last: boolean;
     /**
      * Read Sequence
      */
@@ -1445,6 +1453,10 @@ export type Conversation = {
      * Unread
      */
     unread: number;
+    /**
+     * Unread Replies To Own
+     */
+    unread_replies_to_own: number;
 };
 
 /**
@@ -1461,6 +1473,14 @@ export type ConversationList = {
      */
     conversations: Array<Conversation>;
     /**
+     * Max Sequence
+     */
+    max_sequence: number;
+    /**
+     * Next Before
+     */
+    next_before: string | null;
+    /**
      * Policies
      */
     policies: Array<MessagePolicy>;
@@ -1472,6 +1492,10 @@ export type ConversationList = {
      * Truncated
      */
     truncated: boolean;
+    /**
+     * Unread Total
+     */
+    unread_total: number;
 };
 
 /**
@@ -1705,11 +1729,55 @@ export type DecodingJobs = {
 export type DecodingState = 'running' | 'stopped' | 'finished' | 'failed';
 
 /**
+ * DeliveryEvidence
+ *
+ * One sanitized command observation shown in delivery history.
+ */
+export type DeliveryEvidence = {
+    /**
+     * At
+     */
+    at: string;
+    /**
+     * Error Code
+     */
+    error_code: string | null;
+    /**
+     * Gateway Id
+     */
+    gateway_id: string | null;
+    /**
+     * Gateway Name
+     */
+    gateway_name: string | null;
+    /**
+     * Kind
+     */
+    kind: 'broker_ack' | 'broker_copy' | 'transmit_report' | 'routing_ack' | 'routing_error';
+    /**
+     * Self Origin
+     */
+    self_origin: boolean;
+    /**
+     * Source Id
+     */
+    source_id: string;
+    /**
+     * Source Name
+     */
+    source_name: string | null;
+    /**
+     * Via Mqtt
+     */
+    via_mqtt: boolean;
+};
+
+/**
  * DeliveryState
  *
  * What is known about a message that left, or did not leave, through BunnyUI.
  */
-export type DeliveryState = 'waiting' | 'sent' | 'delivered' | 'no_confirmation' | 'refused' | 'unknown' | 'expired' | 'canceled';
+export type DeliveryState = 'waiting' | 'dispatched' | 'sent' | 'delivered' | 'no_confirmation' | 'refused' | 'unknown' | 'expired' | 'canceled';
 
 export type DetailRow = WorkspaceNode | Traffic | WorkspaceLink | Reception;
 
@@ -2823,6 +2891,34 @@ export type Login = {
 };
 
 /**
+ * MarkAllReadInput
+ */
+export type MarkAllReadInput = {
+    /**
+     * Network Id
+     */
+    network_id?: string | null;
+    /**
+     * Up To Sequence
+     */
+    up_to_sequence?: number | null;
+};
+
+/**
+ * MarkAllReadResult
+ */
+export type MarkAllReadResult = {
+    /**
+     * Read Sequence
+     */
+    read_sequence: number;
+    /**
+     * Updated
+     */
+    updated: number;
+};
+
+/**
  * MeshCoreSettings
  */
 export type MeshCoreSettings = {
@@ -2982,9 +3078,18 @@ export type Message = {
      */
     outgoing: boolean;
     /**
+     * Packet Id
+     */
+    packet_id: number | null;
+    /**
+     * Reactions
+     */
+    reactions: Array<MessageReaction>;
+    /**
      * Receptions
      */
     receptions: Array<MessageReception>;
+    reply_preview: ReplyPreview | null;
     /**
      * Reply To
      */
@@ -3038,6 +3143,10 @@ export type MessageDecoding = {
  */
 export type MessageDelivery = {
     /**
+     * Can Cancel
+     */
+    can_cancel: boolean;
+    /**
      * Changed At
      */
     changed_at: string;
@@ -3046,9 +3155,29 @@ export type MessageDelivery = {
      */
     command_id: string;
     /**
+     * Dispatched At
+     */
+    dispatched_at: string | null;
+    /**
+     * Earliest Send At
+     */
+    earliest_send_at: string | null;
+    /**
+     * Evidence
+     */
+    evidence: Array<DeliveryEvidence>;
+    /**
+     * Queued At
+     */
+    queued_at: string;
+    /**
      * Reason
      */
     reason: string | null;
+    /**
+     * Response Deadline
+     */
+    response_deadline: string | null;
     /**
      * Source Id
      */
@@ -3088,14 +3217,26 @@ export type MessageOrigin = 'radio' | 'web' | 'app' | 'rule' | 'decoding';
 /**
  * MessagePage
  *
- * Messages from newest to oldest. Pass `next_before` back to continue.
+ * Messages from newest to oldest. Pass `next_before` or `next_after` back to continue.
  */
 export type MessagePage = {
+    /**
+     * Anchor Id
+     */
+    anchor_id: string | null;
     conversation: Conversation;
+    /**
+     * First Unread Id
+     */
+    first_unread_id: string | null;
     /**
      * Messages
      */
     messages: Array<Message>;
+    /**
+     * Next After
+     */
+    next_after: string | null;
     /**
      * Next Before
      */
@@ -3178,6 +3319,55 @@ export type MessageRadio = {
 };
 
 /**
+ * MessageReaction
+ *
+ * One reaction attached to its parent message.
+ */
+export type MessageReaction = {
+    /**
+     * At
+     */
+    at: string;
+    /**
+     * Conflicting
+     */
+    conflicting: boolean;
+    decoding: MessageDecoding | null;
+    delivery: MessageDelivery | null;
+    /**
+     * Id
+     */
+    id: string;
+    origin: MessageOrigin;
+    /**
+     * Outgoing
+     */
+    outgoing: boolean;
+    /**
+     * Packet Id
+     */
+    packet_id: number | null;
+    /**
+     * Receptions
+     */
+    receptions: Array<MessageReception>;
+    sender: MessageNode;
+    /**
+     * Sequence
+     */
+    sequence: number;
+    /**
+     * Text
+     */
+    text: string | null;
+    text_state: TextState;
+    /**
+     * Verified
+     */
+    verified: boolean;
+};
+
+/**
  * MessageReception
  */
 export type MessageReception = {
@@ -3213,6 +3403,94 @@ export type MessageReception = {
      * Via Mqtt
      */
     via_mqtt: boolean;
+};
+
+/**
+ * MessageSearchHit
+ */
+export type MessageSearchHit = {
+    /**
+     * Conversation Channel
+     */
+    conversation_channel: string | null;
+    /**
+     * Conversation Everyone
+     */
+    conversation_everyone: boolean;
+    /**
+     * Conversation Id
+     */
+    conversation_id: string;
+    conversation_kind: ConversationKind;
+    /**
+     * Conversation Nodes
+     */
+    conversation_nodes: Array<MessageNode>;
+    message: Message;
+};
+
+/**
+ * MessageSearchInput
+ */
+export type MessageSearchInput = {
+    /**
+     * Before
+     */
+    before?: string | null;
+    /**
+     * Conversation Id
+     */
+    conversation_id?: string | null;
+    /**
+     * Limit
+     */
+    limit?: number;
+    /**
+     * Query
+     */
+    query?: string;
+    /**
+     * Sender Id
+     */
+    sender_id?: string | null;
+    /**
+     * Since
+     */
+    since?: string | null;
+    /**
+     * Until
+     */
+    until?: string | null;
+};
+
+/**
+ * MessageSearchPage
+ */
+export type MessageSearchPage = {
+    /**
+     * Hits
+     */
+    hits: Array<MessageSearchHit>;
+    /**
+     * Missing Text Count
+     */
+    missing_text_count: number;
+    /**
+     * Next Before
+     */
+    next_before: string | null;
+    /**
+     * Retention Days
+     */
+    retention_days: number;
+    /**
+     * Unsearchable Channels
+     */
+    unsearchable_channels: Array<UnsearchableChannel>;
+    /**
+     * Unsearchable Channels Truncated
+     */
+    unsearchable_channels_truncated: boolean;
 };
 
 /**
@@ -5225,6 +5503,32 @@ export type ReplyActionOutput = {
 };
 
 /**
+ * ReplyPreview
+ *
+ * Summary of the parent message that a reply answers, without leaking deleted text.
+ */
+export type ReplyPreview = {
+    /**
+     * At
+     */
+    at: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Outgoing
+     */
+    outgoing: boolean;
+    sender: MessageNode;
+    /**
+     * Text
+     */
+    text: string | null;
+    text_state: TextState;
+};
+
+/**
  * RequestAction
  */
 export type RequestActionInput = {
@@ -6621,6 +6925,10 @@ export type Snapshot = {
      */
     links: Array<Link>;
     /**
+     * Messages Cursor
+     */
+    messages_cursor?: string | null;
+    /**
      * Nodes
      */
     nodes: Array<ListedNode>;
@@ -7921,6 +8229,28 @@ export type TurnView = {
  * Unit
  */
 export type Unit = 'count' | 'dB' | 'ratio' | 'per hour' | 'h' | 'km' | 'degC' | '%' | 'hPa' | 'm/s' | 'mm' | 'W/m2';
+
+/**
+ * UnsearchableChannel
+ */
+export type UnsearchableChannel = {
+    /**
+     * Channel
+     */
+    channel: string;
+    /**
+     * Everyone
+     */
+    everyone: boolean;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Network Id
+     */
+    network_id: string;
+};
 
 /**
  * Unsupported
@@ -11352,7 +11682,16 @@ export type CancelApiV1CommandsCommandIdCancelPostResponse = CancelApiV1Commands
 export type ConversationsApiV1ConversationsGetData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Before
+         */
+        before?: string | null;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
     url: '/api/v1/conversations';
 };
 
@@ -11463,6 +11802,63 @@ export type OpenDirectApiV1ConversationsPostResponses = {
 
 export type OpenDirectApiV1ConversationsPostResponse = OpenDirectApiV1ConversationsPostResponses[keyof OpenDirectApiV1ConversationsPostResponses];
 
+export type ReadAllApiV1ConversationsReadPutData = {
+    body: MarkAllReadInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/conversations/read';
+};
+
+export type ReadAllApiV1ConversationsReadPutErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type ReadAllApiV1ConversationsReadPutError = ReadAllApiV1ConversationsReadPutErrors[keyof ReadAllApiV1ConversationsReadPutErrors];
+
+export type ReadAllApiV1ConversationsReadPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: MarkAllReadResult;
+};
+
+export type ReadAllApiV1ConversationsReadPutResponse = ReadAllApiV1ConversationsReadPutResponses[keyof ReadAllApiV1ConversationsReadPutResponses];
+
 export type PageApiV1ConversationsConversationIdMessagesGetData = {
     body?: never;
     path: {
@@ -11477,9 +11873,25 @@ export type PageApiV1ConversationsConversationIdMessagesGetData = {
          */
         before?: string | null;
         /**
+         * After
+         */
+        after?: string | null;
+        /**
+         * Around
+         */
+        around?: string | null;
+        /**
+         * Anchor
+         */
+        anchor?: 'latest' | 'unread' | null;
+        /**
          * Limit
          */
         limit?: number;
+        /**
+         * Reactions
+         */
+        reactions?: 'listed' | 'attached';
     };
     url: '/api/v1/conversations/{conversation_id}/messages';
 };
@@ -13364,6 +13776,63 @@ export type DeleteAllTextApiV1MessageTextDeleteResponses = {
 };
 
 export type DeleteAllTextApiV1MessageTextDeleteResponse = DeleteAllTextApiV1MessageTextDeleteResponses[keyof DeleteAllTextApiV1MessageTextDeleteResponses];
+
+export type SearchApiV1MessagesSearchPostData = {
+    body: MessageSearchInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/messages/search';
+};
+
+export type SearchApiV1MessagesSearchPostErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type SearchApiV1MessagesSearchPostError = SearchApiV1MessagesSearchPostErrors[keyof SearchApiV1MessagesSearchPostErrors];
+
+export type SearchApiV1MessagesSearchPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: MessageSearchPage;
+};
+
+export type SearchApiV1MessagesSearchPostResponse = SearchApiV1MessagesSearchPostResponses[keyof SearchApiV1MessagesSearchPostResponses];
 
 export type DeleteMessageApiV1MessagesMessageIdTextDeleteData = {
     body?: never;
