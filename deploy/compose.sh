@@ -9,6 +9,9 @@ Usage: deploy/compose.sh [COMMAND]
   up [OPTIONS]        Start BunnyUI. The first start gets the newest release. The default.
                         --usb        Find and use radios on a USB cable. Remembered.
                         --bluetooth  Find and use Bluetooth radios too. Remembered.
+                        --phones ADDRESS  Let the Meshtastic app on phones in your home network
+                                     connect, at this address of this computer. Remembered.
+                                     "--phones off" ends it.
                         --build      Build this checkout instead.
   update              Get the newest release and start it. If that fails, BunnyUI returns to
                       the version and the data from before.
@@ -41,12 +44,26 @@ fail() {
     exit 1
 }
 
+# The address of this computer on the network that leads to the internet. Nothing is sent.
+home_address() {
+    ip -4 -o route get 192.0.2.1 2>/dev/null | sed -n 's/^.* src \([0-9.]*\).*$/\1/p'
+}
+
+suggest_phones() {
+    local address
+    address=$(home_address) || address=
+    fail "Choose the address of this computer on your home network, for example: up --phones ${address:-192.168.1.20}"
+}
+
 command=${1:-up}
 if (( $# )); then shift; fi
 arguments=("$@")
 build_checkout=false
 usb=false
 bluetooth=false
+phones=
+# Whether this start leaves out the port for phones.
+phones_wait=false
 save_first=true
 # Whether this start finishes an update.
 finishing=false
@@ -56,6 +73,11 @@ while (( $# )); do
         up:--build) build_checkout=true ;;
         up:--usb) usb=true ;;
         up:--bluetooth) usb=true bluetooth=true ;;
+        up:--phones)
+            phones=${2:-}
+            [[ -n $phones && $phones != -* ]] || suggest_phones
+            shift
+            ;;
         restore:--no-backup) save_first=false ;;
         *) break ;;
     esac
@@ -64,7 +86,7 @@ done
 if [[ $command == up ]]; then
     for argument in "$@"; do
         case "$argument" in
-            --build | --usb | --bluetooth) fail "Put $argument directly after $command." ;;
+            --build | --usb | --bluetooth | --phones) fail "Put $argument directly after $command." ;;
         esac
     done
 fi
@@ -87,7 +109,7 @@ export BUNNY_UI_FIXTURE_MODE=${BUNNY_UI_FIXTURE_MODE:-false}
 # Two small files in the state directory remember what the person chose (settings) and
 # which version made the data (installed). They hold NAME=value lines and never run as a script.
 settings_names=(BUNNY_UI_APP_PORT BUNNY_UI_PUBLIC_ORIGIN BUNNY_UI_TRUSTED_PROXY_IPS
-    BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID)
+    BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID BUNNY_UI_VIRTUAL_NODE_PORT)
 # The others hold the version of the containers, of a backup, and from before this start.
 declare -A settings=() installed=() running=() version=() previous=() pending=() journal=()
 
@@ -105,10 +127,12 @@ update_format=1
 # The form that a value must have. An unknown name has none.
 value_pattern() {
     case "$1" in
-        BUNNY_UI_APP_PORT) printf '^[1-9][0-9]{0,4}$' ;;
+        BUNNY_UI_APP_PORT | BUNNY_UI_VIRTUAL_NODE_PORT) printf '^[1-9][0-9]{0,4}$' ;;
         BUNNY_UI_PUBLIC_ORIGIN) printf '^https?://[][A-Za-z0-9.:-]+/?$' ;;
         BUNNY_UI_TRUSTED_PROXY_IPS) printf '^(host|[0-9A-Fa-f.:/, ]+)$' ;;
         BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID) printf '^[A-Za-z0-9._:-]{1,128}$' ;;
+        # An address that only a home network has.
+        phones) printf '^(10\.[0-9]{1,3}|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]{1,3}\.[0-9]{1,3}$' ;;
         commit | from) printf '^[0-9a-f]{40,64}$' ;;
         format) printf '^[0-9]{1,4}$' ;;
         stage) printf '^[013]$' ;;
@@ -211,6 +235,9 @@ adopt_settings() {
     protect_origin
 }
 
+if [[ -n $phones && $phones != off && ! $phones =~ $(value_pattern phones) ]]; then
+    fail "$phones is not an address of a home network, such as 192.168.1.20. Nothing has changed."
+fi
 load_settings
 read_values "$state/installed" installed
 
@@ -282,6 +309,34 @@ choose_radios() {
     fi
 }
 
+# Only the option opens a port to other devices, so an address from the shell does not count.
+choose_phones() {
+    unset BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS
+    [[ -n ${settings[phones]:-} && $phones_wait == false ]] || return 0
+    export BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS=${settings[phones]}
+    compose+=(--file "$deploy_dir/compose.virtual-node.yaml" --file "$deploy_dir/compose.install-phones.yaml")
+}
+
+# Whether this computer has an address, as far as it can tell.
+has_address() { # ADDRESS
+    local addresses
+    addresses=$(ip -4 -o addr show 2>/dev/null) || return 0
+    grep -q " inet ${1//./\\.}[ /]" <<< "$addresses"
+}
+
+# Docker cannot start with an address that this computer does not have. Refuse a new one. A router
+# can change one that worked, and then only the phones wait, and everything else starts.
+check_phones() {
+    phones_wait=false
+    [[ -n ${settings[phones]:-} ]] && ! has_address "${settings[phones]}" || return 0
+    [[ -z $phones ]] || fail "This computer does not have the address $phones. Nothing has changed."
+    phones_wait=true
+    # The start at the end of an update says it.
+    [[ $command == update ]] ||
+        printf 'Warning: this computer does not have the address %s now, so phones cannot connect. To choose another one, run: %s up --phones ADDRESS   To end this, run: %s up --phones off\n' \
+            "${settings[phones]}" "$self" "$self" >&2
+}
+
 # A proxy on this computer reaches the app from the gateway of its network. Docker can choose
 # another address after a stop, so the word stays in the settings and the address does not.
 find_proxy() {
@@ -301,6 +356,7 @@ configure() {
     choose_app
     choose_publisher
     choose_radios
+    choose_phones
     find_proxy
 }
 
@@ -750,7 +806,8 @@ start() {
         fi
         fail "$reason To return to the version and the data from before, run: $back"
     fi
-    if ! start_services "$@"; then
+    # A service that is no longer wanted goes, and its port with it.
+    if ! start_services --remove-orphans "$@"; then
         reason='BunnyUI did not start. The lines above say why. If its port is already taken, set another one, such as BUNNY_UI_APP_PORT=4190, and start again.'
         if is_other_version && way_back; then
             reason+=" To return to the version from before, run: $back"
@@ -1081,6 +1138,7 @@ update() {
     name=${BUNNY_UI_PUBLISHER_IMAGE:-}
     unset BUNNY_UI_IMAGE BUNNY_UI_PUBLISHER_IMAGE
     get_image "${installed[app]}"
+    check_phones
     configure
     copy_values installed previous
     if [[ -n ${BUNNY_UI_INSTALL_PUBLISHER_IMAGE:-} ]]; then get_image "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE"; fi
@@ -1230,6 +1288,7 @@ restore() { # BACKUP
     copy_values installed previous
     if [[ -d $source ]]; then use_backup_version "$source"; fi
     printf 'Restore only a file that you made. It can change everything in BunnyUI.\n'
+    check_phones
     configure
     note_running
     get_images
@@ -1298,6 +1357,12 @@ case "$command" in
         check_fixture_mode
         reject_pending_restore
         adopt_settings
+        if [[ $phones == off ]]; then
+            unset 'settings[phones]'
+        elif [[ -n $phones ]]; then
+            settings[phones]=$phones
+        fi
+        check_phones
         load_journal
         if [[ -n ${installed[app]:-} ]] && ! has_database; then
             fail "The database of this installation is missing, and a start would make an empty one. Does Docker use another context? To begin again without the old data, remove $state/installed"
@@ -1328,6 +1393,11 @@ case "$command" in
             printf 'To return to the version from before, run: %s\n' "$back"
         elif [[ -n ${previous[app]:-} && -z ${BUNNY_UI_IMAGE:-} && $build_checkout == false ]]; then
             printf 'The version has not changed. To get the newest one, run: %s update\n' "$self"
+        fi
+        if [[ -n $phones && $phones != off ]]; then
+            port=${BUNNY_UI_VIRTUAL_NODE_PORT:-4403}
+            printf 'Warning: port %s on %s has no password and no encryption. While a phone connection is on, every device on this network can read the messages and channel keys of the radio, and send as the radio. Never forward this port from the internet.\n' "$port" "$phones"
+            printf 'Next: open Settings, Phone app, and turn on your radio. In the Meshtastic app, connect to %s, port %s.\n' "$phones" "$port"
         fi
         printf 'BunnyUI is ready at %s\n' "$(address)"
         if needs_owner; then

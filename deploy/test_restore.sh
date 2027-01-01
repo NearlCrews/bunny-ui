@@ -5,7 +5,7 @@ set -euo pipefail
 
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 # Each part makes its own installation, so a part that failed can run again alone.
-parts=(update interrupt return kill restore)
+parts=(update interrupt return kill restore phones)
 commit_tested=$(git -C "$here" rev-parse --short HEAD)
 [[ -z $(git -C "$here" status --porcelain) ]] || commit_tested+=' with changes'
 chosen=("$@")
@@ -30,6 +30,7 @@ run_parts() {
             part=${waiting[0]}
             waiting=("${waiting[@]:1}")
             BUNNY_UI_TEST_PORT=$((${BUNNY_UI_TEST_PORT:-4222} + 2 * slot)) \
+                BUNNY_UI_TEST_PHONE_PORT=$((${BUNNY_UI_TEST_PHONE_PORT:-4223} + 2 * slot)) \
                 BUNNY_UI_TEST_REGISTRY_PORT=$((${BUNNY_UI_TEST_REGISTRY_PORT:-4229} - slot)) \
                 "$here/test_restore.sh" "$part" > "$logs/$part" 2>&1 &
             running[$slot]=$!
@@ -59,6 +60,7 @@ part=${chosen[0]}
 
 port=${BUNNY_UI_TEST_PORT:-4222}
 registry_port=${BUNNY_UI_TEST_REGISTRY_PORT:-4229}
+phone_port=${BUNNY_UI_TEST_PHONE_PORT:-4223}
 registry=127.0.0.1:$registry_port
 registry_image=docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
 export DOCKER_CONFIG=${DOCKER_CONFIG:-$HOME/.docker}
@@ -68,7 +70,7 @@ export HOME=$work/home BUNNY_UI_STATE_DIR=$work/state
 export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
 unset BUNNY_UI_IMAGE BUNNY_UI_PUBLISHER_IMAGE BUNNY_UI_ENABLE_PUBLISHER BUNNY_UI_APP_PORT \
-    BUNNY_UI_PUBLIC_ORIGIN BUNNY_UI_TRUSTED_PROXY_IPS BUNNY_UI_REPORT BUNNY_UI_FIXTURE_MODE
+    BUNNY_UI_PUBLIC_ORIGIN BUNNY_UI_TRUSTED_PROXY_IPS BUNNY_UI_VIRTUAL_NODE_PORT BUNNY_UI_REPORT BUNNY_UI_FIXTURE_MODE
 mkdir -m 700 "$HOME" "$BUNNY_UI_STATE_DIR"
 state_hash=$(printf '%s' "$BUNNY_UI_STATE_DIR" | sha256sum)
 project=bunny-ui-${state_hash:0:12}
@@ -780,6 +782,50 @@ s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.
     is "$(days)" 62
     ui down --volumes
     refused 'The database of this installation is missing' up
+}
+
+part_phones() {
+    step 'Phones get a port of their own, and lose it again'
+    # The address of the Docker bridge belongs to this computer, and no other device can reach it.
+    bridge=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+    BUNNY_UI_VIRTUAL_NODE_PORT=$phone_port ui up --phones "$bridge"
+    says "connect to $bridge, port $phone_port"
+    is "$(docker port "$project-phones-1")" "$phone_port/tcp -> $bridge:$phone_port"
+    is "$(docker port "$project-connectors-1")" ''
+    # A stand-in for a phone connection answers in the connectors container.
+    docker exec --detach "$project-connectors-1" python -c "
+import socket
+server = socket.create_server(('0.0.0.0', $phone_port))
+while True:
+    app, _ = server.accept()
+    app.sendall(b'radio')
+    app.close()"
+    answer() {
+        python3 -c "
+import socket
+with socket.create_connection(('$bridge', $phone_port), 5) as app:
+    print(app.recv(5).decode())"
+    }
+    for _ in {1..20}; do if [[ $(answer) == radio ]]; then break; fi; sleep 0.5; done
+    is "$(answer)" radio
+    ui up
+    is "$(running)" 'app connectors database phones publisher worker'
+    refused 'This computer does not have the address 192.168.255.254' up --phones 192.168.255.254
+    # A router can change the address. Then only the phones wait, and the setting stays.
+    sed -i 's/^phones=.*/phones=192.168.255.254/' "$BUNNY_UI_STATE_DIR/settings"
+    ui up
+    says 'this computer does not have the address 192.168.255.254 now, so phones cannot connect'
+    is "$(running)" "$all"
+    is "$(signed_in)" 200
+    grep -Fxq 'phones=192.168.255.254' "$BUNNY_UI_STATE_DIR/settings"
+    ui restore "$first"
+    is "$(running)" "$all"
+    sed -i "s/^phones=.*/phones=$bridge/" "$BUNNY_UI_STATE_DIR/settings"
+    ui up
+    is "$(docker port "$project-phones-1")" "$phone_port/tcp -> $bridge:$phone_port"
+    ui up --phones off
+    is "$(running)" "$all"
+    if answer 2>/dev/null; then exit 1; fi
 }
 
 "part_$part"

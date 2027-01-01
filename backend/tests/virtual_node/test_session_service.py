@@ -1126,6 +1126,18 @@ def test_networks_open_only_when_chosen_and_configured() -> None:
             await b.use(node(port, lan=True))
             status = b.server.statuses()["one"]
             assert (status.addresses, status.code) == ((f"0.0.0.0:{port}",), None)
+        # A container reports the address outside it, and opens only the port that it publishes.
+        async with bench(lan="0.0.0.0", container_endpoint=("192.0.2.10", port)) as b:
+            await b.use(node(port, lan=True))
+            status = b.server.statuses()["one"]
+            assert (status.addresses, status.code) == ((f"192.0.2.10:{port}",), None)
+            other = free_port()
+            await b.use(node(other, lan=True))
+            status = b.server.statuses()["one"]
+            assert (status.addresses, status.code) == (
+                (f"127.0.0.1:{other}",),
+                "port_not_published",
+            )
         async with bench(lan="::") as b:
             # The address for every IPv6 interface does not include IPv4.
             await b.use(node(port, lan=True))

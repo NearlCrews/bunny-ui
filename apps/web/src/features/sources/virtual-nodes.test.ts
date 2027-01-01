@@ -103,6 +103,7 @@ it("explains every problem, including one that it does not know", () => {
     problemText(node({ status: { state: "failed", code } }));
   expect(text(null)).toBe("");
   expect(text("port_in_use")).toContain("port 4403");
+  expect(text("port_not_published")).toContain("Choose that port");
   expect(text("something_new")).toContain("could not be opened");
 });
 

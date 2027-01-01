@@ -385,6 +385,18 @@ def test_virtual_nodes_listen_only_where_the_host_configuration_says(tmp_path: P
     assert opened.virtual_node_tailnet_address == "2001:db8::1"
     with pytest.raises(ConfigError, match="must be IP addresses"):
         Config.from_env({**values, lan: "bunny.example.test"})
+    # The installer names the address and the port outside the container.
+    host, port = "BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS", "BUNNY_UI_VIRTUAL_NODE_PORT"
+    for unknown in ("", "127.0.0.1", "0.0.0.0"):
+        assert Config.from_env({**values, host: unknown}).virtual_node_published is None
+    published = {**values, host: "192.0.2.10"}
+    assert Config.from_env(published).virtual_node_published == ("192.0.2.10", 4403)
+    assert Config.from_env({**published, port: "4405"}).virtual_node_published == (
+        "192.0.2.10",
+        4405,
+    )
+    with pytest.raises(ConfigError, match="port must be between"):
+        Config.from_env({**published, port: "phone"})
 
 
 @pytest.mark.parametrize("value", ["224.0.0.1", "ff02::1", "fe80::1%eth0", "255.255.255.255"])

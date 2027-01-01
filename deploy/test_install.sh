@@ -131,6 +131,35 @@ parts=$(sed -n 's/^parts=(\(.*\))$/\1/p' "$(dirname -- "$0")/test_restore.sh")
 # A command inside <<< can fail without a word, and its empty answer would look like a true one.
 if grep -nE '<<< "\$\((docker|query|"\$\{compose)' "$installer"; then exit 1; fi
 
+# Only the option opens a port to other devices, and only on an address of a home network.
+phone_port() {
+    "$installer" config --format json | python3 -c '
+import json, sys
+services = json.load(sys.stdin)["services"]
+assert "ports" not in services["connectors"]
+phones = services.get("phones")
+if phones:
+    (port,) = phones["ports"]
+    assert phones["image"] == services["app"]["image"] and phones["restart"] == "unless-stopped"
+    assert set(phones["networks"]) == {"web"}
+    assert not any(phones.get(key) for key in ("secrets", "volumes", "devices"))
+    shown = services["connectors"]["environment"]
+    assert shown["BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS"] == port["host_ip"]
+    assert shown["BUNNY_UI_VIRTUAL_NODE_PORT"] == port["published"] == str(port["target"])
+    print(port["host_ip"], port["published"])
+'
+}
+[[ -z $(BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS=0.0.0.0 phone_port) ]]
+echo 'phones=192.168.1.20' > "$state/settings"
+[[ $(BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS=0.0.0.0 phone_port) == '192.168.1.20 4403' ]]
+[[ $(BUNNY_UI_VIRTUAL_NODE_PORT=4405 phone_port) == '192.168.1.20 4405' ]]
+rm "$state/settings"
+for address in 0.0.0.0 127.0.0.1 203.0.113.7 172.32.0.1 192.168.1 phone; do
+    refused "$address is not an address of a home network" "$installer" up --phones "$address"
+done
+refused 'for example: up --phones ' "$installer" up --phones
+refused 'for example: up --phones ' "$installer" up --phones --usb
+
 # An option in the wrong place must not start something else.
 refused 'Put --usb directly after up' "$installer" up --wait-timeout 5 --usb
 
@@ -156,10 +185,17 @@ case "$1" in
     volume) ;;
     run) echo "$*" >> "$PULLS"; exit 1 ;;
     image) if [[ ${*: -1} == "$FOREIGN" ]]; then echo "$FOREIGN_ARCH"; else echo "$ENGINE"; fi ;;
+    compose) echo "$*" >> "$PULLS"; exit 1 ;;
     *) exit 1 ;;
 esac
 EOT
-chmod +x "$state/bin/docker"
+# An empty list stands for a computer without this command.
+cat > "$state/bin/ip" <<'EOT'
+#!/usr/bin/env bash
+[[ -n ${ADDRESSES:-} ]] || exit 127
+for address in $ADDRESSES; do echo "2: eth0    inet $address/24 brd 192.168.1.255 scope global eth0"; done
+EOT
+chmod +x "$state/bin/docker" "$state/bin/ip"
 app=registry.example/mesh/app:1 publisher=registry.example/mesh/app-publisher:1
 # Start with an engine, a missing image, a foreign image, and its processor. Check the words.
 refused_image() {
@@ -205,3 +241,47 @@ exec 7>&-
 if wait "$!"; then exit 1; fi
 grep -Fq "registry.example/app@sha256:$(printf '%064d' 2)" "$state/pulls"
 if grep -Fq "$digest" "$state/pulls"; then exit 1; fi
+
+# An address that the router has changed stops no start. Only a new one has to be there.
+phone=$state/phone
+mkdir -p "$phone/checkout"
+mkdir -m 700 "$phone/state" "$phone/state/secrets"
+echo false > "$phone/state/secrets/fixture_mode"
+cp -R "$(dirname -- "$0")" "$phone/checkout/deploy"
+git -C "$phone/checkout" init --quiet --initial-branch main
+git -C "$phone/checkout" add --all
+git -C "$phone/checkout" -c user.name=Test -c user.email=test@example.invalid commit --quiet --message test
+printf 'app=registry.example/app@%s\n' "$digest" > "$phone/state/installed"
+# Start with these addresses, and stop at the first use of Compose.
+with_addresses() { # ADDRESSES COMMAND...
+    : > "$state/pulls"
+    if ADDRESSES=$1 ENGINE=amd64 MISSING='' FOREIGN='' PULLS="$state/pulls" PATH="$state/bin:$PATH" DOCKER_CONTEXT='' \
+        DOCKER_HOST='' BUNNY_UI_STATE_DIR="$phone/state" "$phone/checkout/deploy/compose.sh" "${@:2}" > "$state/error" 2>&1; then exit 1; fi
+}
+opens() { grep -q '^compose .*compose.install-phones.yaml' "$state/pulls"; }
+starts_without_phones() {
+    grep -q '^compose ' "$state/pulls" || { cat "$state/error" >&2; exit 1; }
+    if opens; then exit 1; fi
+    grep -Fxq 'phones=192.168.1.20' "$phone/state/settings"
+}
+echo 'phones=192.168.1.20' > "$phone/state/settings"
+with_addresses '127.0.0.1 192.168.1.2' up
+starts_without_phones
+grep -Fq 'does not have the address 192.168.1.20 now' "$state/error"
+with_addresses '127.0.0.1 192.168.1.2' update
+starts_without_phones
+printf 'format=1\nstage=1\napp=registry.example/app@%s\n' "$digest" > "$phone/state/update"
+with_addresses '127.0.0.1 192.168.1.2' up
+starts_without_phones
+rm "$phone/state/update"
+for addresses in '127.0.0.1 192.168.1.20' ''; do
+    for command in up update; do
+        with_addresses "$addresses" "$command"
+        opens || { cat "$state/error" >&2; exit 1; }
+    done
+done
+with_addresses '127.0.0.1 192.168.1.2' up --phones 192.168.1.21
+grep -Fq 'does not have the address 192.168.1.21. Nothing has changed.' "$state/error"
+if grep -q '^compose ' "$state/pulls"; then exit 1; fi
+with_addresses '' up --phones 192.168.1.21
+opens
