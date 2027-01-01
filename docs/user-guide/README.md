@@ -7,6 +7,7 @@ BunnyUI shows what your mesh has heard, where reports came from, and what they s
 - [Find a radio and check its settings](radio-management.md). Search the fleet and check which connection or report supplied a fact.
 - [Connect radios, servers, and phone apps](connections.md). Choose the right kind of connection and check that BunnyUI is listening.
 - [Use messages and rules](messages-and-rules.md). Send from a connected radio, manage saved text, and preview a rule before you turn it on.
+- [Get a new version](updates.md). See what changed, skip a version, or stop BunnyUI from looking.
 - [Use Ask and Calculated facts](ask.md). Check facts locally, preview what a question would send, and follow the evidence in an answer.
 
 For access recovery and backups, see the [deployment reference](../../deploy/README.md#backup-restore-and-cleanup) and the [offline owner recovery procedure](../../backend/AUTH.md#offline-owner-recovery). For development and tests, see [Contributing](../../CONTRIBUTING.md).

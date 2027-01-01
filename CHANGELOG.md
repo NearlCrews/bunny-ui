@@ -25,6 +25,11 @@ What changed for people who run BunnyUI. Each version has container images on th
 - There are now images for 64-bit ARM, next to those for x86-64. BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory, but it has not been tested on one yet.
 - `up` shows the setup token until there is an owner account, and `backup` saves the database with one command.
 
+### Updates
+
+- **Settings → Updates** says when there is a new version, what changed in each one after yours, and which command installs it. Administrators see a badge in the menu. Select **Skip this version** to wait for the next one.
+- For this, BunnyUI asks GitHub for the public list of its versions, at most every 6 hours while an administrator has it open. GitHub sees your internet address, and nothing about your mesh. You can turn this off on the same page.
+
 ### Fixed
 
 - The Meshtastic app no longer reports a public key mismatch for your own radio when it connects through BunnyUI.

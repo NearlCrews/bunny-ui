@@ -92,7 +92,7 @@ PostgreSQL uses the same restrictions with its own named data volume and writabl
 
 Use a dedicated PostgreSQL cluster for each BunnyUI installation. Migration manages fixed cluster-wide role names and their passwords. The fixture provides a separate cluster for each project.
 
-The database network is internal. The app also joins a project-owned web network for loopback publication, and to look up a town at Open-Meteo when an administrator asks for it. Connectors join it for configured outbound MQTT and TCP connections. The worker stays on the private network. No fixed container name, external network, or global volume is used.
+The database network is internal. The app also joins a project-owned web network for loopback publication, to look up a town at Open-Meteo when an administrator asks for it, and to get the list of BunnyUI versions from GitHub. Connectors join it for configured outbound MQTT and TCP connections. The worker stays on the private network. No fixed container name, external network, or global volume is used.
 
 ## Empty profile and MQTT
 
