@@ -28,7 +28,7 @@ The installer pulls the published app and publisher images without a registry lo
 | Variable | Use |
 | --- | --- |
 | `BUNNY_UI_APP_PORT` | Another port on this computer, if 4180 is taken. Set it on each start |
-| `BUNNY_UI_IMAGE` | Another image, such as `ghcr.io/nearlcrews/bunny-ui:0.1.6` to stay on one version |
+| `BUNNY_UI_IMAGE` | Another image, such as `ghcr.io/nearlcrews/bunny-ui:v0.1.6` to stay on one version |
 | `BUNNY_UI_STATE_DIR` | The directory with the secrets and private files. The default is `$XDG_STATE_HOME/bunny-ui`, or `~/.local/state/bunny-ui`. Each directory is a separate installation with its own database |
 
 The app answers only on this computer. See [HTTPS through a trusted proxy](#https-through-a-trusted-proxy) for access from others.
