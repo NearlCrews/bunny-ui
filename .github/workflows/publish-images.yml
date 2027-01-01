@@ -108,6 +108,7 @@ jobs:
             printf -- '- %s (amd64 and arm64)\n' "$image" >> "$GITHUB_STEP_SUMMARY"
           done
 
+  # A check that a release must pass before people get it belongs between these two jobs.
   latest:
     name: Tag the current stable release as latest
     needs: publish
@@ -126,27 +127,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Each release moves these tags only in its own run, after its own checks.
           release_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          if [[ "$release_tag" == latest || ! "$release_tag" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
-            printf '%s\n' 'The latest GitHub release needs a versioned Docker tag.' >&2
-            exit 1
+          if [[ "$release_tag" != "$GITHUB_REF_NAME" ]]; then
+            printf 'The current stable release is %s, so this run leaves the latest tags alone.\n' "$release_tag"
+            exit 0
           fi
 
           repository="ghcr.io/${GITHUB_REPOSITORY,,}"
           images=("$repository" "${repository}-publisher")
           printf '%s\n' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
-
-          # GitHub can select a newer stable release while these images build.
-          for image in "${images[@]}"; do
-            if ! docker buildx imagetools inspect "$image:$release_tag" >/dev/null; then
-              if [[ "$release_tag" == "$GITHUB_REF_NAME" ]]; then
-                exit 1
-              fi
-              printf 'Waiting for the current stable release %s to publish both images.\n' "$release_tag"
-              exit 0
-            fi
-          done
 
           printf '### Latest stable images (%s)\n\n' "$release_tag" >> "$GITHUB_STEP_SUMMARY"
           for image in "${images[@]}"; do
