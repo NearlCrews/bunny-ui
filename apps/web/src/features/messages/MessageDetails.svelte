@@ -1,8 +1,24 @@
+<script lang="ts" module>
+  import type { Message } from "../../shared/messages-api";
+
+  const ORIGINS: Partial<Record<Message["origin"], string>> = {
+    app: "Sent from a connected app",
+    rule: "Sent by a rule",
+    web: "Sent from BunnyUI",
+  };
+</script>
+
 <script lang="ts">
   import { dateTime } from "../../shared/format";
-  import type { Message } from "../../shared/messages-api";
   import Button from "../../ui/Button.svelte";
-  import { nodeName, receptionLine } from "./labels";
+  import {
+    buildDeliveryTrace,
+    deliveryNote,
+    getDeliveryContext,
+    resolveDeliveryContext,
+  } from "./delivery-trace";
+  import DeliveryTrace from "./DeliveryTrace.svelte";
+  import { deliveryLabel, nodeName, receptionLine } from "./labels";
   import MessageDrawer from "./MessageDrawer.svelte";
 
   let {
@@ -17,11 +33,17 @@
     onclose: () => void;
   } = $props();
 
-  const origins: Partial<Record<Message["origin"], string>> = {
-    app: "Sent from a connected app",
-    rule: "Sent by a rule",
-    web: "Sent from BunnyUI",
-  };
+  const ctx = getDeliveryContext();
+  const deliveryInfo = $derived.by(() => {
+    const delivery = message.delivery;
+    if (!delivery) return null;
+    const context = resolveDeliveryContext(ctx);
+    return {
+      label: deliveryLabel(delivery),
+      sentence: deliveryNote(message, context),
+      steps: buildDeliveryTrace(message, context),
+    };
+  });
 </script>
 
 <MessageDrawer label="Message details" closeLabel="Close details" {onclose}>
@@ -33,11 +55,30 @@
     <div>
       <dt>Time</dt>
       <dd>
-        {[dateTime(message.at), origins[message.origin]]
+        {[dateTime(message.at), ORIGINS[message.origin]]
           .filter(Boolean)
           .join(", ")}
       </dd>
     </div>
+    {#if deliveryInfo}
+      <div>
+        <dt>Delivery</dt>
+        <dd>
+          <p>{deliveryInfo.label}</p>
+          {#if deliveryInfo.sentence}
+            <p class="metadata">{deliveryInfo.sentence}</p>
+          {/if}
+        </dd>
+      </div>
+      {#if deliveryInfo.steps.length}
+        <div>
+          <dt>What happened</dt>
+          <dd>
+            <DeliveryTrace steps={deliveryInfo.steps} />
+          </dd>
+        </div>
+      {/if}
+    {/if}
     {#if message.verified}
       <div>
         <dt>Key</dt>

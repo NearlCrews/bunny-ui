@@ -14,6 +14,8 @@ export type SearchDateRange = "30d" | "7d" | "1d";
 export interface MessageSearchState {
   open: boolean;
   scope: SearchScope;
+  /** The conversation that the scope names, also after another one was opened. */
+  scopeConversationId: string | null;
   query: string;
   senderId: string | null;
   senderEntry: string;
@@ -47,6 +49,7 @@ export interface MessageSessionHolder {
 export const createSearchState = (): MessageSearchState => ({
   open: false,
   scope: "all",
+  scopeConversationId: null,
   query: "",
   senderId: null,
   senderEntry: "",

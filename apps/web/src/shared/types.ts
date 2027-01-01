@@ -16,6 +16,7 @@ export type {
 export type SignOutReason = "logout" | "expired";
 export type StreamMessage =
   | { type: "snapshot"; snapshot: Snapshot }
+  | { type: "messages-changed" }
   | {
       type: "state";
       state: "connecting" | "connected" | "reconnecting" | "unavailable";

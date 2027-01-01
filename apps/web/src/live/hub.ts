@@ -12,6 +12,7 @@ export interface EventConnection {
 }
 export interface EventHandlers {
   change(): void;
+  messagesChanged(): void;
   resync(): void;
   expired(): void;
   opened(): void;
@@ -53,7 +54,15 @@ export function openEvents(
   source.onerror = handlers.error;
   source.onmessage = handlers.change;
   for (const name of Object.keys(CHANGE_EVENTS))
-    source.addEventListener(name, handlers.change);
+    source.addEventListener(
+      name,
+      name === "messages.changed"
+        ? () => {
+            handlers.messagesChanged();
+            handlers.change();
+          }
+        : handlers.change,
+    );
   source.addEventListener("resync", handlers.resync);
   source.addEventListener("session_expired", handlers.expired);
   return { close: () => source.close() };
@@ -209,6 +218,9 @@ export class StreamHub {
     this.source = this.io.open(cursor, {
       change: () => {
         if (isCurrent()) this.refreshInBackground();
+      },
+      messagesChanged: () => {
+        if (isCurrent()) this.emit({ type: "messages-changed" });
       },
       resync: () => {
         if (!isCurrent()) return;

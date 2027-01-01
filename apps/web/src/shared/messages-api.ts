@@ -4,6 +4,8 @@ import type {
   ConversationList,
   DecodingJob,
   DecodingJobs,
+  MarkAllReadInput,
+  MarkAllReadResult,
   Message,
   MessagePage,
   MessagePolicy,
@@ -17,7 +19,10 @@ export type {
   Conversation,
   ConversationList,
   DecodingJob,
+  DeliveryEvidence,
   DeliveryState,
+  MarkAllReadInput,
+  MarkAllReadResult,
   Message,
   MessageDelivery,
   MessageNode,
@@ -29,6 +34,11 @@ export type {
   MessageSender,
   MessageSenders,
 } from "../../../../contracts/foundation-client/types.gen";
+
+export interface ConversationListOptions {
+  before?: string | null;
+  limit?: number;
+}
 
 export interface MessagePageOptions {
   before?: string | null;
@@ -44,8 +54,16 @@ const jobPath = (id: string): string =>
   `/decoding-jobs/${encodeURIComponent(id)}`;
 
 export const messagesApi = {
-  conversations: (signal?: AbortSignal) =>
-    request<ConversationList>("/conversations", { signal }),
+  conversations: (options?: ConversationListOptions, signal?: AbortSignal) => {
+    const params = new URLSearchParams({
+      ...(options?.before ? { before: options.before } : {}),
+      ...(options?.limit ? { limit: String(options.limit) } : {}),
+    });
+    const suffix = params.size ? `?${params}` : "";
+    return request<ConversationList>(`/conversations${suffix}`, { signal });
+  },
+  markAllRead: (input: MarkAllReadInput = {}) =>
+    request<MarkAllReadResult>("/conversations/read", write("PUT", input)),
   open: (source_id: string, node_id: string) =>
     request<Conversation>(
       "/conversations",

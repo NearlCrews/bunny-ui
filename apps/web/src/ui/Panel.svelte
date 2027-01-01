@@ -3,6 +3,8 @@
     label: string;
     href: string;
     current?: boolean;
+    badge?: string;
+    badgeLabel?: string;
   }
 </script>
 
@@ -124,7 +126,17 @@
           aria-current={place.current ? "page" : undefined}
           onclick={(event) => onnavigate(event, place.href)}
         >
-          {place.label}
+          {#if place.badge}
+            <span aria-hidden="true">{place.label}</span>
+            <span class="app-place-badge" aria-hidden="true">
+              {place.badge}
+            </span>
+            <span class="sr-only">
+              {`${place.label}, ${place.badge}${place.badgeLabel ? ` ${place.badgeLabel}` : ""}`}
+            </span>
+          {:else}
+            {place.label}
+          {/if}
         </a>{/each}
     </nav>
   {/if}

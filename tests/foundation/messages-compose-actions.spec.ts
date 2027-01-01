@@ -606,6 +606,10 @@ test("keeps message boxes and scrollTop still on desktop hover and focus, ignore
     }),
   ];
   await openConversation(page, service, CHANNEL);
+  // This banner takes room above the messages when it arrives.
+  await expect(
+    page.getByText(/^Demonstration with fictional data/),
+  ).toBeVisible();
 
   // Grouped message after reactions keeps normal spacing; grouped after plain message stays tight.
   const margins = await page.evaluate(() => {
@@ -870,6 +874,8 @@ test.describe("on a touch tablet", () => {
         delivery: delivery({ state: "dispatched" }),
       }),
     );
+    // Nothing is unread, so the conversation opens at its newest message.
+    service.update(CHANNEL, { unread: 0, read_sequence: 61 });
     await openConversation(page, service, CHANNEL);
     const newest = history(page)
       .getByRole("listitem")

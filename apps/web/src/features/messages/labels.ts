@@ -9,6 +9,7 @@ import type {
   MessagePreview,
 } from "../../shared/messages-api";
 import { ingestClassLabel } from "../../shared/record-labels";
+import { REFUSALS, refusalDetail } from "./refusals";
 
 type Labels = Readonly<Record<string, string>>;
 
@@ -60,53 +61,35 @@ const deliveryLabels: Record<DeliveryState, string> = {
   canceled: "Canceled",
 };
 
-const deliveryExplanations: Partial<Record<DeliveryState, string>> = {
-  no_confirmation:
-    "The other radio did not confirm it. It may still have arrived.",
-  unknown:
-    "The connection to the radio ended while the message was leaving. It may have been sent, so BunnyUI does not send it again.",
-  expired: "No radio could send it in time. You can write it again.",
-};
-
-/** Why a radio cannot send now, or why a message did not leave. */
-const reasons: Labels = {
-  source_disabled: "This radio is turned off in Connections.",
-  no_verified_radio_session: "This radio is not connected.",
-  radio_transmit_disabled_or_unknown:
-    "Sending is turned off on this radio, or BunnyUI has not read that setting yet.",
-  configured_hop_limit_unknown:
-    "BunnyUI has not read the hop limit of this radio yet.",
-  radio_channels_unknown:
-    "BunnyUI has not read the channels of this radio yet.",
-  radio_channel_missing: "This radio does not have the channel.",
-  radio_channel_disabled: "The channel is not enabled on this radio.",
-  command_target_not_found: "BunnyUI does not know this radio yet.",
-  direct_key_unknown:
-    "BunnyUI does not have the public key of this radio yet, so others could read the message.",
-  identity_conflict:
-    "This radio showed two different public keys. Choose the right one first.",
-  message_path_mqtt_only:
-    "This radio reaches you only over MQTT, and BunnyUI cannot send messages that way yet.",
-  transmissions_paused: "Sending is paused in BunnyUI.",
-};
-
 export const reasonLabel = (code: string): string =>
-  reasons[code] ?? "The radio cannot send this message now.";
+  REFUSALS[code] ?? "The radio cannot send this message now.";
 
 export const deliveryLabel = (delivery: MessageDelivery): string =>
   deliveryLabels[delivery.state];
 
-export function deliveryDetail(delivery: MessageDelivery): string {
-  if (delivery.state === "refused")
-    return (
-      reasons[delivery.reason ?? ""] ??
-      "The radio refused this message. Wait a moment, then send it again."
-    );
-  return deliveryExplanations[delivery.state] ?? "";
+export function deliveryDetail(
+  delivery: MessageDelivery,
+  target = "The other radio",
+  radio = "the radio",
+): string {
+  switch (delivery.state) {
+    case "refused":
+      return refusalDetail(delivery.reason);
+    case "no_confirmation":
+      return `${target} did not confirm within 2 minutes. It may still have arrived.`;
+    case "unknown":
+      return `The connection to ${radio} ended while the message was leaving. It may have been sent, so BunnyUI does not send it again.`;
+    case "expired":
+      return "No radio could send this message within 10 minutes. Edit it or send it again.";
+    case "canceled":
+      return "Removed before leaving the radio.";
+    default:
+      return "";
+  }
 }
 
 export const deliveryFailed = (state: DeliveryState): boolean =>
-  ["refused", "unknown", "expired"].includes(state);
+  ["refused", "expired"].includes(state);
 
 const missingText: Labels = {
   not_stored: "Text not saved",

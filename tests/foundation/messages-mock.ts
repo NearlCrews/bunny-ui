@@ -184,23 +184,40 @@ export class MessageService {
   holdEarlier: Promise<void> | null = null;
   /** How many pages of earlier messages were requested. */
   earlierReads = 0;
+  /** Counts of read requests for reload-gating assertions. */
+  conversationReads = 0;
+  pageReads = 0;
+  senderReads = 0;
+  /** Optional page size cap for conversation list pagination tests. */
+  conversationPageSize = 500;
   /** Holds each answer to a read position until it resolves. */
   holdRead: Promise<void> | null = null;
 
   async install(page: Page): Promise<void> {
     await page.route(
       (url) => url.pathname === "/api/v1/conversations",
-      (route) =>
-        route.request().method() === "POST"
-          ? this.open(route)
-          : route.fulfill({ json: this.listed(route) }),
+      (route) => {
+        if (route.request().method() === "POST") return this.open(route);
+        this.conversationReads += 1;
+        return route.fulfill({ json: this.listed(route) });
+      },
     );
-    await page.route("**/api/v1/conversations/*/messages*", (route) =>
-      route.request().method() === "POST" ? this.send(route) : this.page(route),
+    await page.route(
+      (url) => url.pathname === "/api/v1/conversations/read",
+      (route) => {
+        this.record(route, "mark all read");
+        return this.markAllRead(route);
+      },
     );
-    await page.route("**/api/v1/conversations/*/senders", (route) =>
-      route.fulfill({ json: this.senders }),
-    );
+    await page.route("**/api/v1/conversations/*/messages*", (route) => {
+      if (route.request().method() === "POST") return this.send(route);
+      this.pageReads += 1;
+      return this.page(route);
+    });
+    await page.route("**/api/v1/conversations/*/senders", (route) => {
+      this.senderReads += 1;
+      return route.fulfill({ json: this.senders });
+    });
     await page.route("**/api/v1/conversations/*/read", (route) => {
       this.record(route, "read");
       return this.read(route);
@@ -246,9 +263,13 @@ export class MessageService {
     });
     await page.route("**/api/v1/commands/*/cancel", (route) => {
       this.record(route, "cancel");
+      const commandId = this.id(route);
       for (const items of Object.values(this.messages))
         for (const item of items)
-          if (item.delivery?.state === "waiting")
+          if (
+            item.delivery?.state === "waiting" &&
+            item.delivery.command_id === commandId
+          )
             item.delivery = {
               ...item.delivery,
               state: "canceled",
@@ -334,20 +355,56 @@ export class MessageService {
   }
 
   private listed(route: Route): ConversationList {
-    const limit = Number(
-      new URL(route.request().url()).searchParams.get("limit") ?? 500,
-    );
+    const params = new URL(route.request().url()).searchParams;
+    const requested = Number(params.get("limit") ?? 500);
+    const limit = Math.min(requested, this.conversationPageSize);
+    const before = params.get("before");
     const all = this.list.conversations.map((entry) => this.derived(entry));
+    const start = before
+      ? Math.max(0, all.findIndex((entry) => entry.id === before) + 1)
+      : 0;
+    const slice = all.slice(start, start + limit);
+    const hasMore = start + slice.length < all.length;
     const sequences = Object.values(this.messages)
       .flat()
       .map((item) => item.sequence);
     return {
       ...this.list,
-      conversations: all.slice(0, limit),
-      truncated: this.list.truncated || all.length > limit,
+      conversations: slice,
+      truncated: this.list.truncated || hasMore,
       unread_total: all.reduce((total, entry) => total + entry.unread, 0),
       max_sequence: Math.max(0, ...sequences),
+      next_before: hasMore ? (slice.at(-1)?.id ?? null) : null,
     };
+  }
+
+  private markAllRead(route: Route): Promise<void> {
+    const body = (route.request().postDataJSON() ?? {}) as {
+      network_id?: string | null;
+      up_to_sequence?: number | null;
+    };
+    const ceiling = body.up_to_sequence ?? Number.MAX_SAFE_INTEGER;
+    let updated = 0;
+    let readSequence = 0;
+    const conversations = this.list.conversations.map((entry) => {
+      if (body.network_id && entry.network_id !== body.network_id) return entry;
+      const derived = this.derived(entry);
+      const target = Math.min(derived.latest_sequence, ceiling);
+      if (target <= entry.read_sequence) return entry;
+      updated += 1;
+      readSequence = Math.max(readSequence, target);
+      const unread = this.after(entry.id, target);
+      return {
+        ...entry,
+        read_sequence: target,
+        unread,
+        ...(unread === 0
+          ? { peer_wrote_last: false, unread_replies_to_own: 0 }
+          : {}),
+      };
+    });
+    this.list = { ...this.list, conversations };
+    return route.fulfill({ json: { updated, read_sequence: readSequence } });
   }
 
   /** A message as a page gives it, with its reactions and the message that it answers. */
@@ -380,9 +437,13 @@ export class MessageService {
       this.list.conversations.find((item) => item.id === id)?.read_sequence ??
       0;
     const position = Math.max(known, sequence);
+    const unread = this.after(id, position);
     this.change(id, {
       read_sequence: position,
-      unread: this.after(id, position),
+      unread,
+      ...(unread === 0
+        ? { peer_wrote_last: false, unread_replies_to_own: 0 }
+        : {}),
     });
     await this.holdRead;
     await route.fulfill({ json: { sequence: position } });
@@ -498,6 +559,11 @@ export class MessageService {
     });
     items.push(next);
     return route.fulfill({ status: 202, json: next });
+  }
+
+  /** Update one conversation in place for test setup. */
+  update(id: string, changes: Partial<Conversation>): Conversation {
+    return this.change(id, changes);
   }
 
   private open(route: Route): Promise<void> {

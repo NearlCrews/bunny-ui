@@ -27,11 +27,14 @@
     conversations,
     snapshot,
     activeConversation,
+    subHeading,
     searchBridge,
   }: {
     conversations: readonly Conversation[];
     snapshot: Snapshot | null;
     activeConversation: Conversation | null;
+    /** An open conversation beside this pane has the heading of the page. */
+    subHeading: boolean;
     searchBridge: SearchController;
   } = $props();
 
@@ -56,12 +59,9 @@
   const now = $derived(new Date());
 
   const scopeConversation = $derived(
-    activeConversation ??
-      (searchBridge.scopeConversationId
-        ? (conversations.find(
-            (item) => item.id === searchBridge.scopeConversationId,
-          ) ?? null)
-        : null),
+    (search.scope === "all" && activeConversation) ||
+      (conversations.find((item) => item.id === search.scopeConversationId) ??
+        null),
   );
   const shortTitle = $derived(shortConversationTitle(scopeConversation));
 
@@ -174,7 +174,7 @@
 
   function setScope(next: "all" | "conversation"): void {
     if (search.scope === next) return;
-    search.scope = next;
+    searchBridge.setScope(next);
     conversationError = "";
     if (validateFilters(false)) void searchBridge.runSearch();
   }
@@ -250,7 +250,11 @@
 
 <div class="messages-search">
   <div class="messages-search-head">
-    <h1 id="page-heading" tabindex="-1">Search messages</h1>
+    {#if subHeading}
+      <h2 class="messages-pane-title">Search messages</h2>
+    {:else}
+      <h1 id="page-heading" tabindex="-1">Search messages</h1>
+    {/if}
     <div class="messages-search-head-actions">
       <Button variant="quiet" onclick={reset}>Reset</Button>
       <Button variant="quiet" onclick={() => searchBridge.close()}>

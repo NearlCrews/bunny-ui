@@ -2,6 +2,7 @@
   import { onDestroy, tick } from "svelte";
   import { clockTime } from "../../shared/format";
   import type { Message } from "../../shared/messages-api";
+  import { hasInlineDelivery } from "./delivery-trace";
   import {
     CONFLICT_NOTE,
     deliveryLabel,
@@ -180,6 +181,12 @@
   }
 
   function onToolbarKeyDown(event: KeyboardEvent): void {
+    if (event.key === "Escape" && detailsOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeDetails();
+      return;
+    }
     if (!toolbarEl) return;
     const buttons = [
       ...toolbarEl.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
@@ -368,12 +375,11 @@
   {#if message.conflicting}
     <p class="message-warning">{CONFLICT_NOTE}</p>
   {/if}
-  <MessageDelivery
-    {message}
-    canCancel={context.canCancel}
-    canceling={delivery
-      ? (store?.isCanceling(delivery.command_id) ?? false)
-      : false}
-    oncancel={(commandId) => void context.oncancel?.(commandId)}
-  />
+  {#if delivery && hasInlineDelivery(delivery.state)}
+    <MessageDelivery
+      {message}
+      canceling={store?.isCanceling(delivery.command_id) ?? false}
+      oncancel={(commandId) => void context.oncancel?.(commandId)}
+    />
+  {/if}
 </li>

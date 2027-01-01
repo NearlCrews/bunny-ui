@@ -154,7 +154,7 @@ test("jumps from an unloaded reply quote via around, keeps position across live 
       text: "Newest live report 151 at the end.",
     }),
   ];
-  await emitEvent(page);
+  await emitEvent(page, "messages.changed");
 
   // Wait for the background refresh to settle, then verify neither scroll nor window end joined.
   await expect(parentMsg).toBeVisible();
@@ -453,10 +453,9 @@ test("searches via POST body privately, filters, pages, highlights safely, and s
   ).toBeVisible();
   await expect(page.getByText("Match 1 of 28", { exact: true })).toBeVisible();
 
-  // Back to results preserves query and results; select the own outgoing message (last hit).
-  await page.getByRole("button", { name: "Back to results" }).click();
+  // A wide screen keeps the query and results beside the conversation; select the own outgoing message (last hit).
   await expect(
-    page.getByRole("heading", { level: 1, name: "Search messages" }),
+    page.getByRole("heading", { level: 2, name: "Search messages" }),
   ).toBeVisible();
   await expect(queryBox).toHaveValue(secretWord);
 
@@ -531,7 +530,7 @@ test("keeps hidden messages unread while a reply chain is focused and returns to
   const pageRefresh = page.waitForResponse(
     "**/api/v1/conversations/*/messages*",
   );
-  await emitEvent(page);
+  await emitEvent(page, "messages.changed");
   await pageRefresh;
 
   // Nothing may be marked as read while the chain is focused.
@@ -567,6 +566,8 @@ test("keeps hidden messages unread while a reply chain is focused and returns to
 test("clears search results when messages:read is withdrawn and removes deleted results", async ({
   page,
 }) => {
+  // One pane at a time, so the results have a way back.
+  await page.setViewportSize({ width: 390, height: 800 });
   await stopLiveUpdates(page);
   const { service } = await setupService(page);
   service.messages[CHANNEL] = [

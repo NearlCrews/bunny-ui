@@ -11,6 +11,7 @@ import {
   lastSequence,
   preserveRead,
   reaches,
+  sortConversations,
   withEarlier,
   withMessage,
   withNewer,
@@ -156,6 +157,48 @@ describe("a conversation's messages", () => {
         0,
       ),
     ).toBe(false);
+    expect(isNew(message(1, { tapback: true }), 0)).toBe(false);
+  });
+
+  it("keeps an open historical window bounded on both ends during refresh", () => {
+    const window = fromPages(
+      [message(20), message(15), message(10)],
+      "older-cursor",
+      null,
+      "newer-cursor",
+    );
+    const refreshed = fromPages(
+      [message(30), message(20), message(15), message(10), message(5)],
+      null,
+      window,
+      null,
+    );
+    expect(ids(refreshed.messages)).toEqual([
+      "message-10",
+      "message-15",
+      "message-20",
+    ]);
+    expect(refreshed.before).toBe("message-10");
+    expect(refreshed.after).toBe("newer-cursor");
+  });
+
+  it("preserves server unread counts above loaded messages until latest_sequence is read", () => {
+    const conv = {
+      read_sequence: 10,
+      latest_sequence: 70,
+      unread: 60,
+      peer_wrote_last: true,
+      unread_replies_to_own: 2,
+    } as Conversation;
+    const partial = withRead(conv, 12, [message(11), message(12), message(13)]);
+    expect(partial.unread).toBe(58);
+    const done = withRead(conv, 70, [message(11), message(12)]);
+    expect(done).toMatchObject({
+      read_sequence: 70,
+      unread: 0,
+      peer_wrote_last: false,
+      unread_replies_to_own: 0,
+    });
   });
 
   it("keeps a confirmed read position when an older list arrives", () => {
@@ -238,5 +281,18 @@ describe("a conversation's messages", () => {
     expect(ids(state.messages)).toEqual(["message-10", "message-9"]);
     expect(lastSequence(state.messages)).toBe(10);
     expect(lastSequence([])).toBe(0);
+  });
+
+  it("orders conversations by latest_at descending with empty ones last", () => {
+    const conv = (id: string, latest_at: string | null): Conversation =>
+      ({ id, latest_at }) as Conversation;
+    const sorted = sortConversations([
+      conv("a", null),
+      conv("b", "2026-12-25T12:00:00Z"),
+      conv("c", "2026-12-25T12:05:00Z"),
+      conv("d", "2026-12-25T12:00:00Z"),
+      conv("e", null),
+    ]);
+    expect(sorted.map((item) => item.id)).toEqual(["c", "d", "b", "e", "a"]);
   });
 });

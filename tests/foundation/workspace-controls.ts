@@ -258,8 +258,11 @@ export async function controlEvents(page: Page): Promise<void> {
       closed = false;
       constructor() {
         super();
-        window.addEventListener("test:mesh-event", () => {
-          if (!this.closed) this.dispatchEvent(new Event("source.observation"));
+        window.addEventListener("test:mesh-event", (event) => {
+          if (!this.closed)
+            this.dispatchEvent(
+              new Event((event as CustomEvent<string>).detail),
+            );
         });
         queueMicrotask(() => {
           if (!this.closed) this.onopen?.();
@@ -280,8 +283,11 @@ export async function controlEvents(page: Page): Promise<void> {
   });
 }
 
-export async function emitEvent(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event("test:mesh-event"));
-  });
+export async function emitEvent(
+  page: Page,
+  kind = "source.observation",
+): Promise<void> {
+  await page.evaluate((detail) => {
+    window.dispatchEvent(new CustomEvent("test:mesh-event", { detail }));
+  }, kind);
 }

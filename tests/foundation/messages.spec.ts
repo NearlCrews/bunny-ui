@@ -107,8 +107,15 @@ async function press(target: Locator): Promise<void> {
   await target.focus();
   await target.press("Enter");
 }
-async function openAdvanced(page: Page): Promise<Locator> {
-  const advanced = page.locator("details.advanced").filter({
+async function openAdvanced(
+  page: Page,
+  scope: "list" | "thread" = "thread",
+): Promise<Locator> {
+  const container =
+    scope === "list"
+      ? page.locator(".messages-list")
+      : page.locator(".messages-thread");
+  const advanced = container.locator("details.advanced").filter({
     has: page.getByText(/^Advanced: (stored|saving)/),
   });
   await openDetails(advanced);
@@ -116,7 +123,7 @@ async function openAdvanced(page: Page): Promise<Locator> {
 }
 /** A section inside `Advanced` of the Messages page. */
 async function openSection(page: Page, name: string): Promise<Locator> {
-  const section = (await openAdvanced(page)).getByRole("region", {
+  const section = (await openAdvanced(page, "list")).getByRole("region", {
     name,
     exact: true,
   });
@@ -193,6 +200,7 @@ test("reads a channel to its end and loads earlier messages in place", async ({
   await expect
     .poll(() => service.writes)
     .toEqual([{ call: "read", body: { sequence: 60 }, key: undefined }]);
+  await expect(channel).not.toContainText(" new");
   await capture(page, "channel-1440");
   await expectAccessible(page);
 
@@ -206,12 +214,9 @@ test("reads a channel to its end and loads earlier messages in place", async ({
   await expect(oldest).toBeInViewport();
   await expect(button(page, "Earlier messages")).toHaveCount(0);
   await expect(history(page)).toBeFocused();
-  await press(button(page, "Go to the newest message"));
+  await press(button(page, "Go to newest"));
   await expect(item(page, "Fictional report 60")).toBeInViewport();
   await expectFocus(page, history(page));
-  await backLink(page).click();
-  await expect(channel).toBeVisible();
-  await expect(channel).not.toContainText(" new");
 });
 
 test("sends once, keeps a draft across pages, and shows what became of it", async ({
@@ -226,7 +231,7 @@ test("sends once, keeps a draft across pages, and shows what became of it", asyn
   await openPlace(page, "Map");
   await openPlace(page, "Messages");
   const conversation = page.getByRole("link", { name: /Fictional Ridge/ });
-  await expect(conversation).toContainText("Not sent yet");
+  await expect(conversation).toContainText("Draft saved");
   await conversation.click();
   await expect(composer(page)).toHaveValue("On my way 👍");
 
@@ -238,7 +243,7 @@ test("sends once, keeps a draft across pages, and shows what became of it", asyn
   );
   await expect(composer(page)).toHaveValue("On my way 👍");
   service.senders.epoch = "another-restore";
-  await backLink(page).click();
+  await page.getByRole("link", { name: /Fictional trail/ }).click();
   await conversation.click();
   await button(page, "Send").click();
   await expect(announced(page)).toHaveText("Message queued.");
@@ -248,14 +253,14 @@ test("sends once, keeps a draft across pages, and shows what became of it", asyn
   expect(first?.key).toBeTruthy();
   const own = item(page, "On my way");
   await expect(own).toContainText("Waiting to be sent");
-  await press(own.getByRole("button", { name: "Cancel message" }));
+  await press(own.getByRole("button", { name: "Cancel", exact: true }));
   await expect(own).toContainText("Canceled");
   await expectFocus(page, history(page));
 
   // An equal text is another message.
   await composer(page).fill("On my way 👍");
   await page.keyboard.press("Tab");
-  await expect(button(page, "Send")).toBeFocused();
+  await expect(page.getByRole("button", { name: /^Send\b/ })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(announced(page)).toHaveText("Message queued.");
   expect(service.sent()[2]?.key).not.toBe(first?.key);
@@ -273,15 +278,13 @@ test("clears only the draft that left when the person moved on", async ({
   };
   await composer(page).fill("For the ridge");
   await button(page, "Send").click();
-  await backLink(page).click();
   await page.getByRole("link", { name: /Fictional trail/ }).click();
   await composer(page).fill("For the trail");
   release();
   await expect.poll(() => service.sent().length).toBe(1);
   await expect(composer(page)).toHaveValue("For the trail");
   await expect(item(page, "For the ridge")).toHaveCount(0);
-  await backLink(page).click();
-  await expect(page.getByRole("link", { name: /Not sent yet/ })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: /Draft saved/ })).toHaveCount(1);
   await page.getByRole("link", { name: /Fictional Ridge/ }).click();
   await expect(item(page, "For the ridge")).toBeVisible();
   await expect(composer(page)).toHaveValue("");
@@ -313,9 +316,11 @@ test("replies and sends a tapback with the keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   await page.keyboard.type("Understood");
   await button(page, "Send reply").click();
-  await expect(item(page, "Understood")).toContainText(
-    "Reply to Fictional Ridge: Fictional report 1",
-  );
+  await expect(
+    item(page, "Understood").getByRole("button", {
+      name: /^Reply to Fictional Ridge, .*Fictional report 1$/,
+    }),
+  ).toBeVisible();
   await expect(page.locator(".messages-reply")).toHaveCount(0);
 
   // A second press while the first one is on its way sends nothing.
@@ -359,7 +364,7 @@ test("replies and sends a tapback with the keyboard", async ({ page }) => {
   await press(heart);
   await expect.poll(() => service.sent().length).toBe(3);
   await expect(heart).toBeEnabled();
-  await backLink(page).click();
+  await page.getByRole("link", { name: /Fictional trail/ }).click();
   service.senders.epoch = "another-restore";
   await page.getByRole("link", { name: /Fictional Ridge/ }).click();
   await press(react);
@@ -420,7 +425,6 @@ test("loads what an expired session refused after the person signs in", async ({
   expired = false;
   await reauthenticate(page);
   await expect(item(page, "Fictional report 60")).toBeVisible();
-  await backLink(page).click();
   await expect(
     page.getByRole("link", { name: /Fictional trail/ }),
   ).toBeVisible();
@@ -503,7 +507,7 @@ test("shares the read position between two sessions", async ({
         document.dispatchEvent(new Event("visibilitychange"));
       }, state);
     await visibility("hidden");
-    await button(page, "Go to 1 new message").click();
+    await button(page, "Go to newest").click();
     await expect(item(page, "Fictional report 62")).toBeInViewport();
     const reads = (): unknown[] =>
       service.writes
@@ -514,7 +518,6 @@ test("shares the read position between two sessions", async ({
     await expect
       .poll(reads)
       .toEqual([{ sequence: 60 }, { sequence: 61 }, { sequence: 62 }]);
-    await backLink(page).click();
     const own = page.getByRole("link", { name: /Fictional trail/ });
     await expect(own).toBeVisible();
     await expect(own).not.toContainText(" new");
@@ -532,6 +535,7 @@ test("keeps the place of a reader when messages arrive", async ({
   request,
 }) => {
   const service = new MessageService();
+  service.update(CHANNEL, { unread: 0, read_sequence: 60 });
   const announce = await announcer(request);
   await openConversation(page, service);
   await history(page).focus();
@@ -557,6 +561,7 @@ test("follows new messages near the end, and the page stays while a person types
   request,
 }) => {
   const service = new MessageService();
+  service.update(CHANNEL, { unread: 0, read_sequence: 60 });
   const announce = await announcer(request);
   await openConversation(page, service);
   // A person who moved up by less than one message still follows.
@@ -589,6 +594,7 @@ test("joins an earlier page only to the list that asked for it", async ({
   request,
 }) => {
   const service = new MessageService();
+  service.update(CHANNEL, { unread: 0, read_sequence: 60 });
   const announce = await announcer(request);
   await openConversation(page, service);
   await history(page).focus();
@@ -597,7 +603,7 @@ test("joins an earlier page only to the list that asked for it", async ({
   service.holdEarlier = held;
   await button(page, "Earlier messages").click();
   await expect.poll(() => service.earlierReads).toBe(1);
-  await button(page, "Go to the newest message").click();
+  await button(page, "Go to newest").click();
   // While the answer waits, a message arrives and another one loses its text.
   service.receive(CHANNEL);
   service.erase(CHANNEL, "message-5");
@@ -650,7 +656,7 @@ test("removes deleted text from every page on the screen", async ({ page }) => {
   await expect(item(page, "Fictional report 9")).toHaveCount(0);
   await expect(item(page, "Fictional report 8")).toHaveCount(1);
 
-  await backLink(page).click();
+  await openPlace(page, "Messages");
   await openSection(page, "Direct messages and deletion");
   await button(page, "Delete all messages").click();
   const { held, release } = gate();
@@ -786,7 +792,7 @@ test("names every state of a sent message and of a missing text", async ({
     no_confirmation: "It may still have arrived",
     refused: "This radio is not connected",
     unknown: "BunnyUI does not send it again",
-    expired: "No radio could send it in time",
+    expired: "No radio could send this message within 10 minutes",
     canceled: "Canceled",
   };
   service.messages[DIRECT] = [
@@ -849,7 +855,6 @@ test("names every state of a sent message and of a missing text", async ({
   await expectAccessible(page);
 
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await backLink(page).click();
   await page.getByRole("link", { name: /Fictional trail/ }).click();
   const decoded = item(page, "Fictional report 1");
   await expect(decoded).toContainText("Decoded later");
@@ -911,7 +916,6 @@ test("stores and deletes text only after an administrator decides", async ({
   await expect(all).toBeHidden();
   await expect(history(page)).not.toContainText("Fictional report");
 
-  await backLink(page).click();
   await openSection(page, "Direct messages and deletion");
   const policy = page.getByLabel("Save direct messages");
   await expect(policy).toBeChecked();
@@ -1069,7 +1073,6 @@ test("shows only what an account may do", async ({ page }) => {
     "Your account cannot send messages.",
   );
   await expect(page.getByText(/^Advanced/)).toHaveCount(0);
-  await backLink(page).click();
   await expect(
     page.getByRole("link", { name: /Fictional trail/ }),
   ).toBeVisible();
@@ -1125,7 +1128,6 @@ test("keeps its settings and a decoding job in the real service", async ({
   await dialog.getByRole("button", { name: "Delete messages" }).click();
   await expect(dialog).toBeHidden();
 
-  await backLink(page).click();
   await expect(channel).toBeVisible();
   await openSection(page, "Direct messages and deletion");
   // The name of the group is there only beside those of other tests.
@@ -1186,7 +1188,7 @@ test("reads without send permission and finds radios again when permission retur
   await expect(button(page, "Send")).toBeEnabled();
   await composer(page).fill("A short walk.");
   await button(page, "Send").click();
-  await button(page, "Cancel message").click();
+  await button(page, "Cancel").click();
   await expect(history(page)).toContainText("Canceled");
 });
 
@@ -1287,7 +1289,6 @@ test("keeps what a person typed for a new message while a conversation or the ma
 
   await page.getByRole("link", { name: /Fictional trail/ }).click();
   await expect(history(page)).toBeVisible();
-  await backLink(page).click();
   await expect(to).toHaveValue("Fictional and not chosen yet");
 });
 
@@ -1350,10 +1351,8 @@ test("protects the pending reply and keeps later edits after returning", async (
   try {
     await expect(reply).toBeDisabled();
     await expect(button(page, "Remove reply")).toBeDisabled();
-    await backLink(page).click();
     await page.getByRole("link", { name: /Fictional trail/ }).click();
     await expect(composer(page)).toHaveValue("");
-    await backLink(page).click();
     await page.getByRole("link", { name: /Fictional Ridge/ }).click();
     await expect(composer(page)).toHaveValue("The first draft");
     await composer(page).fill("The replacement draft");
@@ -1438,7 +1437,6 @@ test("closes storage dialogs without leaving their errors on the page", async ({
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(page.locator("main")).not.toContainText("Deletion failed.");
-    if (back) await backLink(page).click();
   }
 });
 
@@ -1570,7 +1568,6 @@ test("keeps the confirmed read position when the first list arrives late", async
   } finally {
     release();
   }
-  await backLink(page).click();
   const link = page.getByRole("link", { name: /Fictional trail/ });
   await expect(link).toBeVisible();
   await expect(link).not.toContainText(" new");

@@ -53,7 +53,7 @@ interface Page {
 
 export const PAGES: Record<Route, Page> = {
   map: { path: "/map", title: "Map" },
-  messages: { path: "/messages", title: "Messages" },
+  messages: { path: "/messages", title: "Messages", wide: true, tall: true },
   analysis: { path: "/analysis", title: "Ask", tall: true },
   settings: { path: "/settings", title: "Settings" },
   nodes: { path: "/nodes", title: "All radios", parent: "map" },
@@ -326,10 +326,8 @@ export function routeFor(path: string): Route {
 /** A narrow window opens a table, a form, or a conversation at its full height. */
 export function opensTall(path: string): boolean {
   const route = routeFor(path);
-  const { wide, parent, tall, path: list } = PAGES[route];
-  return Boolean(
-    tall || (wide && parent) || (route === "messages" && path !== list),
-  );
+  const { wide, parent, tall } = PAGES[route];
+  return Boolean(tall || (wide && parent));
 }
 
 export function childId(path: string, parent: Route): string | null {

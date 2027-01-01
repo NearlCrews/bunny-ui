@@ -1,5 +1,6 @@
 import { tick, untrack } from "svelte";
 import { isPermissionDenied, isUnauthorized } from "../../shared/api";
+import { createMessageChangeTracker } from "../../shared/message-change";
 import type { Message } from "../../shared/messages-api";
 import {
   type MessageSearchHit,
@@ -31,13 +32,13 @@ export interface CreateSearchBridgeOptions {
   session: MessageSessionState;
   conversationId: () => string | null;
   snapshot: () => Snapshot | null;
+  messageRevision: () => number;
   onvisit: (path: string, moveFocus?: boolean) => void;
   onexpired: () => void;
 }
 
 export interface SearchController extends SearchBridge {
   readonly session: MessageSessionState;
-  readonly scopeConversationId: string | null;
   readonly hits: readonly MessageSearchHit[];
   readonly submittedTerms: readonly string[];
   readonly loading: boolean;
@@ -49,6 +50,7 @@ export interface SearchController extends SearchBridge {
   openAll(): void;
   close(): void;
   reset(): void;
+  setScope(scope: "all" | "conversation"): void;
   runSearch(mode?: "submit" | "more" | "retry"): Promise<void>;
   selectHit(index: number): void;
   clear(): void;
@@ -59,7 +61,6 @@ export function createSearchBridge(
   options: CreateSearchBridgeOptions,
 ): SearchController {
   const { session } = options;
-  let scopeConversationId = $state<string | null>(null);
   let paneMounted = $state(false);
   let jumpTarget = $state.raw<SearchJumpTarget | null>(null);
   let jumpNonce = 0;
@@ -72,7 +73,6 @@ export function createSearchBridge(
   let deferredRefresh = false;
   // Matches that were kept while another page was open can name text deleted since.
   let staleWhileHidden = session.search.hits.length > 0;
-  let seenMessagesCursor: string | null | undefined;
 
   const hits = $derived(session.search.hits as MessageSearchHit[]);
   const selectedHit = $derived(
@@ -93,7 +93,7 @@ export function createSearchBridge(
     const query = session.search.query.trim();
     const conversationId =
       session.search.scope === "conversation"
-        ? (scopeConversationId ?? options.conversationId())
+        ? session.search.scopeConversationId
         : session.search.conversationFilter;
     const senderId = session.search.senderId;
     const bounded = session.search.days !== "30d";
@@ -304,6 +304,14 @@ export function createSearchBridge(
     });
   }
 
+  /** One conversation means the open one. On a narrow screen it is the one that was left. */
+  function setScope(scope: "all" | "conversation"): void {
+    if (scope === "conversation")
+      session.search.scopeConversationId =
+        options.conversationId() ?? session.search.scopeConversationId;
+    session.search.scope = scope;
+  }
+
   function selectHit(index: number): void {
     const hit = hits[index];
     if (!hit) return;
@@ -325,10 +333,8 @@ export function createSearchBridge(
     backgroundRefresh.reset();
     deferredRefresh = false;
     staleWhileHidden = false;
-    seenMessagesCursor = undefined;
     session.search = createSearchState();
     submitted = null;
-    scopeConversationId = null;
     jumpTarget = null;
     loading = false;
     loadingMore = false;
@@ -345,15 +351,18 @@ export function createSearchBridge(
     }
   }
 
-  // Refresh stored search hits only when messages_cursor advances, and only while results or the match bar are in use.
+  // Refresh stored search hits only when messages change, and only while results or the match bar are in use.
+  const messageChanges = createMessageChangeTracker(
+    untrack(options.messageRevision),
+  );
   $effect(() => {
-    const cursor = options.snapshot()?.messages_cursor ?? null;
-    const cursorChanged =
-      seenMessagesCursor !== undefined &&
-      cursor !== null &&
-      cursor !== seenMessagesCursor;
-    if (cursor !== null) seenMessagesCursor = cursor;
-    if (!cursorChanged) return;
+    if (
+      !messageChanges.check(
+        options.snapshot()?.messages_cursor,
+        options.messageRevision(),
+      )
+    )
+      return;
     untrack(() => {
       if (!submitted) return;
       if (inUse) backgroundRefresh.requestBackground("refresh");
@@ -391,9 +400,6 @@ export function createSearchBridge(
   return {
     get session() {
       return session;
-    },
-    get scopeConversationId() {
-      return scopeConversationId;
     },
     get hits() {
       return hits;
@@ -456,11 +462,10 @@ export function createSearchBridge(
       session.search.scope = "all";
       session.search.openedFromSearch = false;
     },
+    setScope,
     openInThread() {
-      const activeId = options.conversationId();
-      if (activeId) scopeConversationId = activeId;
       session.search.open = true;
-      session.search.scope = activeId ? "conversation" : "all";
+      setScope("conversation");
       session.search.openedFromSearch = false;
       ensurePaneVisible();
     },
@@ -481,11 +486,12 @@ export function createSearchBridge(
       backgroundRefresh.reset();
       deferredRefresh = false;
       staleWhileHidden = false;
-      const keepScope = session.search.scope;
+      const { scope, scopeConversationId } = session.search;
       session.search = {
         ...createSearchState(),
         open: true,
-        scope: keepScope,
+        scope,
+        scopeConversationId,
       };
       submitted = null;
       hasSearched = false;

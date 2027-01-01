@@ -3,6 +3,7 @@
   import { isPermissionDenied } from "../../shared/api";
   import { elementById, keepFocus } from "../../shared/focus";
   import { pluralize } from "../../shared/format";
+  import { createMessageChangeTracker } from "../../shared/message-change";
   import type {
     Conversation,
     Message,
@@ -19,12 +20,19 @@
   import type { MentionCandidate } from "./ComposerPopover.svelte";
   import ConversationStorage from "./ConversationStorage.svelte";
   import {
+    editDraft,
     emptyDraft,
     type MessageDraft,
     type MessageDrafts,
     type SendAttempt,
   } from "./draft";
-  import { nodeName, readersLine, textLabel } from "./labels";
+  import { setDeliveryContext } from "./delivery-trace";
+  import {
+    conversationTitle,
+    nodeName,
+    readersLine,
+    textLabel,
+  } from "./labels";
   import MessageList from "./MessageList.svelte";
   import { createThreadStore } from "./thread-store.svelte";
   import type { SearchBridge } from "./thread-store-types";
@@ -34,11 +42,12 @@
   let {
     conversationId,
     snapshot,
+    messageRevision = 0,
     canSend,
     isAdmin,
-    canCancel,
     canTurnOn,
     place,
+    scrollTops,
     searchBridge,
     drafts = $bindable(),
     reactions = $bindable(),
@@ -48,13 +57,14 @@
   }: {
     conversationId: string;
     snapshot: Snapshot | null;
+    messageRevision?: number;
     canSend: boolean;
     isAdmin: boolean;
-    canCancel: boolean;
     /** This person can end the pause of all sending. */
     canTurnOn: boolean;
     /** The network and the radio of this conversation, or nothing with only one. */
     place: string;
+    scrollTops?: Record<string, number>;
     searchBridge?: SearchBridge;
     drafts: MessageDrafts;
     reactions: Record<string, SendAttempt>;
@@ -66,12 +76,13 @@
 
   const id = $props.id();
   const own = untrack(() => conversationId);
-  provideThreadView();
+  const view = provideThreadView();
   const clock = createMinuteClock();
   const store = createThreadStore({
     conversationId: own,
     canSend: () => canSend,
     reactions: () => reactions,
+    scrollTops: () => scrollTops ?? {},
     onchanged: (next) => onchanged(next),
     ondeleted: () => ondeleted(),
     onexpired: () => onexpired(),
@@ -86,15 +97,56 @@
   let region = $state<HTMLDivElement>();
   let disposed = false;
 
+  let initialized = false;
   $effect(() => {
     void canSend;
-    untrack(() => store.reload());
+    untrack(() => {
+      if (!initialized) {
+        initialized = true;
+        store.reload();
+      } else {
+        store.refreshSenders(true);
+      }
+    });
   });
   $effect(() => {
     if (!isAdmin) removing = asking = null;
   });
+  const messageChanges = createMessageChangeTracker(
+    untrack(() => messageRevision),
+  );
   $effect(() => {
-    if (snapshot) untrack(() => store.refreshBackground());
+    if (messageChanges.check(snapshot?.messages_cursor, messageRevision))
+      untrack(() => store.refreshBackground());
+  });
+  const sendersKey = $derived.by(() => {
+    if (!snapshot || !store.conversation) return null;
+    const networkId = store.conversation.network_id;
+    const sources = snapshot.sources
+      .filter(
+        (source) =>
+          source.protocol === "meshtastic" &&
+          (!source.network_id || source.network_id === networkId),
+      )
+      .map((source) =>
+        [
+          source.id,
+          source.state,
+          source.network_id ?? "",
+          source.capabilities.join(","),
+        ].join(":"),
+      )
+      .sort()
+      .join("|");
+    return `${snapshot.messages_cursor ?? ""}|${snapshot.transmissions_paused ?? ""}|${sources}`;
+  });
+  let lastSendersKey: string | null | undefined;
+  $effect(() => {
+    const next = sendersKey;
+    if (next === null) return;
+    const changed = lastSendersKey !== undefined && next !== lastSendersKey;
+    lastSendersKey = next;
+    if (changed) untrack(() => store.refreshSenders());
   });
   $effect(() => {
     void store.state;
@@ -174,6 +226,62 @@
     document.getElementById(`${id}-text`)?.focus();
   }
 
+  function startRetry(
+    message: MessageReaction,
+    mode: "safe" | "duplicate",
+  ): void {
+    if (sending || message.text === null) return;
+    const full = store.byId.get(message.id);
+    const parent = full?.reply_preview
+      ? {
+          id: full.reply_preview.id,
+          name: nodeName(full.reply_preview.sender),
+          snippet: full.reply_preview.text ?? textLabel(full.reply_preview),
+          textState: full.reply_preview.text_state,
+        }
+      : null;
+    drafts[own] = editDraft(current, {
+      text: message.text,
+      retryMode: mode,
+      replyTo: parent,
+    });
+    store.setStatus("Loaded message into editor.");
+    document.getElementById(`${id}-text`)?.focus();
+  }
+
+  setDeliveryContext({
+    get kind() {
+      return store.conversation?.kind ?? "channel";
+    },
+    get target() {
+      return store.conversation
+        ? conversationTitle(store.conversation)
+        : "The other radio";
+    },
+    get canSend() {
+      return canSend;
+    },
+    get now() {
+      return clock.now;
+    },
+    radioName: (sourceId) =>
+      store.senders?.senders.find((item) => item.source_id === sourceId)
+        ?.name ??
+      snapshot?.sources.find((item) => item.id === sourceId)?.name ??
+      radio?.name ??
+      "the radio",
+    gatewayName: (nativeId) =>
+      snapshot?.nodes.find((item) => item.native_id === nativeId)?.name ??
+      undefined,
+    onretry: startRetry,
+  });
+
+  function goToNewest(): void {
+    region?.focus({ preventScroll: true });
+    view.setChain(null);
+    void store.follow();
+  }
+
   async function remove(): Promise<void> {
     if (!isAdmin || !removing || removePending) return;
     const target = removing;
@@ -233,7 +341,6 @@
       now={clock.now}
       context={{
         canAct,
-        canCancel,
         canDelete: isAdmin,
         sending,
         radioName: radio?.name ?? "",
@@ -264,16 +371,52 @@
       bind:region
     />
     <div class="page-column messages-below">
-      {#if !store.atEnd}<Button
-          onclick={() => {
-            region?.focus({ preventScroll: true });
-            void store.follow();
-          }}
-        >
-          {store.waiting
-            ? `Go to ${pluralize(store.waiting, "new message", "new messages")}`
-            : "Go to the newest message"}
-        </Button>{/if}
+      {#if searchBridge?.active && store.state?.after}
+        <div class="messages-catchup">
+          <span class="metadata">
+            Showing messages before and after this match.
+          </span>
+          <Button variant="secondary" onclick={goToNewest}>
+            Jump to newest
+          </Button>
+        </div>
+      {:else if store.conversation.unread > 0}
+        <div class="messages-catchup">
+          <span class="metadata">
+            {store.conversation.unread >= 100
+              ? "100+ unread messages"
+              : pluralize(
+                  store.conversation.unread,
+                  "unread message",
+                  "unread messages",
+                )}
+          </span>
+          <div class="messages-catchup-actions">
+            <Button
+              variant="quiet"
+              onclick={() => {
+                void store.markConversationRead();
+                document.getElementById(`${id}-text`)?.focus();
+              }}
+            >
+              Mark read
+            </Button>
+            {#if !store.atEnd || store.state?.after}
+              <Button variant="secondary" onclick={goToNewest}>
+                Go to newest
+              </Button>
+            {/if}
+          </div>
+        </div>
+      {:else if !store.atEnd || store.state?.after}
+        <div class="messages-catchup">
+          <Button onclick={goToNewest}>
+            {store.waiting
+              ? `Go to ${pluralize(store.waiting, "new message", "new messages")}`
+              : "Go to newest"}
+          </Button>
+        </div>
+      {/if}
       <p class="action-status" role="status">{store.status}</p>
       {#if canSend && store.senders?.paused}<SendingPaused
           {canTurnOn}
@@ -294,8 +437,12 @@
             drafts[own] = next;
           }
         }
-        onsend={(text, replyTo, tapback, attempt) =>
-          store.send(text, replyTo, tapback, attempt)}
+        onsend={(text, replyTo, tapback, attempt) => {
+          // A message outside the shown chain would be hidden from the person who sent it.
+          if (!view.visible(store.shown).some((item) => item.id === replyTo))
+            view.setChain(null);
+          return store.send(text, replyTo, tapback, attempt);
+        }}
         onerror={(failure) => {
           store.reload();
           return store.fail(failure);

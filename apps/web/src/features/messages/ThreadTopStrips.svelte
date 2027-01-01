@@ -34,9 +34,6 @@
   const partialHistory = $derived(
     Boolean(store.state?.before || store.state?.after),
   );
-  const showBackToResults = $derived(
-    Boolean(searchBridge?.openedFromSearch && !searchBridge?.paneVisible),
-  );
 
   $effect(() => {
     if (threadView?.activeChainId && !activeChain) {
@@ -131,18 +128,6 @@
 {#if searchBridge || chains.length > 0 || threadView?.returnFromId}
   <div class="thread-top-strips">
     {#if searchBridge}
-      <div class="thread-search-actions">
-        {#if showBackToResults}
-          <Button variant="quiet" onclick={() => searchBridge.backToResults()}>
-            Back to results
-          </Button>
-        {/if}
-        <Button variant="quiet" onclick={() => searchBridge.openInThread()}>
-          <MessageIcon name="search" size="small" />
-          Search this conversation
-        </Button>
-      </div>
-
       {#if searchBridge.active}
         <div class="thread-strip search-match-bar">
           <p class="search-match-label">{searchBridge.matchLabel}</p>
@@ -163,16 +148,6 @@
             </Button>
           </div>
         </div>
-        {#if store.state?.after}
-          <div class="thread-strip">
-            <p class="return-bar-text">
-              Showing messages before and after this match.
-            </p>
-            <Button variant="quiet" onclick={() => void store.follow()}>
-              Jump to newest
-            </Button>
-          </div>
-        {/if}
       {/if}
     {/if}
 

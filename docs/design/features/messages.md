@@ -1,43 +1,61 @@
 # Messages
 
-Status: implemented for Meshtastic in M5b, with fictional data only. The [message workflow](../system/workflows.md#messages) owns the behavior, and the [service guide](../../../backend/MESSAGES.md) owns the limits and permissions.
+Status: implemented for Meshtastic, with fictional data only. The [message workflow](../system/workflows.md#messages) owns the behavior, and the [service guide](../../../backend/MESSAGES.md) owns the limits and permissions.
 
-The task is to read and answer the conversations of a mesh from any device, and to know what happened to a message. `Messages` is one of the four places. It loads on demand at `/messages` and `/messages/{conversationId}`.
+The task is to read, catch up on, and answer the conversations of a mesh from any device, and to know what happened to a message. `Messages` is one of the four places. It loads on demand at `/messages` and `/messages/{conversationId}`.
 
 ## Layout
 
-The panel shows either the list of conversations or one conversation, and `Back` leads to the list. A conversation uses the full height. The messages have their own scroll region, which the keyboard can reach. The composer stays below it. The map stays beside the panel on a wide screen.
+- On wide screens (`>= 48rem`), `Messages` uses the wide panel with the conversation list beside the open conversation while keeping the top navigation bar and the live map beside the panel. Opening `/messages` without a selected conversation shows `Select a conversation` in the right pane.
+- On narrow screens (`< 48rem`), both `/messages` and `/messages/{conversationId}` open at full sheet height and show one pane at a time, with `Back` leading from a conversation back to the list.
+- The `Messages` link in the navigation bar shows the server's unread count badge when any conversation has unread messages, and hides the badge when the count is zero.
+- The message history has its own scroll region, which the keyboard can reach. The catch-up bar and composer stay below it, using CSS Grid and Flex layout so a growing text field takes height from the scroll region without moving the panel or the lower edge of the field.
 
-## Reading
+## Live updates
 
-- The list shows each conversation with its last message, the time, and the number of new messages. Reactions are not shown as the last message. Several networks have a heading each.
+- The conversation list, open message pages, and the navigation unread count reload only on mount, explicit refresh or sign-in, an SSE `messages.changed` event, or a changed `snapshot.messages_cursor`. Non-message mesh events do not reload Messages.
+- Available sending radios (`GET /senders`) reload only when `messages_cursor`, `transmissions_paused`, or a relevant Meshtastic source state changes.
+
+## Reading and catching up
+
+- The conversation list offers filters for `All`, `Unread`, `For you`, and `Direct`. In `All` and `For you`, conversations where the other person wrote last or replied to your message appear first under `For you`, followed by `Other conversations` (or grouped by network when several networks exist).
+- Each conversation row shows a channel or direct icon, the title, relative time (refreshed every minute), tags (`Wrote to you last`, `Replied to your message`, `Channel` or `Direct`, `Not saving text`, and `Draft saved`), the latest message preview (never replaced by a draft), and the unread pill (`{N} new`, capped at `100+ new`). Reactions are not shown as the last message or counted as unread.
+- When more conversations exist beyond the first page, `Load more conversations` loads the next page by cursor.
+- `Mark all read` advances the read position across conversations up to the list's `max_sequence`, so messages that arrived after the list loaded stay unread.
 - The first channel of a radio has no name of its own in Meshtastic, only a preset. It is shown as `LongFast (primary channel)`. The first line of a conversation says who can read what is written there.
-- A conversation opens at its newest message. The line `New messages` marks where the person had read before. A message counts as read when the end of the conversation is visible on screen, not when the page opens in the background.
-- The list follows new messages while the person is within 96 pixels of its end, and always after they send one. Nothing moves the list while a key, the wheel, or a finger moves it.
-- The list takes the height that the rest of the page leaves. A field that grows takes its lines from the list, so neither the page nor the lower edge of the field moves.
-- A person who scrolled further up stays where they are when a message arrives. The button below the list then says how many are new, such as `Go to 2 new messages`. Loading earlier messages keeps the message that was in view in place. Every page on the screen is read again after a change, so text that someone deleted does not stay in view. For a reader who scrolled up, that adds no older messages above the ones on the screen.
-- A message that several sources received appears once. The line with its time opens `Heard by`, with the sources, their time, hops, and signal.
-- `Verified sender` appears only for public-key encryption.
-- A message without text says why: not stored, not received, deleted, or expired.
-- A message that a job decoded later names the date, the revision of the key, and the job.
+- Opening an unread conversation requests `anchor=unread` and scrolls to the `New messages` divider. If all unread messages fit on screen and the real end is visible once anchoring settles, the conversation is marked read while the `New messages` divider stays visible until you leave. When unread messages extend past the visible area or newer pages remain unloaded, the conversation stays unread until the reader scrolls to the real end, sends a message, or presses `Mark read` (which sends `latest_sequence`).
+- Opening a conversation with more than 50 unread messages loads the window around the first unread message and keeps the conversation unread until the reader pages through `Newer messages` or uses `Go to newest` to reach the real end, or presses `Mark read`.
+- When another conversation has unread messages, `Next unread` in the thread header steps straight to it. `Search this conversation` opens scoped search in the list pane.
+- Returning to a read conversation restores its saved scroll position only when a single page was loaded and the reader was not already at the end; otherwise it opens at the end.
+- The list follows new messages while the person is at the real end (within 96 pixels of the bottom) and after they send a message. Sending a reaction does not scroll the list. Nothing moves the list while a key, the wheel, or a finger moves it.
+- When a reader is viewing an older window (with newer messages unloaded), live changes refresh that window in place without moving the reader or joining the window with the newest page. `Go to newest` returns to the live end.
+- Day dividers mark local calendar day boundaries, and consecutive incoming messages from the same sender within 5 minutes share one header.
+- `Verified` appears outside collapsed details for public-key encryption, and `Decoded later` appears outside collapsed details for packets decoded by a job. Full timestamps, receptions, packet hex IDs, and decoding details open from `Details`.
+- A message without text says why: not saved, not received, deleted, or expired.
 
-## Sending
+## Sending and delivery
 
-- The label of the field names the conversation. The sending radio is a field only when there are several. The composer stops at the limit and always shows the count below the field. It counts bytes, because a radio does. When emoji or accented letters are in the text, the count says that some count as more than one.
-- If nothing can be sent, a sentence next to the button says why. The draft can still be written.
+- The composer uses one calm row with a `+` popover (emoji, quick replies, and `@` mentions), an auto-growing field that normalizes pasted line endings and tabs, and a primary `Send` button (`Enter` sends on fine-pointer desktop; `Shift+Enter` adds a line; touch keyboards keep `Enter` as a newline).
+- The sending radio button appears only when several radios exist (or when an interrupted attempt used a radio that is now unavailable). The byte counter stays quiet below half the limit, shows remaining bytes past half, and explains when full.
 - Each conversation keeps its draft while the person visits other pages. Signing out deletes the drafts.
-- If the answer to a request is lost, the text stays, and the next attempt has the same request key. The message can leave only once. The same holds for a tapback, whose buttons also wait for the answer to the first press.
-- `Reply` and the six tapbacks are in the details of the message. A tapback appears under the message that it answers. Each tapback has its own reception details, delivery state, and deletion action for administrators. A sender with message read and send permissions can cancel their own queued message or tapback.
-- After an action, the keyboard stays on the same control. If the control is gone, it moves to the control that replaced it, to the text field, or to the message history.
+- If the answer to a request is lost, the text stays with a retry banner, and the next attempt reuses the same request key so the message can leave only once.
+- Message actions (`React`, `Reply`, `Copy`, `Details`) live in one keyboard toolbar per message without shifting message heights. Reactions group by emoji with counts, a marker for your own reactions, a 6-emoji and custom 16-byte tray, and a `Who reacted` drawer. Own reactions that were refused or expired appear in their own `Not sent` group so the same emoji can be sent again.
+- `Cancel` appears on waiting messages and reactions only when the server reports `can_cancel` for the current account and waiting command.
+- Normal deliveries (`dispatched`, `sent`, and `delivered`) stay quiet with only the short status in the time line; opening `Details` shows the delivery explanation and the chronological `What happened` steps in one click.
+- Outgoing messages that need attention or action (`waiting`, `no_confirmation`, `refused`, `unknown`, `expired`, and `canceled`) show an inline status row below the message with any retry or cancel action and a `What happened` trace drawer.
+- `Edit and send again` loads a refused, expired, or canceled message back into the composer with a calm notice. `Send again as new` on `no_confirmation` or `unknown` first warns that the other radio may already have received the message, then loads it with a duplicate-risk notice.
 
-| State | Shown as |
-| --- | --- |
-| In the queue | Waiting to be sent, with `Cancel message` |
-| Transmitted | Sent |
-| Confirmed by the target | Delivered |
-| No answer from the target | Sent, not confirmed. It may still have arrived |
-| Refused or too late | Not sent, with the reason |
-| Connection lost while the message was leaving | May have been sent. BunnyUI does not send it again |
+| State | Shown as | Tone and notes |
+| --- | --- | --- |
+| In the queue | Waiting to be sent | Neutral inline row with pacing countdown, `What happened`, and `Cancel` when `can_cancel` is true |
+| Handed to radio without transmission proof | Handed to radio | Quiet time-line status; `Details` shows the calm explanation (on a channel, that no other radio reported hearing it so BunnyUI cannot tell whether it went out) and `What happened` steps |
+| Transmission observed | Sent | Quiet time-line status; `Details` names hearing sources on channels or confirmation wait on direct messages plus `What happened` steps |
+| Confirmed by the target | Delivered | Quiet time-line status; direct messages only; `Details` shows the confirmation trace |
+| No answer from the target | Sent, not confirmed | Attention; offers `Send again as new` with duplicate warning |
+| Refused by queue or radio | Not sent | Danger; two-sentence cause and next step for every refusal and firmware routing error code, plus `Edit and send again` |
+| Expired before dispatch | Not sent | Danger; explains 10-minute expiry and offers `Edit and send again` |
+| Connection lost while leaving | May have been sent | Attention; explains BunnyUI does not resend automatically and offers `Send again as new` with duplicate warning |
+| Canceled before leaving | Canceled | Neutral; offers `Edit and send again` |
 
 A channel message never shows `Delivered`.
 

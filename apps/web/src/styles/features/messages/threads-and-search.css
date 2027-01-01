@@ -1,7 +1,6 @@
 /* Reply chains, interactive reply quotes, and message search styles. */
 .messages-list-head,
 .messages-search-head,
-.thread-search-actions,
 .thread-strip,
 .reply-quote-head,
 .search-hit-top,
@@ -13,10 +12,6 @@
   justify-content: space-between;
   gap: var(--space-1) var(--space-2);
 }
-.thread-search-actions {
-  justify-content: flex-end;
-}
-.thread-search-actions .ui-button,
 .messages-search-head-actions .ui-button {
   display: inline-flex;
   align-items: center;
