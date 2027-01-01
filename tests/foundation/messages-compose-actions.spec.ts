@@ -582,7 +582,8 @@ test("keeps message boxes and scrollTop still on desktop hover and focus, ignore
       text: "Valley relay checked in and battery is healthy.",
     }),
     message(5, {
-      at: "2026-12-24T12:15:00Z",
+      at: "2026-12-24T12:11:00Z",
+      sender: valley,
       text: "Another update to ensure the history region scrolls cleanly.",
     }),
     message(6, {
@@ -606,10 +607,26 @@ test("keeps message boxes and scrollTop still on desktop hover and focus, ignore
       text: "👍",
       tapback: true,
       answers_packet: true,
-      reply_to: "message-2",
+      reply_to: "message-1",
     }),
   ];
   await openConversation(page, service, CHANNEL);
+
+  // Grouped message after reactions keeps normal spacing; grouped after plain message stays tight.
+  const margins = await page.evaluate(() => {
+    const read = (id: string) => {
+      const el = document.getElementById(id);
+      return el
+        ? Number.parseFloat(getComputedStyle(el).marginTop)
+        : Number.NaN;
+    };
+    return {
+      afterRx: read("msg-message-2"),
+      afterPlain: read("msg-message-5"),
+    };
+  });
+  expect(margins.afterRx).toBe(0);
+  expect(margins.afterPlain).toBeLessThan(0);
 
   // Own message renders its tags (Verified sender, Decoded later).
   const ownMsg = page

@@ -170,14 +170,12 @@
       message={story.message}
       answered={undefined}
       tapbacks={story.tapbacks ?? []}
-      canAct
-      canCancel={false}
-      canDelete={false}
-      radioName="Fictional radio"
-      onreply={() => {}}
-      onreact={() => {}}
-      oncancel={() => {}}
-      ondelete={() => {}}
+      context={{
+        canAct: true,
+        canCancel: false,
+        canDelete: false,
+        radioName: "Fictional radio",
+      }}
     />
   </ol>
 {/if}

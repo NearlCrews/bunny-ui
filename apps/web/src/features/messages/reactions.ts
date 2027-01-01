@@ -19,16 +19,11 @@ export interface ReactionGroup {
   items: Message[];
   mine: boolean;
   failed: boolean;
-  hasText: boolean;
-  hasConflict: boolean;
 }
 
-export function isFailedReaction(item: Message): boolean {
-  return (
-    item.outgoing &&
-    (item.delivery?.state === "refused" || item.delivery?.state === "expired")
-  );
-}
+const isFailedReaction = (item: Message): boolean =>
+  item.outgoing &&
+  (item.delivery?.state === "refused" || item.delivery?.state === "expired");
 
 /** Group non-canceled reactions by text, separating own failed attempts. */
 export function groupReactions(reactions: readonly Message[]): ReactionGroup[] {
@@ -42,20 +37,11 @@ export function groupReactions(reactions: readonly Message[]): ReactionGroup[] {
     const key = failed ? `failed:${baseKey}` : baseKey;
     let group = groups.get(key);
     if (!group) {
-      group = {
-        key,
-        label,
-        items: [],
-        mine: false,
-        failed,
-        hasText: item.text !== null,
-        hasConflict: false,
-      };
+      group = { key, label, items: [], mine: false, failed };
       groups.set(key, group);
     }
     group.items.push(item);
     if (item.outgoing && !failed) group.mine = true;
-    if (item.conflicting) group.hasConflict = true;
   }
   return [...groups.values()];
 }

@@ -1,48 +1,39 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { dateTime, pluralize } from "../../shared/format";
+  import { dateTime } from "../../shared/format";
   import type { Message } from "../../shared/messages-api";
-  import { ingestClassLabel } from "../../shared/record-labels";
   import Button from "../../ui/Button.svelte";
   import Icon from "../../ui/Icon.svelte";
-  import { deliveryDetail, deliveryLabel, nodeName } from "./labels";
-  import MessageIcon from "./MessageIcon.svelte";
+  import {
+    CONFLICT_NOTE,
+    deliveryDetail,
+    deliveryLabel,
+    nodeName,
+    onEscape,
+    receptionLine,
+  } from "./labels";
+  import MessageDrawer from "./MessageDrawer.svelte";
   import {
     groupReactions,
     hasOwnReaction,
     QUICK_REACTIONS,
     validateReactionInput,
   } from "./reactions";
+  import type { MessageContext, ThreadStore } from "./thread-store-types";
 
   let {
-    messageId,
+    message,
     reactions,
     trayOpen = $bindable(false),
-    radioName = "",
-    overMqtt = false,
-    canCancel,
-    canDelete,
-    isReacting = () => false,
-    isCanceling = () => false,
-    onreact,
-    oncancel,
-    ondelete,
-    onannounce,
+    context,
+    store,
     onclosereact,
   }: {
-    messageId: string;
+    message: Message;
     reactions: readonly Message[];
     trayOpen?: boolean;
-    radioName?: string;
-    overMqtt?: boolean;
-    canCancel: boolean;
-    canDelete: boolean;
-    isReacting?: (emoji?: string) => boolean;
-    isCanceling?: (commandId: string) => boolean;
-    onreact: (emoji: string) => Promise<boolean> | void;
-    oncancel: (commandId: string) => Promise<boolean> | void;
-    ondelete: (target: Message) => void;
-    onannounce?: (text: string) => void;
+    context: MessageContext;
+    store?: ThreadStore;
     onclosereact?: () => void;
   } = $props();
 
@@ -82,22 +73,8 @@
     }
     const first = item.receptions[0];
     if (first) {
-      const hop =
-        first.hops_away === null
-          ? ""
-          : first.hops_away === 0
-            ? "direct"
-            : pluralize(first.hops_away, "hop");
-      const signalParts = [
-        hop,
-        first.via_mqtt ? "over MQTT" : "",
-        first.snr_db === null ? "" : `SNR ${first.snr_db} dB`,
-        first.rssi_dbm === null ? "" : `RSSI ${first.rssi_dbm} dBm`,
-        first.ingest_class === "live"
-          ? ""
-          : ingestClassLabel(first.ingest_class),
-      ].filter(Boolean);
-      if (signalParts.length) parts.push(signalParts.join(", "));
+      const signal = receptionLine(first);
+      if (signal) parts.push(signal);
     }
     if (!parts.length) parts.push(dateTime(item.at));
     return parts.join(" · ");
@@ -107,12 +84,12 @@
     if (hasOwnReaction(reactions, emoji)) {
       whoKey = `text:${emoji}`;
       trayOpen = false;
-      onannounce?.(`You already sent ${emoji}.`);
+      store?.setStatus(`You already sent ${emoji}.`);
       await tick();
       whoCloseBtn?.focus();
       return;
     }
-    const sent = await onreact(emoji);
+    const sent = await context.onreact?.(message, emoji);
     if (sent !== false) {
       trayOpen = false;
       customOpen = false;
@@ -137,24 +114,10 @@
     void tick().then(() => {
       document
         .querySelector<HTMLElement>(
-          `[data-rx-pill="${CSS.escape(`${messageId}:${key}`)}"]`,
+          `[data-rx-pill="${CSS.escape(`${message.id}:${key}`)}"]`,
         )
         ?.focus();
     });
-  }
-
-  function onTrayKeyDown(event: KeyboardEvent): void {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopPropagation();
-    closeTray();
-  }
-
-  function onWhoKeyDown(event: KeyboardEvent): void {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopPropagation();
-    closeWho();
   }
 </script>
 
@@ -167,7 +130,7 @@
           "message-rx-pill",
           { "is-mine": group.mine, "is-failed": group.failed },
         ]}
-        data-rx-pill={`${messageId}:${group.key}`}
+        data-rx-pill={`${message.id}:${group.key}`}
         aria-expanded={whoKey === group.key}
         aria-label={group.failed
           ? `${group.label}, not sent${group.items.length > 1 ? `, ${group.items.length} attempts` : ""}`
@@ -196,7 +159,7 @@
     class="message-rx-tray"
     role="region"
     aria-label="Choose a reaction"
-    onkeydown={onTrayKeyDown}
+    onkeydown={onEscape(closeTray)}
   >
     <div class="message-rx-strip" role="group" aria-label="Quick reactions">
       {#each quickOptions as option (option.emoji)}
@@ -208,8 +171,8 @@
             ? `Already sent ${option.label}`
             : `Send reaction: ${option.label}`}
           data-tip={option.label}
-          disabled={isReacting(option.emoji)}
-          aria-busy={isReacting(option.emoji) || undefined}
+          disabled={store?.isReacting(message.id, option.emoji) ?? false}
+          aria-busy={store?.isReacting(message.id, option.emoji) || undefined}
           onclick={() => void sendEmoji(option.emoji)}
         >
           <span>{option.emoji}</span>
@@ -237,8 +200,8 @@
     </div>
 
     <p class="message-airtime-line">
-      Sent by radio{overMqtt ? " and over MQTT" : ""}{radioName
-        ? ` from ${radioName}`
+      Sent by radio{context.overMqtt ? " and over MQTT" : ""}{context.radioName
+        ? ` from ${context.radioName}`
         : ""}
     </p>
 
@@ -253,7 +216,6 @@
             id={`${uid}-custom`}
             type="text"
             class="message-custom-rx-input"
-            aria-label="Any emoji or short reaction"
             aria-invalid={customCheck.tooLong ? "true" : undefined}
             aria-describedby={`${uid}-custom-err`}
             value={customRaw}
@@ -276,7 +238,8 @@
           />
           <Button
             variant="secondary"
-            pending={customCheck.valid && isReacting(customCheck.text)}
+            pending={customCheck.valid &&
+              (store?.isReacting(message.id, customCheck.text) ?? false)}
             disabled={!customCheck.valid}
             onclick={() => void submitCustom()}
           >
@@ -296,30 +259,13 @@
 {/if}
 
 {#if whoGroup}
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape closes Who reacted drawer) -->
-  <div
-    class="message-drawer"
-    role="region"
-    aria-label={whoGroup.failed
-      ? `${whoGroup.label} Not sent`
-      : `${whoGroup.label} Who reacted`}
-    onkeydown={onWhoKeyDown}
+  <MessageDrawer
+    label={`${whoGroup.label} ${whoGroup.failed ? "Not sent" : "Who reacted"}`}
+    title={`${whoGroup.label} ${whoGroup.failed ? "Not sent" : "Who reacted"} (${whoGroup.items.length})`}
+    closeLabel="Close who reacted"
+    bind:closeBtn={whoCloseBtn}
+    onclose={closeWho}
   >
-    <div class="message-drawer-head">
-      <p class="message-drawer-title">
-        {whoGroup.label}
-        {whoGroup.failed ? "Not sent" : "Who reacted"} ({whoGroup.items.length})
-      </p>
-      <button
-        bind:this={whoCloseBtn}
-        type="button"
-        class="messages-icon-btn"
-        aria-label="Close who reacted"
-        onclick={closeWho}
-      >
-        <MessageIcon name="close" />
-      </button>
-    </div>
     <ul class="message-who-list">
       {#each whoGroup.items as item (item.id)}
         <li class="message-who-row">
@@ -329,25 +275,23 @@
             </p>
             <p class="metadata">{receptionSummary(item)}</p>
             {#if item.conflicting}
-              <p class="message-warning">
-                Another packet had the same sender and number, but different
-                text. This is the first one that arrived.
-              </p>
+              <p class="message-warning">{CONFLICT_NOTE}</p>
             {/if}
           </div>
           <div class="message-who-actions">
-            {#if canCancel && item.delivery?.state === "waiting"}
+            {#if context.canCancel && item.delivery?.state === "waiting"}
               <Button
                 variant="quiet"
-                pending={isCanceling(item.delivery.command_id)}
+                pending={store?.isCanceling(item.delivery.command_id) ?? false}
                 onclick={() =>
-                  item.delivery && void oncancel(item.delivery.command_id)}
+                  item.delivery &&
+                  void context.oncancel?.(item.delivery.command_id)}
               >
                 Cancel
               </Button>
             {/if}
-            {#if canDelete && item.text !== null}
-              <Button variant="quiet" onclick={() => ondelete(item)}>
+            {#if context.canDelete && item.text !== null}
+              <Button variant="quiet" onclick={() => context.ondelete?.(item)}>
                 Delete reaction
               </Button>
             {/if}
@@ -355,5 +299,5 @@
         </li>
       {/each}
     </ul>
-  </div>
+  </MessageDrawer>
 {/if}

@@ -117,6 +117,10 @@
 .message-grouped {
   margin-block-start: calc(-1 * var(--space-2));
 }
+.message:has(.message-rx-bar, .message-rx-tray, .message-drawer)
+  + .message-grouped {
+  margin-block-start: 0;
+}
 .message-header {
   display: flex;
   flex-wrap: wrap;

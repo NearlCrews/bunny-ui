@@ -7,51 +7,30 @@
   import { buildThreadRows } from "./grouping";
   import MessageItem from "./MessageItem.svelte";
   import { END_DISTANCE } from "./thread-store.svelte";
-  import type { ThreadStore } from "./thread-store-types";
+  import type { MessageContext, ThreadStore } from "./thread-store-types";
 
   let {
     store,
     listId,
     now,
-    canAct,
-    canCancel,
-    canDelete,
-    sending = false,
-    radioName = "",
-    overMqtt = false,
+    context,
     highlightTerms = [],
     selectedMatchId = null,
-    chainFocused = false,
     region = $bindable(),
-    onreply,
-    onreact,
-    oncancel,
-    ondelete,
   }: {
     store: ThreadStore;
     listId: string;
     now: Date;
-    canAct: boolean;
-    canCancel: boolean;
-    canDelete: boolean;
-    sending?: boolean;
-    radioName?: string;
-    overMqtt?: boolean;
+    context: MessageContext;
     highlightTerms?: readonly string[];
     selectedMatchId?: string | null;
-    chainFocused?: boolean;
     region?: HTMLDivElement | undefined;
-    onreply: (message: Message) => void;
-    onreact: (message: Message, emoji: string) => Promise<boolean> | void;
-    oncancel: (commandId: string) => Promise<boolean> | void;
-    ondelete: (target: Message) => void;
   } = $props();
 
   let endMarker = $state<HTMLSpanElement>();
   const rows = $derived(
     buildThreadRows(store.shown, {
       firstUnreadId: store.firstNew,
-      chainFocused,
     }),
   );
 
@@ -134,24 +113,9 @@
           highlighted={store.highlightedId === row.message.id ||
             selectedMatchId === row.message.id}
           selectedMatch={selectedMatchId === row.message.id}
-          {now}
-          {canAct}
-          {canCancel}
-          {canDelete}
-          {sending}
-          {radioName}
-          {overMqtt}
+          {context}
           {highlightTerms}
           {store}
-          isReacting={(emoji) => store.isReacting(row.message.id, emoji)}
-          isCanceling={(commandId) => store.isCanceling(commandId)}
-          reactionError={store.reactionError(row.message.id)}
-          onreply={() => onreply(row.message)}
-          onreact={(emoji) => onreact(row.message, emoji)}
-          oncancel={(commandId) => oncancel(commandId)}
-          ondelete={(target) => ondelete(target)}
-          onjump={(messageId) => void store.jumpTo(messageId)}
-          onannounce={(text) => store.setStatus(text)}
         />
       {/each}
     </ol>

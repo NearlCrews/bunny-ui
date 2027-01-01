@@ -1,3 +1,4 @@
+import { dateTime, pluralize } from "../../shared/format";
 import type {
   Conversation,
   DecodingJob,
@@ -7,6 +8,7 @@ import type {
   MessageNode,
   MessagePreview,
 } from "../../shared/messages-api";
+import { ingestClassLabel } from "../../shared/record-labels";
 
 type Labels = Readonly<Record<string, string>>;
 
@@ -139,4 +141,52 @@ export function jobProgress(job: DecodingJob): number {
   const share =
     (Date.parse(job.reached) - since) / (Date.parse(job.until) - since);
   return Math.floor(Math.min(Math.max(share, 0), 1) * 100);
+}
+
+export function receptionLine(
+  item: Message["receptions"][number],
+  includeTime = false,
+): string {
+  return [
+    includeTime ? dateTime(item.received_at) : "",
+    item.hops_away === null
+      ? ""
+      : item.hops_away === 0
+        ? "direct"
+        : pluralize(item.hops_away, "hop"),
+    item.via_mqtt ? "over MQTT" : "",
+    item.snr_db === null ? "" : `SNR ${item.snr_db} dB`,
+    item.rssi_dbm === null ? "" : `RSSI ${item.rssi_dbm} dBm`,
+    item.ingest_class === "live" ? "" : ingestClassLabel(item.ingest_class),
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+export const CONFLICT_NOTE =
+  "Another packet had the same sender and number, but different text. This is the first one that arrived.";
+
+export function onEscape(close: () => void): (event: KeyboardEvent) => void {
+  return (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  };
+}
+
+export function moveIndex(
+  key: string,
+  current: number,
+  length: number,
+  vertical = false,
+): number {
+  if (!length) return -1;
+  if (key === "ArrowRight" || (vertical && key === "ArrowDown"))
+    return current >= 0 ? (current + 1) % length : 0;
+  if (key === "ArrowLeft" || (vertical && key === "ArrowUp"))
+    return current >= 0 ? (current - 1 + length) % length : length - 1;
+  if (key === "Home") return 0;
+  if (key === "End") return length - 1;
+  return -1;
 }

@@ -21,9 +21,22 @@ export interface SearchBridge {
   stepNext(): void;
 }
 
+/** Per-thread permissions, sending info, and row actions shared by every row in a conversation. */
+export interface MessageContext {
+  readonly canAct: boolean;
+  readonly canCancel: boolean;
+  readonly canDelete: boolean;
+  readonly sending?: boolean;
+  readonly radioName?: string;
+  readonly overMqtt?: boolean;
+  readonly onreply?: (message: Message) => void;
+  readonly onreact?: (message: Message, emoji: string) => Promise<boolean>;
+  readonly oncancel?: (commandId: string) => Promise<boolean>;
+  readonly ondelete?: (target: Message) => void;
+}
+
 /** Stable seam for W1, W2, and W3 to share thread loading, paging, and mutation state. */
 export interface ThreadStore {
-  readonly conversationId: string;
   readonly state: ThreadState | null;
   readonly conversation: Conversation | null;
   readonly senders: MessageSenders | null;
@@ -32,8 +45,6 @@ export interface ThreadStore {
   readonly status: string;
   readonly earlier: boolean;
   readonly newer: boolean;
-  readonly loadingAround: boolean;
-  readonly readBefore: number | null;
   readonly firstNew: string | undefined;
   readonly atEnd: boolean;
   readonly endVisible: boolean;
@@ -41,9 +52,6 @@ export interface ThreadStore {
   readonly shown: readonly Message[];
   readonly tapbacks: ReadonlyMap<string, Message[]>;
   readonly byId: ReadonlyMap<string, Message>;
-  readonly reactionPending: Readonly<Record<string, true>>;
-  readonly cancelPending: Readonly<Record<string, true>>;
-  readonly reactionErrors: Readonly<Record<string, string>>;
   readonly highlightedId: string | null;
   setRegion(element: HTMLDivElement | undefined): void;
   setEndMarker(element: HTMLSpanElement | undefined): void;
@@ -56,7 +64,6 @@ export interface ThreadStore {
   loadEarlier(): Promise<void>;
   loadNewer(): Promise<void>;
   loadAround(messageId: string): Promise<boolean>;
-  loadLatest(): Promise<void>;
   markRead(force?: boolean): void;
   send(
     text: string,
@@ -68,10 +75,10 @@ export interface ThreadStore {
   cancel(commandId: string): Promise<boolean>;
   deleteMessage(target: Message, key: string): Promise<boolean>;
   jumpTo(messageId: string): Promise<boolean>;
-  isReacting(messageId: string, emoji?: string): boolean;
+  isReacting(messageId: string, emoji: string): boolean;
   isCanceling(commandId: string): boolean;
   reactionError(messageId: string): string;
-  clearReactionError(messageId: string): void;
+  fail(failure: unknown): string;
   setConversation(next: Conversation): void;
   setStatus(text: string): void;
   dispose(): void;

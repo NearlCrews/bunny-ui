@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { MessageSender } from "../../shared/messages-api";
   import { byteLength } from "../../shared/text-limit";
-  import { reasonLabel } from "./labels";
+  import { moveIndex, reasonLabel } from "./labels";
 
   export type ComposerMoreTab = "emoji" | "quick" | "mention";
 
@@ -41,11 +41,8 @@
     senders = [],
     selectedSourceId = "",
     unavailablePrevious = false,
-    oninsertemoji,
-    oninsertquick,
-    oninsertmention,
+    oninsert,
     onselectradio,
-    onclose,
   }: {
     id: string;
     mode: "more" | "radio";
@@ -56,11 +53,8 @@
     senders?: readonly MessageSender[];
     selectedSourceId?: string;
     unavailablePrevious?: boolean;
-    oninsertemoji: (emoji: string) => void;
-    oninsertquick: (text: string) => void;
-    oninsertmention: (name: string) => void;
+    oninsert: (text: string, kind: ComposerMoreTab) => void;
     onselectradio: (sourceId: string, name: string) => void;
-    onclose: () => void;
   } = $props();
 
   const MAX_VISIBLE_MENTIONS = 20;
@@ -90,25 +84,13 @@
   }
 
   function onTabKeyDown(event: KeyboardEvent, index: number): void {
-    let next = -1;
-    if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
-    else if (event.key === "ArrowLeft")
-      next = (index - 1 + tabs.length) % tabs.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = tabs.length - 1;
+    const next = moveIndex(event.key, index, tabs.length);
     if (next < 0) return;
     event.preventDefault();
     const target = tabs[next];
     if (!target) return;
     tab = target[0];
     document.getElementById(`${id}-tab-${target[0]}`)?.focus();
-  }
-
-  function onPopoverKeyDown(event: KeyboardEvent): void {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopPropagation();
-    onclose();
   }
 </script>
 
@@ -118,7 +100,6 @@
   role="dialog"
   tabindex="-1"
   aria-label={mode === "more" ? "Insert into message" : "Choose sending radio"}
-  onkeydown={onPopoverKeyDown}
 >
   {#if mode === "more"}
     <div class="messages-popover-tabs" role="tablist" aria-label="Insert type">
@@ -145,7 +126,7 @@
             class="messages-emoji-btn"
             aria-label={label}
             disabled={byteLength(emoji) > remainingBytes}
-            onclick={() => oninsertemoji(emoji)}
+            onclick={() => oninsert(emoji, "emoji")}
           >
             {emoji}
           </button>
@@ -158,7 +139,7 @@
             <button
               type="button"
               class="messages-pick-btn"
-              onclick={() => oninsertquick(text)}
+              onclick={() => oninsert(text, "quick")}
             >
               <span>{text}</span>
             </button>
@@ -172,7 +153,7 @@
             <button
               type="button"
               class="messages-pick-btn"
-              onclick={() => oninsertmention(item.name)}
+              onclick={() => oninsert(item.name, "mention")}
             >
               <strong><bdi>{item.name}</bdi></strong>
               {#if item.detail}

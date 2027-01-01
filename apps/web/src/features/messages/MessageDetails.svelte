@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { dateTime, pluralize } from "../../shared/format";
+  import { dateTime } from "../../shared/format";
   import type { Message } from "../../shared/messages-api";
-  import { ingestClassLabel } from "../../shared/record-labels";
   import Button from "../../ui/Button.svelte";
-  import { nodeName } from "./labels";
-  import MessageIcon from "./MessageIcon.svelte";
+  import { nodeName, receptionLine } from "./labels";
+  import MessageDrawer from "./MessageDrawer.svelte";
 
   let {
     message,
@@ -15,7 +14,7 @@
     message: Message;
     canDelete: boolean;
     ondelete: (target: Message) => void;
-    onclose?: () => void;
+    onclose: () => void;
   } = $props();
 
   const origins: Partial<Record<Message["origin"], string>> = {
@@ -23,35 +22,9 @@
     rule: "Sent by a rule",
     web: "Sent from BunnyUI",
   };
-
-  function onDrawerKeyDown(event: KeyboardEvent): void {
-    if (event.key !== "Escape" || !onclose) return;
-    event.preventDefault();
-    event.stopPropagation();
-    onclose();
-  }
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape closes details drawer) -->
-<div
-  class="message-drawer"
-  role="region"
-  aria-label="Message details"
-  onkeydown={onDrawerKeyDown}
->
-  <div class="message-drawer-head">
-    <p class="message-drawer-title">Message details</p>
-    {#if onclose}
-      <button
-        type="button"
-        class="messages-icon-btn"
-        aria-label="Close details"
-        onclick={onclose}
-      >
-        <MessageIcon name="close" />
-      </button>
-    {/if}
-  </div>
+<MessageDrawer label="Message details" closeLabel="Close details" {onclose}>
   <dl class="fact-rows message-facts">
     <div>
       <dt>Sender</dt>
@@ -79,24 +52,7 @@
             {#each message.receptions as item (item.source_id)}
               <li>
                 <bdi>{item.source_name ?? item.source_id}</bdi>
-                <span class="metadata">
-                  {[
-                    dateTime(item.received_at),
-                    item.hops_away === null
-                      ? ""
-                      : item.hops_away === 0
-                        ? "direct"
-                        : pluralize(item.hops_away, "hop"),
-                    item.via_mqtt ? "over MQTT" : "",
-                    item.snr_db === null ? "" : `SNR ${item.snr_db} dB`,
-                    item.rssi_dbm === null ? "" : `RSSI ${item.rssi_dbm} dBm`,
-                    item.ingest_class === "live"
-                      ? ""
-                      : ingestClassLabel(item.ingest_class),
-                  ]
-                    .filter(Boolean)
-                    .join(", ")}
-                </span>
+                <span class="metadata">{receptionLine(item, true)}</span>
               </li>
             {/each}
           </ul>
@@ -119,4 +75,4 @@
       <Button onclick={() => ondelete(message)}>Delete message</Button>
     </div>
   {/if}
-</div>
+</MessageDrawer>

@@ -60,8 +60,6 @@ describe("grouped message reactions", () => {
       ["❤️", 1, false],
       ["Text deleted", 1, false],
     ]);
-    expect(groups[0]?.hasConflict).toBe(true);
-    expect(groups[2]?.hasText).toBe(false);
 
     expect(hasOwnReaction(reactions, "👍")).toBe(true);
     expect(hasOwnReaction(reactions, "❤️")).toBe(false);

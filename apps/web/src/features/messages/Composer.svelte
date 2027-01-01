@@ -246,11 +246,6 @@
 
   function handleKeyDown(event: KeyboardEvent): void {
     if (event.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape" && openPopover) {
-      event.preventDefault();
-      closePopover(true);
-      return;
-    }
     if (event.key !== "Enter") return;
     const sendOnEnter =
       (!event.shiftKey &&
@@ -321,22 +316,19 @@
       senders={senders?.senders ?? []}
       selectedSourceId={draft.sourceId}
       unavailablePrevious={Boolean(draft.attempt && !radio)}
-      oninsertemoji={(emoji) => insertAtCursor(emoji)}
-      oninsertquick={(text) => {
-        const prefix = draft.text.trim()
-          ? draft.text.endsWith(" ")
-            ? ""
-            : " "
-          : "";
-        insertAtCursor(`${prefix}${text}`);
+      oninsert={(value, kind) => {
+        if (kind === "emoji") insertAtCursor(value);
+        else if (kind === "quick") {
+          const prefix =
+            draft.text.trim() && !draft.text.endsWith(" ") ? " " : "";
+          insertAtCursor(`${prefix}${value}`);
+        } else insertAtCursor(`@${value} `, mentionStart);
       }}
-      oninsertmention={(name) => insertAtCursor(`@${name} `, mentionStart)}
       onselectradio={(sourceId, name) => {
         edit({ sourceId });
         closePopover(true);
         status = `Sending radio changed to ${name}.`;
       }}
-      onclose={() => closePopover(true)}
     />
   {/if}
 
@@ -373,24 +365,21 @@
     </div>
   {/if}
 
-  {#if draft.retryMode === "safe"}
-    <div class="messages-retry-banner" role="note">
-      <span>Editing a message that did not leave the radio.</span>
-      <button
-        type="button"
-        class="messages-icon-btn"
-        aria-label="Dismiss notice"
-        data-tip="Dismiss notice"
-        onclick={dismissNotice}
-      >
-        <MessageIcon name="close" />
-      </button>
-    </div>
-  {:else if draft.retryMode === "duplicate"}
-    <div class="messages-retry-banner is-attention" role="note">
+  {#if draft.retryMode}
+    <div
+      class={[
+        "messages-retry-banner",
+        { "is-attention": draft.retryMode === "duplicate" },
+      ]}
+      role="note"
+    >
       <span>
-        Sending again transmits a second message.
-        <bdi>{conversationTitle(conversation)}</bdi> may see it twice.
+        {#if draft.retryMode === "safe"}
+          Editing a message that did not leave the radio.
+        {:else}
+          Sending again transmits a second message.
+          <bdi>{conversationTitle(conversation)}</bdi> may see it twice.
+        {/if}
       </span>
       <button
         type="button"

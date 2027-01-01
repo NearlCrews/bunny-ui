@@ -1,10 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import {
-    errorMessage,
-    isPermissionDenied,
-    isUnauthorized,
-  } from "../../shared/api";
+  import { isPermissionDenied } from "../../shared/api";
   import { elementById, keepFocus } from "../../shared/focus";
   import { pluralize } from "../../shared/format";
   import type { Conversation, Message } from "../../shared/messages-api";
@@ -83,13 +79,6 @@
   let removeKey = "";
   let region = $state<HTMLDivElement>();
   let disposed = false;
-
-  function fail(failure: unknown): string {
-    if (isUnauthorized(failure)) onexpired();
-    return isUnauthorized(failure) || isPermissionDenied(failure)
-      ? ""
-      : errorMessage(failure);
-  }
 
   $effect(() => {
     void canSend;
@@ -189,7 +178,7 @@
       removing = null;
     } catch (failure) {
       if (isPermissionDenied(failure)) removing = null;
-      else removeError = fail(failure);
+      else removeError = store.fail(failure);
     } finally {
       removePending = false;
     }
@@ -236,35 +225,37 @@
       {store}
       listId={`${id}-list`}
       now={clock.now}
-      {canAct}
-      {canCancel}
-      canDelete={isAdmin}
-      {sending}
-      radioName={radio?.name ?? ""}
-      {overMqtt}
+      context={{
+        canAct,
+        canCancel,
+        canDelete: isAdmin,
+        sending,
+        radioName: radio?.name ?? "",
+        overMqtt,
+        onreply: startReply,
+        onreact: async (message, emoji) => {
+          let ok = false;
+          await keepFocus(async () => {
+            ok = await store.react(message, emoji, current.sourceId);
+          }, [() => region]);
+          return ok;
+        },
+        oncancel: async (commandId) => {
+          let ok = false;
+          await keepFocus(async () => {
+            ok = await store.cancel(commandId);
+          }, [() => region]);
+          return ok;
+        },
+        ondelete: (target) => {
+          removeKey = crypto.randomUUID();
+          removeError = "";
+          removing = target;
+        },
+      }}
       highlightTerms={searchBridge?.highlightTerms ?? []}
       selectedMatchId={searchBridge?.selectedMessageId ?? null}
       bind:region
-      onreply={startReply}
-      onreact={async (message, emoji) => {
-        let ok = false;
-        await keepFocus(async () => {
-          ok = await store.react(message, emoji, current.sourceId);
-        }, [() => region]);
-        return ok;
-      }}
-      oncancel={async (commandId) => {
-        let ok = false;
-        await keepFocus(async () => {
-          ok = await store.cancel(commandId);
-        }, [() => region]);
-        return ok;
-      }}
-      ondelete={(target) => {
-        removeKey = crypto.randomUUID();
-        removeError = "";
-        removing = target;
-      }}
     />
     <div class="page-column messages-below">
       {#if !store.atEnd}<Button
@@ -301,7 +292,7 @@
           store.send(text, replyTo, tapback, attempt)}
         onerror={(failure) => {
           store.reload();
-          return fail(failure);
+          return store.fail(failure);
         }}
         onjump={(messageId) => void store.jumpTo(messageId)}
       />
@@ -316,7 +307,7 @@
             } else ondeleted();
             store.reload(next === null);
           }}
-          onfailed={fail}
+          onfailed={store.fail}
         />
       {/if}
     </div>

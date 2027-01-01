@@ -2,14 +2,20 @@
   import { onDestroy, tick } from "svelte";
   import { clockTime } from "../../shared/format";
   import type { Message } from "../../shared/messages-api";
-  import { deliveryLabel, nodeName, textLabel } from "./labels";
+  import {
+    CONFLICT_NOTE,
+    deliveryLabel,
+    moveIndex,
+    nodeName,
+    textLabel,
+  } from "./labels";
   import MessageChainChip from "./MessageChainChip.svelte";
   import MessageDelivery from "./MessageDelivery.svelte";
   import MessageDetails from "./MessageDetails.svelte";
-  import MessageIcon from "./MessageIcon.svelte";
+  import MessageIcon, { type MessageIconName } from "./MessageIcon.svelte";
   import MessageQuote from "./MessageQuote.svelte";
   import MessageReactions from "./MessageReactions.svelte";
-  import type { ThreadStore } from "./thread-store-types";
+  import type { MessageContext, ThreadStore } from "./thread-store-types";
 
   let {
     message,
@@ -18,24 +24,9 @@
     grouped = false,
     highlighted = false,
     selectedMatch = false,
-    now: _now = new Date(),
-    canAct,
-    canCancel,
-    canDelete,
-    sending = false,
-    radioName = "",
-    overMqtt = false,
+    context,
     highlightTerms = [],
     store,
-    isReacting = () => false,
-    isCanceling = () => false,
-    reactionError = "",
-    onreply,
-    onreact,
-    oncancel,
-    ondelete,
-    onjump,
-    onannounce,
   }: {
     message: Message;
     /** The message that this one answers, when it is loaded. */
@@ -44,25 +35,9 @@
     grouped?: boolean;
     highlighted?: boolean;
     selectedMatch?: boolean;
-    now?: Date;
-    /** Whether a radio can send an answer now. */
-    canAct: boolean;
-    canCancel: boolean;
-    canDelete: boolean;
-    sending?: boolean;
-    radioName?: string;
-    overMqtt?: boolean;
+    context: MessageContext;
     highlightTerms?: readonly string[];
     store?: ThreadStore;
-    isReacting?: (emoji?: string) => boolean;
-    isCanceling?: (commandId: string) => boolean;
-    reactionError?: string;
-    onreply: () => void;
-    onreact: (emoji: string) => Promise<boolean> | void;
-    oncancel: (commandId: string) => Promise<boolean> | void;
-    ondelete: (target: Message) => void;
-    onjump?: (messageId: string) => void;
-    onannounce?: (text: string) => void;
   } = $props();
 
   let selected = $state(false);
@@ -72,8 +47,6 @@
   let activeToolIndex = $state(0);
   let bubbleEl = $state<HTMLDivElement>();
   let toolbarEl = $state<HTMLDivElement>();
-  let reactBtn = $state<HTMLButtonElement>();
-  let detailsBtn = $state<HTMLButtonElement>();
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   onDestroy(() => {
@@ -82,26 +55,72 @@
 
   const name = $derived(nodeName(message.sender));
   const delivery = $derived(message.delivery);
+  const reactionError = $derived(store?.reactionError(message.id) ?? "");
   const timeText = $derived(clockTime(message.at));
   const metaLine = $derived(
     delivery ? `${deliveryLabel(delivery)} · ${timeText}` : timeText,
   );
   // Others know a message only by its packet, which one that never left does not have.
   const answerable = $derived(
-    canAct &&
+    context.canAct &&
       (!delivery ||
         ["sent", "delivered", "no_confirmation"].includes(delivery.state)),
   );
-  const hasCopy = $derived(message.text !== null);
-  const toolKinds = $derived.by(() => {
-    const list: Array<"react" | "reply" | "copy" | "details"> = [];
-    if (answerable) list.push("react", "reply");
-    if (hasCopy) list.push("copy");
-    list.push("details");
+  interface ToolItem {
+    kind: "react" | "reply" | "copy" | "details";
+    label: string;
+    icon: MessageIconName;
+    active?: boolean;
+    expanded?: boolean;
+    disabled?: boolean;
+    onclick: () => void;
+  }
+  const tools = $derived.by<ToolItem[]>(() => {
+    const list: ToolItem[] = [];
+    if (answerable) {
+      list.push(
+        {
+          kind: "react",
+          label: "React",
+          icon: "smile",
+          expanded: trayOpen,
+          onclick: () => {
+            trayOpen = !trayOpen;
+            if (trayOpen) detailsOpen = false;
+          },
+        },
+        {
+          kind: "reply",
+          label: "Reply",
+          icon: "reply",
+          disabled: context.sending,
+          onclick: () => context.onreply?.(message),
+        },
+      );
+    }
+    if (message.text !== null) {
+      list.push({
+        kind: "copy",
+        label: copied ? "Copied" : "Copy",
+        icon: copied ? "check" : "copy",
+        active: copied,
+        onclick: () => void copyMessage(),
+      });
+    }
+    list.push({
+      kind: "details",
+      label: "Details",
+      icon: "info",
+      expanded: detailsOpen,
+      onclick: () => {
+        detailsOpen = !detailsOpen;
+        if (detailsOpen) trayOpen = false;
+      },
+    });
     return list;
   });
   const clampedToolIndex = $derived(
-    Math.min(activeToolIndex, Math.max(0, toolKinds.length - 1)),
+    Math.min(activeToolIndex, Math.max(0, tools.length - 1)),
   );
   const isExpanded = $derived(selected || trayOpen || detailsOpen);
   const hasTags = $derived(
@@ -165,30 +184,24 @@
     const buttons = [
       ...toolbarEl.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
     ];
-    if (!buttons.length) return;
     const current = buttons.indexOf(
       document.activeElement as HTMLButtonElement,
     );
-    let next = -1;
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      next = current >= 0 ? (current + 1) % buttons.length : 0;
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      next =
-        current >= 0
-          ? (current - 1 + buttons.length) % buttons.length
-          : buttons.length - 1;
-    } else if (event.key === "Home") {
-      next = 0;
-    } else if (event.key === "End") {
-      next = buttons.length - 1;
-    }
+    const next = moveIndex(event.key, current, buttons.length, true);
     if (next < 0) return;
     event.preventDefault();
     const targetBtn = buttons[next];
     if (!targetBtn) return;
-    const kindIndex = Number(targetBtn.dataset.toolIndex ?? "0");
-    activeToolIndex = kindIndex;
+    activeToolIndex = Number(targetBtn.dataset.toolIndex ?? "0");
     targetBtn.focus();
+  }
+
+  function focusTool(kind: ToolItem["kind"]): void {
+    void tick().then(() => {
+      toolbarEl
+        ?.querySelector<HTMLButtonElement>(`[data-tool="${kind}"]`)
+        ?.focus();
+    });
   }
 
   async function copyMessage(): Promise<void> {
@@ -197,28 +210,21 @@
       if (!navigator.clipboard?.writeText) throw new Error("unavailable");
       await navigator.clipboard.writeText(message.text);
       copied = true;
-      onannounce?.("Message copied.");
+      store?.setStatus("Message copied.");
       if (copyTimer !== undefined) clearTimeout(copyTimer);
       copyTimer = setTimeout(() => {
         copied = false;
       }, 1800);
     } catch {
-      onannounce?.("Message not copied. Select it instead.");
+      store?.setStatus("Message not copied. Select it instead.");
     }
   }
 
   function closeDetails(): void {
     detailsOpen = false;
-    void tick().then(() => detailsBtn?.focus());
+    focusTool("details");
   }
 </script>
-
-{#snippet conflict()}
-  <p class="message-warning">
-    Another packet had the same sender and number, but different text. This is
-    the first one that arrived.
-  </p>
-{/snippet}
 
 {#snippet messageTags()}
   {#if message.verified}
@@ -264,7 +270,11 @@
 
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (keyboard users use the toolbar and Actions button) -->
   <div bind:this={bubbleEl} class="message-bubble" onclick={onBubbleClick}>
-    <MessageQuote {message} {answered} {onjump} />
+    <MessageQuote
+      {message}
+      {answered}
+      onjump={store ? (id) => void store.jumpTo(id) : undefined}
+    />
     {#if message.text === null}
       <p class="metadata">{textLabel(message)}</p>
     {:else}
@@ -300,100 +310,45 @@
       aria-label={`Actions for message from ${name}`}
       onkeydown={onToolbarKeyDown}
     >
-      {#each toolKinds as kind, index (kind)}
-        {#if kind === "react"}
-          <button
-            bind:this={reactBtn}
-            type="button"
-            class="message-act-btn"
-            data-tool-index={index}
-            aria-label="React"
-            data-tip="React"
-            tabindex={clampedToolIndex === index ? 0 : -1}
-            aria-expanded={trayOpen}
-            onfocus={() => (activeToolIndex = index)}
-            onclick={() => {
-              trayOpen = !trayOpen;
-              if (trayOpen) detailsOpen = false;
-            }}
-          >
-            <MessageIcon name="smile" size="small" />
-            <span class="message-act-label">React</span>
-          </button>
-        {:else if kind === "reply"}
-          <button
-            type="button"
-            class="message-act-btn"
-            data-tool-index={index}
-            aria-label="Reply"
-            data-tip="Reply"
-            tabindex={clampedToolIndex === index ? 0 : -1}
-            disabled={sending}
-            onfocus={() => (activeToolIndex = index)}
-            onclick={onreply}
-          >
-            <MessageIcon name="reply" size="small" />
-            <span class="message-act-label">Reply</span>
-          </button>
-        {:else if kind === "copy"}
-          <button
-            type="button"
-            class={["message-act-btn", { "is-active": copied }]}
-            data-tool-index={index}
-            aria-label={copied ? "Copied" : "Copy"}
-            data-tip={copied ? "Copied" : "Copy"}
-            tabindex={clampedToolIndex === index ? 0 : -1}
-            onfocus={() => (activeToolIndex = index)}
-            onclick={() => void copyMessage()}
-          >
-            <MessageIcon name={copied ? "check" : "copy"} size="small" />
-            <span class="message-act-label">{copied ? "Copied" : "Copy"}</span>
-          </button>
-        {:else}
-          <button
-            bind:this={detailsBtn}
-            type="button"
-            class="message-act-btn"
-            data-tool-index={index}
-            aria-label="Details"
-            data-tip="Details"
-            tabindex={clampedToolIndex === index ? 0 : -1}
-            aria-expanded={detailsOpen}
-            onfocus={() => (activeToolIndex = index)}
-            onclick={() => {
-              detailsOpen = !detailsOpen;
-              if (detailsOpen) trayOpen = false;
-            }}
-          >
-            <MessageIcon name="info" size="small" />
-            <span class="message-act-label">Details</span>
-          </button>
-        {/if}
+      {#each tools as tool, index (tool.kind)}
+        <button
+          type="button"
+          class={["message-act-btn", { "is-active": tool.active }]}
+          data-tool={tool.kind}
+          data-tool-index={index}
+          aria-label={tool.label}
+          data-tip={tool.label}
+          tabindex={clampedToolIndex === index ? 0 : -1}
+          aria-expanded={tool.expanded}
+          disabled={tool.disabled}
+          onfocus={() => (activeToolIndex = index)}
+          onclick={tool.onclick}
+        >
+          <MessageIcon name={tool.icon} size="small" />
+          <span class="message-act-label">{tool.label}</span>
+        </button>
       {/each}
     </div>
   </div>
 
   <MessageReactions
-    messageId={message.id}
+    {message}
     reactions={tapbacks}
     bind:trayOpen
-    {radioName}
-    {overMqtt}
-    {canCancel}
-    {canDelete}
-    {isReacting}
-    {isCanceling}
-    {onreact}
-    {oncancel}
-    {ondelete}
-    {onannounce}
-    onclosereact={() => void tick().then(() => reactBtn?.focus())}
+    {context}
+    {store}
+    onclosereact={() => focusTool("react")}
   />
 
   <MessageChainChip {message} {store} />
 
   {#if detailsOpen}
-    <MessageDetails {message} {canDelete} {ondelete} onclose={closeDetails} />
+    <MessageDetails
+      {message}
+      canDelete={context.canDelete}
+      ondelete={(target) => context.ondelete?.(target)}
+      onclose={closeDetails}
+    />
   {/if}
 
   {#if reactionError}
@@ -401,11 +356,15 @@
       {reactionError}
     </p>
   {/if}
-  {#if message.conflicting}{@render conflict()}{/if}
+  {#if message.conflicting}
+    <p class="message-warning">{CONFLICT_NOTE}</p>
+  {/if}
   <MessageDelivery
     {message}
-    {canCancel}
-    canceling={delivery ? isCanceling(delivery.command_id) : false}
-    oncancel={(commandId) => void oncancel(commandId)}
+    canCancel={context.canCancel}
+    canceling={delivery
+      ? (store?.isCanceling(delivery.command_id) ?? false)
+      : false}
+    oncancel={(commandId) => void context.oncancel?.(commandId)}
   />
 </li>

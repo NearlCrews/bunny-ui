@@ -53,6 +53,15 @@ export interface CreateThreadStoreOptions {
 const reactionKey = (messageId: string, emoji: string): string =>
   JSON.stringify([messageId, emoji]);
 
+function withEntry<T>(
+  map: Record<string, T>,
+  key: string,
+  value: T | undefined,
+): Record<string, T> {
+  const { [key]: _removed, ...rest } = map;
+  return value === undefined ? rest : { ...rest, [key]: value };
+}
+
 export function createThreadStore(
   options: CreateThreadStoreOptions,
 ): ThreadStore {
@@ -65,7 +74,6 @@ export function createThreadStore(
   let status = $state("");
   let earlier = $state(false);
   let newer = $state(false);
-  let loadingAround = $state(false);
   let readBefore = $state<number | null>(null);
   let atEnd = $state(true);
   let endVisible = $state(false);
@@ -74,6 +82,7 @@ export function createThreadStore(
   let reactionErrors = $state.raw<Record<string, string>>({});
   let highlightedId = $state<string | null>(null);
 
+  let loadingAround = false;
   let depth = 1;
   let reading = 0;
   let movedAt = -MOVING_MS;
@@ -298,12 +307,6 @@ export function createThreadStore(
     }
   }
 
-  async function loadLatest(): Promise<void> {
-    depth = 1;
-    reload();
-    await follow();
-  }
-
   function sent(message: Message): void {
     if (disposed || !state) return;
     state = withMessage(state, message);
@@ -332,11 +335,6 @@ export function createThreadStore(
     );
   }
 
-  function setReactionError(messageId: string, text: string): void {
-    const { [messageId]: _removed, ...rest } = reactionErrors;
-    reactionErrors = text ? { ...rest, [messageId]: text } : rest;
-  }
-
   async function react(
     message: Message,
     emoji: string,
@@ -344,8 +342,8 @@ export function createThreadStore(
   ): Promise<boolean> {
     const pendingKey = reactionKey(message.id, emoji);
     if (reactionPending[pendingKey] || !senders) return false;
-    reactionPending = { ...reactionPending, [pendingKey]: true };
-    setReactionError(message.id, "");
+    reactionPending = withEntry(reactionPending, pendingKey, true);
+    reactionErrors = withEntry(reactionErrors, message.id, undefined);
     status = "";
     const reactionsMap = options.reactions();
     const action = JSON.stringify([own, message.id, sourceId, emoji]);
@@ -361,17 +359,16 @@ export function createThreadStore(
       if (!mayHaveArrived(failure) && reactionsMap[action]?.key === attempt.key)
         delete reactionsMap[action];
       const text = fail(failure);
-      if (text) setReactionError(message.id, text);
+      if (text) reactionErrors = withEntry(reactionErrors, message.id, text);
       return false;
     } finally {
-      const { [pendingKey]: _done, ...rest } = reactionPending;
-      reactionPending = rest;
+      reactionPending = withEntry(reactionPending, pendingKey, undefined);
     }
   }
 
   async function cancel(commandId: string): Promise<boolean> {
     if (cancelPending[commandId]) return false;
-    cancelPending = { ...cancelPending, [commandId]: true };
+    cancelPending = withEntry(cancelPending, commandId, true);
     status = "";
     let ok = false;
     try {
@@ -381,8 +378,7 @@ export function createThreadStore(
     } catch (failure) {
       status = fail(failure);
     } finally {
-      const { [commandId]: _done, ...rest } = cancelPending;
-      cancelPending = rest;
+      cancelPending = withEntry(cancelPending, commandId, undefined);
     }
     refresh.requestPriority("all");
     return ok;
@@ -448,9 +444,6 @@ export function createThreadStore(
   }
 
   return {
-    get conversationId() {
-      return own;
-    },
     get state() {
       return state;
     },
@@ -475,12 +468,6 @@ export function createThreadStore(
     get newer() {
       return newer;
     },
-    get loadingAround() {
-      return loadingAround;
-    },
-    get readBefore() {
-      return readBefore;
-    },
     get firstNew() {
       return firstNew;
     },
@@ -502,15 +489,6 @@ export function createThreadStore(
     get byId() {
       return byId;
     },
-    get reactionPending() {
-      return reactionPending;
-    },
-    get cancelPending() {
-      return cancelPending;
-    },
-    get reactionErrors() {
-      return reactionErrors;
-    },
     get highlightedId() {
       return highlightedId;
     },
@@ -531,7 +509,6 @@ export function createThreadStore(
     loadEarlier,
     loadNewer,
     loadAround,
-    loadLatest,
     markRead,
     send,
     react,
@@ -539,12 +516,7 @@ export function createThreadStore(
     deleteMessage,
     jumpTo,
     isReacting(messageId, emoji) {
-      if (emoji !== undefined)
-        return Boolean(reactionPending[reactionKey(messageId, emoji)]);
-      const prefix = JSON.stringify([messageId, ""]).slice(0, -3);
-      return Object.keys(reactionPending).some((item) =>
-        item.startsWith(prefix),
-      );
+      return Boolean(reactionPending[reactionKey(messageId, emoji)]);
     },
     isCanceling(commandId) {
       return Boolean(cancelPending[commandId]);
@@ -552,9 +524,7 @@ export function createThreadStore(
     reactionError(messageId) {
       return reactionErrors[messageId] ?? "";
     },
-    clearReactionError(messageId) {
-      setReactionError(messageId, "");
-    },
+    fail,
     setConversation(next) {
       conversation = next;
     },

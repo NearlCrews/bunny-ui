@@ -29,7 +29,6 @@
   import { ensureMessageSession, type MessageSessionHolder } from "./session";
   import { conversationTitle, nodeName } from "./labels";
   import { preserveRead } from "./thread";
-  import type { SearchBridge } from "./thread-store-types";
 
   let {
     conversationId,
@@ -151,40 +150,6 @@
       "Unknown mesh"
     );
   }
-
-  const searchBridge: SearchBridge = {
-    get active() {
-      return messageState.search.open;
-    },
-    get highlightTerms() {
-      return [];
-    },
-    get selectedMessageId() {
-      return null;
-    },
-    get openedFromSearch() {
-      return messageState.search.openedFromSearch;
-    },
-    get canStepPrev() {
-      return false;
-    },
-    get canStepNext() {
-      return false;
-    },
-    get matchLabel() {
-      return "";
-    },
-    openInThread() {
-      messageState.search.scope = "conversation";
-      messageState.search.open = true;
-    },
-    backToResults() {
-      messageState.search.open = true;
-      onvisit("/messages");
-    },
-    stepPrev() {},
-    stepNext() {},
-  };
 </script>
 
 {#if !canRead}
@@ -296,7 +261,6 @@
                     .join(" and ") || "every radio that has this channel"
                 }.`
               : ""}
-            {searchBridge}
             bind:drafts={messageState.drafts}
             bind:reactions={messageState.reactions}
             onchanged={accept}
