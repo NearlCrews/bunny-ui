@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { ApiError, errorMessage } from "../../shared/api";
   import { restoreFocusToHeading } from "../../shared/focus";
   import { type PollResult, startPolling } from "../../shared/poll";
@@ -21,12 +21,15 @@
 
   let {
     id,
+    sure,
     radios,
     begin,
     onnavigate,
     onvisit,
   }: {
     id: string;
+    /** The person already said that this is the radio. */
+    sure: boolean;
     radios: number;
     begin: (address: RadioAddressInput) => Promise<void>;
     onnavigate: (event: MouseEvent, href: string) => void;
@@ -41,6 +44,8 @@
   let busy = $state(false);
   let name = $state("");
   const mesh = new MeshChoice();
+  /** BunnyUI connects the radio without another question. */
+  let direct = $state(untrack(() => sure));
   let disposed = false;
   /** Grows with each change by the person, so an older answer cannot undo it. */
   let changes = 0;
@@ -49,7 +54,7 @@
     if (gone) return "gone";
     if (!check) return "loading";
     if (check.state === "code_needed") return "code";
-    if (check.state === "found") return "found";
+    if (check.state === "found") return direct ? "waiting" : "found";
     if (check.state === "connected") return "connected";
     if (check.state === "failed" || check.state === "canceled") return "failed";
     return "waiting";
@@ -79,13 +84,18 @@
   async function show(next: RadioCheck): Promise<void> {
     if (disposed) return;
     const before = view;
+    const known = check?.state === "found";
     check = next;
-    if (next.state === "found" && before !== "found") {
+    if (next.state === "found" && !known) {
       name = next.name ?? "";
       // A radio that returns keeps its mesh, unless the person changes it.
       await mesh.load(next.network_id).catch((failed: unknown) => {
         error = errorMessage(failed);
       });
+      // A radio from before, or several mesh groups, still need an answer.
+      if (direct && mesh.networks && !mesh.several && !next.network_id)
+        void connect().finally(() => (direct = false));
+      else direct = false;
     }
     // The form for the code takes the focus itself.
     if (view !== before && view !== "code") await restoreFocusToHeading();

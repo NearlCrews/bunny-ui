@@ -234,7 +234,7 @@ def ask(directory: Path, searches: dict[str, Search], *ways: str) -> list[RadioS
         task = asyncio.create_task(run_finder(config, stop))  # pyright: ignore[reportArgumentType]
         while not finder_path(directory).exists():
             await asyncio.sleep(0.01)
-        assert finder_path(directory).stat().st_mode & 0o777 == 0o600
+        assert finder_path(directory).stat().st_mode & 0o777 == 0o660
         assert await asyncio.to_thread(ping, directory)
         client = SocketFinder(directory)
         answers = [await asyncio.to_thread(client.search, way) for way in ways]  # pyright: ignore[reportArgumentType]
@@ -265,6 +265,22 @@ def test_the_app_receives_what_the_finder_found(tmp_path: Path) -> None:
     ]
     # The socket leaves with its process.
     assert not finder_path(tmp_path).exists() and not ping(tmp_path)
+
+
+def test_only_the_finder_and_the_owner_of_its_directory_may_ask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = os.getuid()
+    # In its container the finder has another user than the app, which owns the directory.
+    monkeypatch.setattr(os, "getuid", lambda: person + 1)
+    assert ask(tmp_path, {}, "ble") == [RadioSearch("ble", "not_set_up")]
+
+    def stranger(_writer: asyncio.StreamWriter) -> int:
+        return person + 2
+
+    monkeypatch.setattr(finder, "peer_user", stranger)
+    with pytest.raises(AssertionError):
+        ask(tmp_path, {}, "ble")
 
 
 def test_a_failed_search_says_nothing_about_the_device(
@@ -350,7 +366,7 @@ def test_a_second_request_waits_for_the_first() -> None:
         return ()
 
     async def scenario() -> None:
-        server = Finder({"ble": slow})
+        server = Finder({"ble": slow}, frozenset())
         line = b'{"search": "ble"}\n'
         await asyncio.gather(*(server._answer(line) for _ in range(3)))  # pyright: ignore[reportPrivateUsage]
 

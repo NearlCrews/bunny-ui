@@ -217,6 +217,8 @@ class Stack:
         if self.publisher.is_dir():
             result.extend(["--file", str(DEPLOY / "compose.publisher.yaml")])
         if self.finder.is_dir():
+            # The finder has another user and the same group, also in an earlier fixture.
+            self.finder.chmod(0o770)
             result.extend(["--file", str(DEPLOY / "compose.radios.yaml")])
         return [*result, *arguments]
 

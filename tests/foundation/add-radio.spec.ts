@@ -86,11 +86,13 @@ test("leads from an empty map to a connected USB radio and three alerts with the
     .click();
   await expect(page).toHaveURL(/\/sources\/add$/);
   await expect(heading(page)).toHaveText("What do you want to connect?");
-  await expect(row(page, "USB cable")).toContainText("Heltec V3 is plugged in");
+  const pick = button(page, "Connect Heltec V3 Serial ends in 4C1F");
+  await expect(pick).toBeVisible();
   // Looking reads names only. Nothing is opened before the pick.
+  await expect(button(page, "Connect something else")).toBeVisible();
   expect(server.writes).toEqual([]);
 
-  await row(page, "USB cable").click();
+  await pick.click();
   await expect(page).toHaveURL(new RegExp(`/sources/add/${CHECK}$`));
   await expect(heading(page)).toHaveText("Connecting to your radio");
   expect(server.writes).toMatchObject([
@@ -104,14 +106,10 @@ test("leads from an empty map to a connected USB radio and three alerts with the
   ]);
   expect(server.writes[0]?.key).toBeTruthy();
 
+  // The press named the radio on the cable, so there is no second question.
   server.check = radioCheck("found", known);
-  await expect(heading(page)).toHaveText("Is this your radio?");
-  await expect(heading(page)).toBeFocused();
-  // A screen reader hears the change, also when the focus did not move.
-  await expect(said(page)).toHaveText("Is this your radio? Harbor Light");
-  await expect(page.getByLabel("Mesh group")).toHaveCount(0);
-  await button(page, "Connect Harbor Light").click();
   await expect(heading(page)).toHaveText("Connecting to Harbor Light");
+  expect(server.writes).toHaveLength(2);
   expect(server.writes.at(-1)).toMatchObject({
     path: `checks/${CHECK}/connection`,
     body: { name: "Harbor Light" },
@@ -160,28 +158,190 @@ function held(): { until: Promise<void>; release: () => void } {
   return { until, release };
 }
 
-test("does not open a radio that was not named when the press began", async ({
-  page,
-}) => {
+const wifi = foundRadio("HILL", {
+  transport: "tcp",
+  endpoint: "192.168.1.50",
+  serial_ending: null,
+});
+
+test("adds a late radio of the network below the others", async ({ page }) => {
   const { until, release } = held();
   const server = await serveSetup(page, {
-    search: { state: "ready", radios: [foundRadio("Heltec V3")] },
-    hold: until,
+    search: { state: "ready", radios: [foundRadio("Heltec V3"), wifi] },
+    holdNetwork: until,
   });
   await page.goto("/sources/add");
-  const usb = row(page, "USB cable");
-  await expect(usb).toBeVisible();
-  await usb.hover();
-  await page.mouse.down();
+  const first = row(page, "Connect Heltec V3");
+  await expect(first).toBeVisible();
+  await expect(page.getByText("Looking for radios…")).toBeVisible();
+  const before = await first.boundingBox();
   release();
-  await expect(usb).toContainText("Heltec V3 is plugged in");
-  await expect(page.locator(".connection-step").getByRole("status")).toHaveText(
-    "Heltec V3 is plugged in",
+  await expect(row(page, "Connect HILL")).toContainText("192.168.1.50");
+  const others = button(page, "Connect something else");
+  await expect(others).toBeVisible();
+  expect(await first.boundingBox()).toEqual(before);
+  await expect(page.locator("#main .link-row").first()).toContainText(
+    "Heltec V3",
   );
-  await page.mouse.up();
-  await expect(page).toHaveURL(/\/sources\/add\/usb$/);
-  await expect(row(page, "Heltec V3")).toBeVisible();
+  await expect(said(page)).toHaveText("BunnyUI found 2.");
   expect(server.writes).toEqual([]);
+
+  await others.click();
+  await expect(heading(page)).toBeFocused();
+  await expect(row(page, "Connect")).toHaveCount(0);
+  await row(page, "Public MQTT server").click();
+  await expect(page).toHaveURL(/\/sources\/add\/internet$/);
+});
+
+test("says what to do when it finds nothing, and nothing when it cannot look", async ({
+  page,
+}) => {
+  const server = await serveSetup(page);
+  await page.goto("/sources/add");
+  await expect(row(page, "USB cable")).toContainText(
+    "None found. Try another cable",
+  );
+  await expect(row(page, "Wi-Fi")).toContainText(
+    "None found. Enter its address",
+  );
+  await expect(said(page)).toHaveText("No radio found.");
+  server.search.state = "not_set_up";
+  await page.reload();
+  await expect(row(page, "Wi-Fi")).toContainText(
+    "A radio on your home network",
+  );
+  await expect(said(page)).toHaveText("");
+  await row(page, "USB cable").click();
+  await expect(page.locator("#main")).toContainText(
+    "./deploy/compose.sh up --usb",
+  );
+});
+
+for (const [why, radios, extra, check] of [
+  ["it is on the network", [wifi], {}, {}],
+  [
+    "there are several meshes",
+    [foundRadio("A")],
+    { networks: [HOME, CABIN] },
+    {},
+  ],
+  [
+    "it had a connection before",
+    [foundRadio("A", { source_name: "Otter Cove" })],
+    {},
+    {},
+  ],
+  [
+    "its history shows after the check",
+    [foundRadio("A")],
+    {},
+    { network_id: "home" },
+  ],
+  [
+    "two boards have one name",
+    [
+      foundRadio("A"),
+      foundRadio("A", { endpoint: "/dev/serial/by-id/usb-two" }),
+    ],
+    {},
+    {},
+  ],
+] as [
+  string,
+  ReturnType<typeof foundRadio>[],
+  Partial<SetupServer>,
+  Partial<NonNullable<SetupServer["check"]>>,
+][])
+  test(`still asks about a radio when ${why}`, async ({ page }) => {
+    const server = await serveSetup(page, {
+      search: { state: "ready", radios },
+      ...extra,
+    });
+    await page.goto("/sources/add");
+    await row(page, "Connect").first().click();
+    await expect(heading(page)).toHaveText("Connecting to your radio");
+    server.check = radioCheck("found", { ...known, ...check });
+    await expect(heading(page)).toHaveText("Is this your radio?");
+    await expect(heading(page)).toBeFocused();
+    // A screen reader hears the change, also when the focus did not move.
+    await expect(said(page)).toHaveText("Is this your radio? Harbor Light");
+    expect(server.writes).toHaveLength(1);
+    await button(page, "Connect Harbor Light").click();
+    await expect(heading(page)).toHaveText("Connecting to Harbor Light");
+  });
+
+test("asks again after a reload, and when the connection was refused", async ({
+  page,
+}) => {
+  const server = await serveSetup(page, {
+    search: { state: "ready", radios: [foundRadio("Heltec V3")] },
+  });
+  await page.goto("/sources/add");
+  await row(page, "Connect Heltec V3").click();
+  await expect(heading(page)).toHaveText("Connecting to your radio");
+  await page.reload();
+  server.check = radioCheck("found", known);
+  await expect(heading(page)).toHaveText("Is this your radio?");
+
+  await page.goto("/sources/add");
+  await row(page, "Connect Heltec V3").click();
+  await expect(heading(page)).toHaveText("Connecting to your radio");
+  server.lose = "/connection";
+  server.check = radioCheck("found", known);
+  await expect(heading(page)).toHaveText("Is this your radio?");
+  await expect(button(page, "Connect Harbor Light")).toBeEnabled();
+});
+
+test("takes the token from the link of the installer, and then shows the radios", async ({
+  page,
+}) => {
+  await serveSetup(page, {
+    search: { state: "ready", radios: [foundRadio("Heltec V3")] },
+  });
+  const sent: unknown[] = [];
+  let claimed = false;
+  await page.route("**/api/v1/setup/status", (route) =>
+    route.fulfill({ json: { claimed } }),
+  );
+  await page.route("**/api/v1/setup", async (route) => {
+    const body = route.request().postDataJSON() as { setup_token: string };
+    sent.push(body.setup_token);
+    if (body.setup_token !== "made-up_Token")
+      return route.fulfill({
+        status: 401,
+        json: {
+          code: "invalid_setup_token",
+          detail: "The setup token is incorrect.",
+        },
+      });
+    claimed = true;
+    const me = await page.request.get("/api/v1/auth/me");
+    return route.fulfill({ json: await me.json() });
+  });
+  const token = page.getByLabel("Setup token");
+  const create = button(page, "Create owner account");
+  await page.goto("/#setup=wrong-token");
+  await expect(create).toBeVisible();
+  await expect(token).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByLabel("Username", { exact: true }).fill("captain");
+  await page.getByLabel("Password", { exact: true }).fill("a made-up password");
+  await create.click();
+  await expect(page.getByText("The setup token is incorrect.")).toBeVisible();
+  await expect(token).toBeVisible();
+  await expect(token).toHaveValue("");
+  await expectAccessible(page);
+
+  // The right link, opened in the same tab, does not reload the page.
+  await page.evaluate(() => {
+    location.hash = "#setup=made-up_Token";
+  });
+  await expect(token).toHaveCount(0);
+  expect(new URL(page.url()).hash).toBe("");
+  await create.click();
+  await expect(page).toHaveURL(/\/sources\/add$/);
+  await expect(row(page, "Connect Heltec V3")).toBeVisible();
+  expect(sent).toEqual(["wrong-token", "made-up_Token"]);
 });
 
 test("leaves a person where they went when a late answer comes", async ({
@@ -192,10 +352,12 @@ test("leaves a person where they went when a late answer comes", async ({
     search: { state: "ready", radios: [foundRadio("Heltec V3")] },
   });
   await page.goto("/sources/add");
-  await expect(row(page, "USB cable")).toContainText("Heltec V3 is plugged in");
+  const others = button(page, "Connect something else");
+  await expect(others).toBeVisible();
   server.hold = until;
-  await row(page, "USB cable").click();
+  await row(page, "Connect Heltec V3").click();
   await expect.poll(() => server.writes).toHaveLength(1);
+  await others.click();
   await row(page, "Bluetooth").click();
   await expect(page).toHaveURL(/\/bluetooth$/);
   const answer = page.waitForResponse("**/radio-setup/checks");
@@ -209,8 +371,9 @@ test("leaves a person where they went when a late answer comes", async ({
   server.hold = second.until;
   await row(page, "Heltec V3").click();
   await expect.poll(() => server.writes).toHaveLength(2);
-  await backLink(page).click();
   server.hold = null;
+  await backLink(page).click();
+  await others.click();
   await row(page, "Bluetooth").click();
   await expect(heading(page)).toHaveText("Which radio?");
   const late = page.waitForResponse("**/radio-setup/checks");
@@ -260,8 +423,9 @@ test("asks which radio when there are several, and never opens one that is in us
     },
   });
   await page.goto("/sources/add");
-  // The one that is already connected does not count.
-  await expect(row(page, "USB cable")).toContainText("3 radios are plugged in");
+  // The one that is already connected cannot be picked.
+  await expect(row(page, "Connect")).toHaveCount(3);
+  await button(page, "Connect something else").click();
   await row(page, "USB cable").click();
   await expect(heading(page)).toHaveText("Which radio?");
   await expect(heading(page)).toBeFocused();
@@ -1043,7 +1207,12 @@ test("asks the real server, which has no search in this installation", async ({
 });
 
 const steps: [string, string, Partial<SetupServer>][] = [
-  ["the ways", "", { search: { state: "ready", radios: [foundRadio("A")] } }],
+  [
+    "the radios nearby",
+    "",
+    { search: { state: "ready", radios: [foundRadio("A"), wifi] } },
+  ],
+  ["the ways", "", {}],
   [
     "the radios",
     "usb",

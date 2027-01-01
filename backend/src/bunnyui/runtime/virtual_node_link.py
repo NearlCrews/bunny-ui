@@ -197,12 +197,17 @@ class LinkWriter:
         self._writer.close()
 
 
-def same_user(writer: asyncio.StreamWriter) -> bool:
-    """Accept only a process of this user, whatever the directory permissions became."""
+def peer_user(writer: asyncio.StreamWriter) -> int:
+    """The user of the process at the other end, as the kernel knows it."""
     peer: socket.socket = writer.get_extra_info("socket")
     credentials = peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
     _pid, uid, _gid = struct.unpack("3i", credentials)
-    return uid == os.getuid()
+    return uid
+
+
+def same_user(writer: asyncio.StreamWriter) -> bool:
+    """Accept only a process of this user, whatever the directory permissions became."""
+    return peer_user(writer) == os.getuid()
 
 
 def parent_alive() -> bool:

@@ -26,15 +26,21 @@
   const checkKey = new MutationKey();
 
   /** The server keeps the check, so its ID is the address of the next step. */
-  async function begin(address: RadioAddressInput): Promise<void> {
+  async function begin(
+    address: RadioAddressInput,
+    sure = false,
+  ): Promise<void> {
     const from = visit;
     const check = await radioSetupApi.begin(address, checkKey.forBody(address));
     // A late answer does not pull the person back.
     if (visit === from) {
       checkKey.reset();
+      if (sure) certain = check.id;
       onvisit(`${ADD}/${check.id}`);
     }
   }
+  /** The check of a radio that the person already named with the press. */
+  let certain = $state("");
   /** Grows when the person leaves a step, also when they come back to the same one. */
   let visit = 0;
   $effect(() => {
@@ -56,6 +62,13 @@
   {:else if step.startsWith("source-")}
     <ResultStep sourceId={step} {radios} {onnavigate} />
   {:else}
-    <CheckStep id={step} {radios} {begin} {onnavigate} {onvisit} />
+    <CheckStep
+      id={step}
+      sure={step === certain}
+      {radios}
+      {begin}
+      {onnavigate}
+      {onvisit}
+    />
   {/if}
 {/key}

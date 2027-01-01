@@ -8,7 +8,7 @@ BunnyUI is a self-hosted map, message center, and activity dashboard for Meshtas
 
 ## Run BunnyUI
 
-You need a 64-bit Linux computer, Git, [Docker Engine, and the Compose plugin](https://docs.docker.com/engine/install/). BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory. It has not been tested on one yet, so [tell us how it went](https://github.com/NearlCrews/bunny-ui/issues).
+You need a 64-bit Linux computer, Git, [Docker Engine, and the Compose plugin](https://docs.docker.com/engine/install/). A Meshtastic radio needs version 2.8 or newer. BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory. It has not been tested on one yet, so [tell us how it went](https://github.com/NearlCrews/bunny-ui/issues).
 
 ```sh
 git clone --depth 1 https://github.com/NearlCrews/bunny-ui.git
@@ -16,17 +16,18 @@ cd bunny-ui
 ./deploy/compose.sh up
 ```
 
-The last command downloads the newest release, starts it, and prints a setup token. Then:
+The last command downloads the newest release, starts it, and prints a link. Then:
 
-1. Open [http://127.0.0.1:4180](http://127.0.0.1:4180/) on that computer and create your account with the token.
-2. Select **Connect a radio**, choose **Wi-Fi**, and enter the address of your radio. No radio yet? Choose **Public MQTT server** to see the Meshtastic mesh in your area.
+1. Plug your radio into that computer, or turn on its Wi-Fi in the Meshtastic app.
+2. Open the link on that computer, and create your account.
+3. BunnyUI shows the radios that it finds. Select **Connect** beside yours, and then **See my mesh**.
 
-Is your radio on a USB cable? Start with `./deploy/compose.sh up --usb`, and BunnyUI finds it.
+Is your radio on Bluetooth? Run `./deploy/compose.sh up --bluetooth`. No radio yet? Choose **Public MQTT server** to see the Meshtastic mesh in your area.
 
 | To | Run |
 | --- | --- |
 | Stop, and keep your data | `./deploy/compose.sh down` |
-| Update | `git pull && ./deploy/compose.sh up` |
+| Update | `./deploy/compose.sh update` |
 | Back up the database | `./deploy/compose.sh backup` |
 
 The [quick start](docs/user-guide/quick-start.md) has each step with pictures, and explains how to open BunnyUI from another computer.
@@ -65,7 +66,7 @@ The mesh in these pictures is fictional.
 
 - **Scheduled summaries** for mesh health and conversations you opt in to summarize.
 - **Phone notifications** when a summary is ready, from an installable web app.
-- **Easier self-hosting** with scheduled backups, visible backup status, and a way back after an update.
+- **Easier self-hosting** with scheduled backups and visible backup status.
 - **[Node management](docs/plans/node-management/README.md)** starts with the [radio fleet](docs/user-guide/radio-management.md). The name, display timeout, modem preset, and restart work on the first [tested radio](docs/plans/node-management/implementation.md#tested-radios), and names also work over the mesh. Next come more radios, more settings, and MeshCore administration.
 
 ## Documentation and contributions

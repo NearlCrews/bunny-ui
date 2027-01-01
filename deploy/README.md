@@ -12,24 +12,29 @@ cd bunny-ui
 ./deploy/compose.sh up
 ```
 
-The installer pulls the published app and publisher images without a registry login, creates private setup files, starts the services, and waits until they are healthy. It prints the address, and the setup token while there is no owner account.
+The installer pulls the published app and publisher images without a registry login, creates private setup files, starts the services, and waits until they are healthy. It prints the address. While there is no owner account, it prints a link that also carries the setup token. The part after `#` stays in the browser. Before the download, it checks Docker, your right to use it, and the port, and says what is missing.
 
 | Command | What it does |
 | --- | --- |
-| `./deploy/compose.sh up` | Gets the newest release and starts it. Run `git pull` first when you update, so that the Compose files match |
-| `./deploy/compose.sh up --usb` | Also lets BunnyUI find radios on USB and on your network. See [Device access](#device-access) |
+| `./deploy/compose.sh up` | Starts BunnyUI. The first start gets the newest release, and later ones keep the installed version |
+| `./deploy/compose.sh update` | Gets the newest release and starts it. See [Updates](#updates) |
+| `./deploy/compose.sh up --usb` | Lets BunnyUI find radios on USB and in your network. A new installation does this without the option. See [Device access](#device-access) |
 | `./deploy/compose.sh up --bluetooth` | The same, with Bluetooth |
+| `./deploy/compose.sh up --no-usb` | Turns off the search on USB, in your network, and over Bluetooth |
 | `./deploy/compose.sh up --build` | Builds and starts this checkout instead of a release |
 | `./deploy/compose.sh down` | Stops BunnyUI, and keeps the database and private files |
-| `./deploy/compose.sh backup [DIRECTORY]` | Saves the database in a new private directory, by default in your home directory |
+| `./deploy/compose.sh backup [DIRECTORY]` | Saves the database and its version in a new private directory, by default in your home directory |
+| `./deploy/compose.sh restore BACKUP` | Returns to the data and the version in a backup. See [Backups](#backups) |
 | `./deploy/compose.sh setup-token` | Shows the setup token again |
 | `./deploy/compose.sh ps`, `logs`, `config`, or `exec` | The same as with `docker compose` |
 
 | Variable | Use |
 | --- | --- |
-| `BUNNY_UI_APP_PORT` | Another port on this computer, if 4180 is taken. Set it on each start |
+| `BUNNY_UI_APP_PORT` | Another port on this computer, if 4180 is taken |
 | `BUNNY_UI_IMAGE` | Another image, such as `ghcr.io/nearlcrews/bunny-ui:v0.1.6` to stay on one version |
 | `BUNNY_UI_STATE_DIR` | The directory with the secrets and private files. The default is `$XDG_STATE_HOME/bunny-ui`, or `~/.local/state/bunny-ui`. Each directory is a separate installation with its own database |
+
+The installer remembers the port, the browser origin, and the trusted proxies in the file `settings` of the state directory, after a start that worked. Set a variable to an empty value to forget it. The file `installed` names the version that runs, and `up` stays on that version until you update. Both are plain lists of names and values, and nothing in them is executed.
 
 The app answers only on this computer. See [HTTPS through a trusted proxy](#https-through-a-trusted-proxy) for access from others.
 
@@ -40,13 +45,46 @@ BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory. It has 
 - **System.** Use the 64-bit version of Raspberry Pi OS, and install Docker with [Docker's steps for Debian](https://docs.docker.com/engine/install/debian/). The installer stops on a 32-bit system.
 - **Release.** Releases up to v0.1.6 are only for x86-64. Until a newer one is out, `./deploy/compose.sh up --build` builds BunnyUI on the Pi. This can take long.
 - **Memory limits.** Raspberry Pi OS turns off the memory limits of containers, and Docker then warns that it ignores them. To turn them on, add `cgroup_enable=memory` to the end of the one line in `/boot/firmware/cmdline.txt`, and restart the Pi.
-- **Radios.** `--usb` finds radios on a USB cable. It does not find a radio board on the GPIO pins.
+- **Radios.** BunnyUI finds radios on a USB cable. It does not find a radio board on the GPIO pins.
+
+### Updates
+
+```sh
+./deploy/compose.sh update
+```
+
+If you have version 0.1.6 or older, run `git pull` once before this. Older installers do not know the command.
+
+The update asks nothing. It changes the files of this folder to those of the new release, and your own changes to other files stay. It has no options, and it stops before any change if something is missing, such as free disk space or a connection to the registry.
+
+- **Your data.** If the new version changes the database, BunnyUI stops, and the update saves a backup in your home directory first.
+- **If the new version does not start,** the update returns to the version, the files, and the data from before. What somebody changed in the new version in these minutes is lost. After the radios have started, nothing returns by itself, and the update prints the command that does.
+- **If the update is interrupted,** such as by a power failure, run `./deploy/compose.sh up`. It finishes the update, or starts the version from before if nothing had changed yet.
+- **If you close the window,** the update goes on. Its messages are in `update.log` in the state directory.
+
+During an update, the state directory also has `update` and, for a change of the database, `update.dump`. The second one is a full copy with text that waits to be sent. Both are removed after the update. If two state directories use this folder, an update of one also changes the files of the other.
+
+For one exact version, use `BUNNY_UI_IMAGE=ghcr.io/nearlcrews/bunny-ui:v0.1.6 ./deploy/compose.sh up`. An older version can only start with data that it knows.
 
 ### Backups
 
-Make a backup before each update, while BunnyUI runs. An earlier version cannot use a database that a newer one updated. The archive gets its final name only after the dump succeeded.
+A backup is a directory with two files: `database.dump` has the data, and `version` names the version that made it. `backup` needs a running BunnyUI. An update and a start that change the database make a backup by themselves. Each one is read completely before it counts. Nothing removes old backups, so delete those that you no longer need.
 
-Move the archive to protected backup storage. It contains saved message history and omits pending message text, connection status, and radio checks. Store the installation’s `secrets/` directory and configured observation fingerprint key ID separately under restricted access. The runtime spool and the publisher’s Tailscale identity stay on the installation host.
+| Command | What it does |
+| --- | --- |
+| `./deploy/compose.sh restore DIRECTORY` | Returns to the data and the version |
+| `./deploy/compose.sh restore DIRECTORY/database.dump` | Returns to the data, and keeps the installed version |
+| `./deploy/compose.sh restore --no-backup BACKUP` | Does not save the present data first. Use this only if the database is damaged |
+
+- **Restore only a file that you made.** A backup can change everything in BunnyUI.
+- **Your present data is saved first.** BunnyUI stops for that, so that nothing is missing from it. If the backup fails, BunnyUI starts again, and nothing has changed. If the restore stops halfway, BunnyUI stays stopped, and prints the commands that repeat it or return to that data.
+- **Afterward,** sign in again and create new API keys. Sending is paused until you turn it on.
+- **On another computer,** copy the `secrets/` directory of the state directory there first. Without it, saved passwords and channel keys cannot be opened.
+- **A local build** is used again while Docker has its image. Otherwise, the command names the commit to check out.
+
+A restore cannot take back sent messages or changed radio settings. Text that you deleted after the backup comes back, and is removed again at its normal time.
+
+Move backups to protected backup storage. They contain saved message history and omit pending message text, connection status, and radio checks. Store the installation’s `secrets/` directory and configured observation fingerprint key ID separately under restricted access. The runtime spool and the publisher’s Tailscale identity stay on the installation host.
 
 [compose.install.yaml](compose.install.yaml) reuses the service definitions, startup checks, and file secrets in [compose.yaml](compose.yaml). The installation uses a versioned or locally built image for all app roles and keeps the migration as a one-shot job. Validate the combined configuration with `./deploy/compose.sh config --quiet`. [Docker Compose merge](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/) · [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/) · [Docker Compose config](https://docs.docker.com/reference/cli/docker/compose/config/)
 
@@ -128,26 +166,27 @@ HTTP readiness endpoint with the configured Host.
 ### HTTPS through a trusted proxy
 
 The installation defaults to loopback HTTP. For an authorized HTTPS proxy, set
-these variables when calling `./deploy/compose.sh up`. The fixture harness
-uses its original loopback settings.
+these variables once when calling `./deploy/compose.sh up`. The installer remembers
+them. The fixture harness uses its original loopback settings.
 
 | Variable | Value |
 | --- | --- |
 | `BUNNY_UI_PUBLIC_ORIGIN` | The exact browser origin, such as `https://mesh.example.net`, without a path |
-| `BUNNY_UI_ALLOW_INSECURE_HTTP` | `false`. Plain HTTP is accepted only for a loopback origin, even when this is `true` |
-| `BUNNY_UI_TRUSTED_PROXY_IPS` | An explicit IP/CIDR allowlist for the address from which the app container sees the proxy |
+| `BUNNY_UI_ALLOW_INSECURE_HTTP` | The installer sets `false` for an HTTPS origin. Plain HTTP is accepted only for a loopback origin, even when this is `true` |
+| `BUNNY_UI_TRUSTED_PROXY_IPS` | `host` for a proxy on this computer. Otherwise, an explicit IP/CIDR allowlist for the address from which the app container sees the proxy |
 
 A proxy on the Docker host usually reaches the container through the gateway
-address of the project's `web` network. Check that address instead of trusting a
-whole private range. The proxy terminates TLS, preserves the original `Host`
+address of the project's `web` network. With `host`, the installer looks up that
+one address at each start, because Docker can change it. Do not trust a whole
+private range. The proxy terminates TLS, preserves the original `Host`
 header, and appends the client address to `X-Forwarded-For`. The app rejects any
 other `Host` or browser `Origin`. The published port stays on `127.0.0.1`, so a
 proxy on another host needs a separately reviewed network path. The proxy manages the certificates.
 Let the proxy close a connection that takes longer than about 15 seconds to send its
 headers, for example with `client_header_timeout` in nginx. The app itself closes a request
 whose body takes longer than 15 seconds.
-Use the same Compose options, overlays, and browser origin for every restart of
-this profile.
+Without the installer, use the same Compose options, overlays, and browser origin
+for every restart of this profile.
 
 ## Local owner recovery
 
@@ -168,30 +207,30 @@ Connectors have a private writable runtime directory for source locks and the me
 
 ## Device access
 
-The base Compose configuration exposes no hardware and mounts no host D-Bus socket. In **Add a connection**, use **Wi-Fi** for a radio by network address or choose **Public MQTT server**. The USB and Bluetooth choices need the device access described below.
+The base Compose configuration exposes no hardware and mounts no host D-Bus socket. The search for radios, USB, and Bluetooth need the device access described below. A new installation has all of it except Bluetooth. An installation from before keeps what it had.
 
 ### Radios that a person adds in the interface
 
-`compose.radios.yaml` lets BunnyUI [look for radios](../docs/design/features/adding-a-radio.md) and open the one that the person picks. Turn it on for an installation, or for a fixture:
+`compose.radios.yaml` lets BunnyUI [look for radios](../docs/design/features/adding-a-radio.md) and open the one that the person picks. Turn it on for an earlier installation, or for a fixture:
 
 ```sh
 ./deploy/compose.sh up --usb
 fixture_state=$(uv run --locked python deploy/fixture.py --empty --radios init)
 ```
 
-The installer remembers `--usb` and `--bluetooth` as the directories `finder` and `bluetooth` in the state directory. To turn one off, run `down`, remove its directory, and start again.
+The installer remembers the choice as the directories `finder` and `bluetooth` in the state directory. To turn everything off, run `./deploy/compose.sh up --no-usb`. This removes the finder and the right to open USB ports, also for radios that are already connected, and the file `no-usb` remembers it. `--usb` turns USB and the network on again.
 
 | Part | What it gets |
 | --- | --- |
-| Finder, a new container | The network of the host, a read-only view of `/dev` without any right to a device, and one directory that it shares with the app. No secret, database, or published port |
+| Finder, a container of its own | The network of the host, a read-only view of `/dev` without any right to a device, and one directory that it shares with the app. No secret, database, or published port. Its user ID is 65534, and not yours. With Bluetooth it is yours, because the host decides by the user who may use Bluetooth. See [what it could reach](../docs/architecture/access-model.md) |
 | Connectors | The same view of `/dev`, and two device rules, 166 and 188, which are the USB serial ports `ttyACM` and `ttyUSB` |
 | App | The directory with the socket of the finder |
 
 - **Group.** `BUNNY_UI_SERIAL_GID` is the numeric group that may use serial ports. The installer and the fixture CLI find `dialout` or `uucp`. With neither, it uses the group of the user, and USB radios then stay closed.
 - **View of `/dev`.** It is the whole directory, because a radio can be plugged in later. The file systems that are mounted inside it stay out, so the containers do not see the terminals or the shared memory of the host. This needs Docker Engine 25 or newer.
 - **Tunnel device.** Docker lets every container open `/dev/net/tun`, and a rule cannot take that away. No service has the right to administer a network, so opening it creates nothing.
-- **Console and terminals.** Docker also permits the devices 5:0, 5:1, 5:2, and 136. The open terminals are not in the view, and the first and third lead a container only to terminals of its own. The console, 5:1, is in the view. Its file belongs to root and nobody else may use it, so keep the services on the user that the fixture CLI gives them.
-- **Network search.** It sends one multicast question to the local network, only after a person picks `Wi-Fi`.
+- **Console and terminals.** Docker also permits the devices 5:0, 5:1, 5:2, and 136. The open terminals are not in the view, and the first and third lead a container only to terminals of its own. The console, 5:1, is in the view. Its file belongs to root and nobody else may use it, so never run a service as root.
+- **Network search.** It sends one multicast question to the local network, when an administrator opens **Add a connection** or searches again. It contacts no radio.
 - **Bluetooth.** `compose.bluetooth.yaml` and `compose.radios-bluetooth.yaml` add it. The installer selects them with `--bluetooth`, and needs BlueZ on the host. The fixture CLI does not select these two.
 
 `npm run test:foundation:docker` checks these limits in a container with the same rules and its own device files, and checks that the services have no access to the console. It opens no device of the computer.
@@ -237,13 +276,13 @@ In the Compose example, loopback is the connectors container itself, so no app o
 
 Fresh Docker installations start the publisher alongside the app. Adding a radio under **Connections** starts collection. To make that radio reachable from a phone on your tailnet, turn on its phone connection under **Settings → Phone app**, then choose **Add Tailscale name**. Enter your own short device name, such as `ridge`. When the status shows **Published**, use the displayed MagicDNS address and TCP port 4403 in the Meshtastic app.
 
-**Upgrading an older installation:** Review the names already turned on in **Settings → Phone app**. Starting the publisher will try to register those names. To enable it, update the checkout and run the following with your installation’s usual state directory, port, and HTTPS settings:
+**Upgrading an older installation:** Review the names already turned on in **Settings → Phone app**. Starting the publisher will try to register those names. To enable it, [update](#updates) BunnyUI and run the following with your installation’s usual state directory, port, and HTTPS settings:
 
 ```sh
 BUNNY_UI_ENABLE_PUBLISHER=true ./deploy/compose.sh up
 ```
 
-The installer remembers this choice. Later starts include the publisher automatically. Pulling a new app image alone keeps the old Compose configuration. For a custom registry, the installer appends `-publisher` to the app image repository and uses the same tag. Set `BUNNY_UI_PUBLISHER_IMAGE` explicitly if your images use different names or you pin the app by digest.
+The installer remembers this choice. Later starts include the publisher automatically. For a custom registry, the installer appends `-publisher` to the app image repository and uses the same tag, or the version in the label of an installed image. Set `BUNNY_UI_PUBLISHER_IMAGE` explicitly if your images use different names or an image that you pin by digest has no version label.
 
 The [publication guide](../backend/PUBLICATIONS.md) explains the states and token. Development fixtures opt in when created:
 

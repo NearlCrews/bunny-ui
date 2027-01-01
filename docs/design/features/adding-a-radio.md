@@ -4,10 +4,10 @@ Status: built as stage 4 of milestone 6a, December 26, 2026. The owner approved 
 
 ## What a person does
 
-1. **What do you want to connect?** USB cable, Bluetooth, Wi-Fi, or `MQTT server`.
-2. **Which radio?** The list of what BunnyUI found. With exactly one radio on USB, the first step already names it, so choosing `USB cable` is the pick and this step does not appear. The [list](#what-tells-radios-apart) helps to tell radios apart.
+1. **What do you want to connect?** BunnyUI looks on USB and in the local network at once, and lists what it finds. `Connect` beside a radio is the pick. `Connect something else`, or a search without a result, shows the other ways: USB cable, Bluetooth, Wi-Fi, and `Public MQTT server`.
+2. **Which radio?** Only after one of these ways. The [list](#what-tells-radios-apart) helps to tell radios apart.
 3. **Enter the Bluetooth pairing code.** Only for a radio that is not paired yet.
-4. **Is this your radio?** BunnyUI shows the name that the radio gave.
+4. **Is this your radio?** BunnyUI shows the name that the radio gave. This step does not appear for a new radio on USB that was picked from the first list, because its cable already says which one it is.
 5. **Connect.** BunnyUI saves the radio, starts to collect, and shows the result.
 
 `MQTT server` asks for the region and the area, and listens to the public server of the Meshtastic project, or to the person's own MQTT server. It works without a radio, and also beside one: both connections then belong to the same mesh, so a radio that has no internet of its own gets more information as soon as another radio near it passes on what it hears.
@@ -56,7 +56,8 @@ The check has its state on the server, and its ID is in the address. So a reload
 - **USB.** It reads the links under `/dev/serial/by-id` and keeps those that lead to a `ttyACM` or `ttyUSB` device. It never calls `open` on one. The name of a link has the maker, the board, and the serial number as the board reports them, and its target has the name of the port.
 - **Local network.** It asks once for `_meshtastic._tcp` by multicast DNS and collects answers for four seconds. This is a question to the whole local network, not a connection to a radio. The library is `zeroconf`, limited to IPv4 and to private addresses.
 - **Bluetooth.** It asks the Bluetooth service of the host to search for the Meshtastic service for eight seconds. Then it stops the search.
-- **Before the first choice,** the page reads only the names of USB ports. Bluetooth and the network are asked after the person picks them.
+- **Before the first choice,** the page reads the names of USB ports, and then asks the network. Bluetooth is asked after the person picks it. A later answer only adds rows below the others, so no row moves under a finger.
+- **User.** The finder runs with a user ID of its own, 65534, and shares only the group of its directory. It accepts a request only from itself and from the owner of that directory. With Bluetooth, it has the user ID of the person, because the host decides by the user who may use Bluetooth.
 - **Without a finder,** or when a way is not set up, the step says so, and the person can still type an address in the advanced section.
 
 ## What tells radios apart
@@ -88,6 +89,8 @@ Each row has one name and one short line. The radios that a person can still pic
 - **What went wrong.** A failed check has one of these codes, and the screen says what to do for each: `radio_unavailable`, `radio_not_allowed`, `radio_in_use`, `radio_no_answer`, `radio_already_connected`, `unsupported_firmware`, `bluetooth_code_wrong`, `bluetooth_code_late`, `bluetooth_pairing_failed`, `check_failed`, and `check_expired`. A failure saves nothing.
 
 ## Connecting
+
+A new radio on USB connects without the question `Is this your radio?` when the person pressed `Connect` beside it in the first list. The question stays in every other case: a radio on the network, where any device can announce any name, a radio with an earlier connection, boards that look the same, several mesh groups, a typed address, and a page that was loaded again.
 
 One request turns a check into a source. The server takes the address and the ID from the check, uses the name that the person confirmed, and creates the network `My mesh` when none exists. With one Meshtastic network, it uses that one. With several, the person picks one in the same step. The press on `Connect` is the acknowledgment that no other program uses this radio, which the old form asked for in a separate box. A repeated request returns the same source. If a source with this ID exists and is turned off, the radio returns to that source with its history and its other settings. With several networks, the step then starts with the network of that source.
 
