@@ -8,7 +8,7 @@ BunnyUI is a self-hosted map, message center, and activity dashboard for Meshtas
 
 ## Run BunnyUI
 
-You need a Linux computer with an x86-64 processor, Git, [Docker Engine, and the Compose plugin](https://docs.docker.com/engine/install/).
+You need a 64-bit Linux computer, Git, [Docker Engine, and the Compose plugin](https://docs.docker.com/engine/install/). BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory. It has not been tested on one yet, so [tell us how it went](https://github.com/NearlCrews/bunny-ui/issues).
 
 ```sh
 git clone --depth 1 https://github.com/NearlCrews/bunny-ui.git
@@ -26,7 +26,7 @@ Is your radio on a USB cable? Start with `./deploy/compose.sh up --usb`, and Bun
 | To | Run |
 | --- | --- |
 | Stop, and keep your data | `./deploy/compose.sh down` |
-| Update | `git pull && ./deploy/compose.sh up` |
+| Update | `./deploy/compose.sh update` |
 | Back up the database | `./deploy/compose.sh backup` |
 
 The [quick start](docs/user-guide/quick-start.md) has each step with pictures, and explains how to open BunnyUI from another computer.

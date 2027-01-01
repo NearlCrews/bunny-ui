@@ -16,7 +16,6 @@ services:
       labels:
         org.bunnyui.owner: "${BUNNY_UI_PROJECT:?Use the fixture harness}"
         org.bunnyui.fixture: "app-v1"
-    platform: linux/amd64
     user: "${BUNNY_UI_UID:?}:${BUNNY_UI_GID:?}"
     init: true
     read_only: true
