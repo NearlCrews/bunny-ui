@@ -545,6 +545,22 @@ export type Binding = {
 };
 
 /**
+ * Block
+ */
+export type Block = {
+    kind: BlockKind;
+    /**
+     * Spans
+     */
+    spans: Array<Span>;
+};
+
+/**
+ * BlockKind
+ */
+export type BlockKind = 'heading' | 'item' | 'paragraph' | 'code';
+
+/**
  * BrokerCredentialsInput
  */
 export type BrokerCredentialsInput = {
@@ -4115,6 +4131,20 @@ export type NodeMetric = {
 };
 
 /**
+ * Notes
+ */
+export type Notes = {
+    /**
+     * Blocks
+     */
+    blocks?: Array<Block>;
+    /**
+     * Cut
+     */
+    cut?: boolean;
+};
+
+/**
  * NotifyAction
  */
 export type NotifyActionInput = {
@@ -5486,6 +5516,25 @@ export type RefusedRequest = {
      * Last At
      */
     last_at: string;
+};
+
+/**
+ * Release
+ */
+export type Release = {
+    notes: Notes;
+    /**
+     * Published At
+     */
+    published_at: string;
+    /**
+     * Url
+     */
+    url: string;
+    /**
+     * Version
+     */
+    version: string;
 };
 
 /**
@@ -7384,6 +7433,28 @@ export type SourceOption = {
 };
 
 /**
+ * Span
+ */
+export type Span = {
+    /**
+     * Code
+     */
+    code?: boolean;
+    /**
+     * Href
+     */
+    href?: string | null;
+    /**
+     * Strong
+     */
+    strong?: boolean;
+    /**
+     * Text
+     */
+    text: string;
+};
+
+/**
  * Spending
  *
  * What the questions of this day and month cost, or can still cost.
@@ -8298,6 +8369,80 @@ export type Unsupported = {
      * Reason
      */
     reason: string;
+};
+
+/**
+ * UpdateProblem
+ */
+export type UpdateProblem = 'unreachable' | 'limited' | 'invalid';
+
+/**
+ * UpdateSettingsInput
+ */
+export type UpdateSettingsInput = {
+    /**
+     * Check Enabled
+     */
+    check_enabled: boolean;
+    /**
+     * Revision
+     */
+    revision: number;
+    /**
+     * Skipped Version
+     */
+    skipped_version: string | null;
+};
+
+/**
+ * UpdateState
+ */
+export type UpdateState = {
+    /**
+     * Check Enabled
+     */
+    check_enabled?: boolean;
+    /**
+     * Checked At
+     */
+    checked_at?: string | null;
+    /**
+     * Command
+     */
+    command?: string | null;
+    /**
+     * Installed
+     */
+    installed: string;
+    /**
+     * Local Build
+     */
+    local_build: boolean;
+    /**
+     * More Releases
+     */
+    more_releases?: boolean;
+    /**
+     * Notice
+     */
+    notice?: boolean;
+    problem?: UpdateProblem | null;
+    /**
+     * Releases
+     */
+    releases?: Array<Release>;
+    /**
+     * Revision
+     */
+    revision?: number;
+    /**
+     * Skipped Version
+     */
+    skipped_version?: string | null;
+    /**
+     * Supported
+     */
+    supported: boolean;
 };
 
 /**
@@ -18582,6 +18727,126 @@ export type StatusApiV1StorageStatusGetResponses = {
 };
 
 export type StatusApiV1StorageStatusGetResponse = StatusApiV1StorageStatusGetResponses[keyof StatusApiV1StorageStatusGetResponses];
+
+export type StateApiV1UpdatesGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates';
+};
+
+export type StateApiV1UpdatesGetErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type StateApiV1UpdatesGetError = StateApiV1UpdatesGetErrors[keyof StateApiV1UpdatesGetErrors];
+
+export type StateApiV1UpdatesGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: UpdateState;
+};
+
+export type StateApiV1UpdatesGetResponse = StateApiV1UpdatesGetResponses[keyof StateApiV1UpdatesGetResponses];
+
+export type SaveApiV1UpdatesSettingsPutData = {
+    body: UpdateSettingsInput;
+    headers: {
+        /**
+         * UUID retained for this credential and operation for 24 hours.
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates/settings';
+};
+
+export type SaveApiV1UpdatesSettingsPutErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type SaveApiV1UpdatesSettingsPutError = SaveApiV1UpdatesSettingsPutErrors[keyof SaveApiV1UpdatesSettingsPutErrors];
+
+export type SaveApiV1UpdatesSettingsPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: UpdateState;
+};
+
+export type SaveApiV1UpdatesSettingsPutResponse = SaveApiV1UpdatesSettingsPutResponses[keyof SaveApiV1UpdatesSettingsPutResponses];
 
 export type NodesApiV1VirtualNodesGetData = {
     body?: never;

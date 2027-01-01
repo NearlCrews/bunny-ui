@@ -178,6 +178,20 @@ def test_fingerprint_key_configuration_is_optional_private_and_independent(tmp_p
         database.dispose()
 
 
+def test_the_release_and_the_update_command_come_from_the_installer(tmp_path: Path) -> None:
+    values = {"BUNNY_UI_DATABASE_PASSWORD_FILE": str(private_file(tmp_path / "db", "fixture"))}
+    config = Config.from_env(values)
+    assert config.local_build and config.update_command is None
+    command = "cd /home/fictional/Große\\ Insel && ./deploy/compose.sh update"
+    config = Config.from_env(
+        {**values, "BUNNY_UI_RELEASE": "v0.1.7", "BUNNY_UI_UPDATE_COMMAND": command}
+    )
+    assert not config.local_build and config.update_command == command
+    for wrong in ("one\ntwo", "\x1b[31m", "x" * 1001):
+        with pytest.raises(ConfigError, match="update command"):
+            Config.from_env({**values, "BUNNY_UI_UPDATE_COMMAND": wrong})
+
+
 def observation_values(tmp_path: Path, contents: str) -> dict[str, str]:
     return {
         "BUNNY_UI_DATABASE_PASSWORD_FILE": str(private_file(tmp_path / "db", "fixture")),

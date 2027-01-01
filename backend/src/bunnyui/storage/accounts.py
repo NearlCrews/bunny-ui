@@ -205,6 +205,7 @@ RIGHTS: Mapping[str, Mapping[Account, Right]] = {
     "telemetry_fact": _rights("S", "SIUD", ""),
     "traceroute_receipt": _rights("S", "", ""),
     "ui_event": _rights("S", "SID", ""),
+    "update_settings": _rights("SU", "", ""),
     "virtual_node": _rights("SIUD", "", "S +revision"),
     "virtual_node_status": _rights("S", "", "SIU"),
     # The connectors ask for the weather of the sites, and add what they receive.

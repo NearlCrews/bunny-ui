@@ -1,0 +1,49 @@
+"""The newest BunnyUI, what changed, and the decision to skip it or not to look."""
+
+from typing import Annotated
+
+from bunnyui.api.context import Context, idempotency_key, mutation_policy, policy
+from bunnyui.api.schemas import Input
+from bunnyui.api.virtual_nodes import Revision
+from bunnyui.domain.auth import AuthError, Principal
+from bunnyui.domain.updates import UpdateState
+from bunnyui.services.updates import UpdateService
+from fastapi import APIRouter, Depends, Request
+from pydantic import Field
+
+
+class UpdateSettingsInput(Input):
+    revision: Revision
+    check_enabled: bool
+    # A version that gets no notice. A newer one gets one again.
+    skipped_version: Annotated[str, Field(min_length=5, max_length=20)] | None
+
+
+def service(context: Context) -> UpdateService:
+    if context.updates is None:
+        raise AuthError("updates_unavailable", 503)
+    return context.updates
+
+
+def router(context: Context) -> APIRouter:
+    routes = APIRouter(prefix="/api/v1/updates")
+    admin = Depends(context.require("admin"))
+
+    @routes.get("", response_model=UpdateState, openapi_extra=policy("admin"))
+    def state(principal: Annotated[Principal, admin]) -> UpdateState:
+        """Return the newer releases. BunnyUI asks GitHub first if its answer is old."""
+        return service(context).state(principal)
+
+    @routes.put("/settings", response_model=UpdateState, openapi_extra=mutation_policy("admin"))
+    def save(
+        value: UpdateSettingsInput, request: Request, principal: Annotated[Principal, admin]
+    ) -> UpdateState:
+        return service(context).save(
+            principal,
+            value.revision,
+            value.check_enabled,
+            value.skipped_version,
+            idempotency_key(request),
+        )
+
+    return routes

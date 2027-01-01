@@ -159,6 +159,15 @@ def database_volume_path(value: str) -> Path | None:
     return path
 
 
+def update_command(value: str) -> str | None:
+    """Accept one line of text to show. This process never runs it. Empty is none."""
+    if not value:
+        return None
+    if len(value) > 1000 or not value.isprintable():
+        raise ConfigError("update command must be one line of text")
+    return value
+
+
 def device_root(value: str) -> Path | None:
     """Validate where the devices of the host are mounted. Empty allows no found port."""
     if not value:
@@ -256,6 +265,10 @@ class Config:
     serial_devices: tuple[str, ...] = ()
     bluetooth_enabled: bool = False
     trusted_proxy_ips: tuple[str, ...] = ()
+    # Only the published images name their release.
+    local_build: bool = True
+    # What updates this installation, as its installer wrote it. An administrator can copy it.
+    update_command: str | None = None
     bluetooth_reserved_addresses: tuple[str, ...] = field(default=(), repr=False)
     database_volume_path: Path | None = None
     virtual_node_lan_address: str | None = None
@@ -351,6 +364,8 @@ class Config:
             bluetooth_enabled=bluetooth_enabled,
             trusted_proxy_ips=trusted_proxies(values.get("BUNNY_UI_TRUSTED_PROXY_IPS", "")),
             bluetooth_reserved_addresses=reserved_bluetooth,
+            local_build=not values.get("BUNNY_UI_RELEASE"),
+            update_command=update_command(values.get("BUNNY_UI_UPDATE_COMMAND", "")),
             database_volume_path=database_volume_path(
                 values.get("BUNNY_UI_DATABASE_VOLUME_PATH", "")
             ),

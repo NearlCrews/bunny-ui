@@ -1,0 +1,51 @@
+[
+ {
+  "tag_name": "v0.1.6",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-31T21:03:10Z",
+  "body": "## On the map\n\n- While BunnyUI waits for a traceroute, its line fades slowly out and in. An answer gives each hop the color of its owner, with dots for MQTT. Without an answer, the line turns red and gets a cross.\n- A traceroute no longer breaks off at a radio without a position. A dashed line joins the radios on both sides of the gap, and its label names the missing radio or says how many are missing.\n\n## Radio management\n\n- Change more than the name. A Heltec V4 with Meshtastic 2.8.4.069a8b4 and the client role, connected by USB, now also offers its display timeout, its modem preset, and a restart. Each one has its own permission.\n- A new modem preset or a restart can take a radio off its mesh. BunnyUI says what stops working and how to get the radio back, and asks for the last four characters of the radio's ID.\n- Read and change the name of a radio over the mesh, through a connected one. This works between two radios of the tested combination, if the target lists the connected radio's key as an administrator. BunnyUI accepts no answer that arrived through MQTT.\n- Read the name of a MeshCore repeater. The tested combination is a RAK 3401 with MeshCore v1.19.0-a292187, connected by USB.\n- A change that is queued while BunnyUI reads the state of the connected radio now waits. Before, it could be refused as if the connection were gone.\n\nThe [radio management guide](https://github.com/NearlCrews/bunny-ui/blob/v0.1.6/docs/user-guide/radio-management.md) explains each setting, and the [list of tested radios](https://github.com/NearlCrews/bunny-ui/blob/v0.1.6/docs/plans/node-management/implementation.md#tested-radios) shows what passed on hardware.\n\n## Fixed\n\n- The map, the radio list, and other parts of a page load again after a lost request, for example when the network of your computer changes.\n- The page of a connection that was deleted right after you added it says so, and no longer keeps loading.\n- BunnyUI does not send Tailscale a key again that it has already refused.\n\n## Updating\n\nThe first start updates the database. Make a backup before you update, because an earlier version cannot use the updated database.\n\n## Docker\n\nThe application and Tailscale publisher images are available for Linux AMD64. Existing installations can follow the [Docker upgrade instructions](https://github.com/NearlCrews/bunny-ui/blob/v0.1.6/deploy/README.md).\n"
+ },
+ {
+  "tag_name": "v0.1.5",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-31T02:09:12Z",
+  "body": "## On the map\n\n- See whose connections you are looking at. Your radios' lines are solid green, the radio you open has long dashes in a second green, and lines between other radios are short blue dashes. Traceroutes are orange, and MQTT hops are dots.\n- Open **Map legend** to see what each line means. Turn on **All known connections** to see the lines between other radios too. The topology graph has the same switch, and your browser remembers the choice.\n- A traceroute hop over MQTT no longer looks like a strong 0 dB radio signal. BunnyUI labels it **over MQTT**.\n- On a phone, everything you open from **Tools** stays on the screen.\n\n## Radio management\n\n- Change the name of a radio connected by USB. An administrator first allows it under **Radio name access**. BunnyUI then previews the change and reads the name back from the radio. The first tested combination is a Heltec V4 with Meshtastic 2.8.4.069a8b4 and the client role. Names of other radios stay read-only.\n- Name changes work while phone apps and MQTT share the radio. BunnyUI waits while an app is changing settings.\n\n## Text\n\n- The dot between two facts now has space on both sides. Separate accents and backticks no longer overlap the next letter.\n\n## Docker\n\nThe application and Tailscale publisher images are available for Linux AMD64. Existing installations can follow the [Docker upgrade instructions](https://github.com/NearlCrews/bunny-ui/blob/v0.1.5/deploy/README.md).\n"
+ },
+ {
+  "tag_name": "v0.1.4",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-30T20:14:04Z",
+  "body": "## On the map\n\n- Tap a radio on a phone to open its details and center it in the visible part of the map. Tap empty space to collapse the panel, then use the menu button to return.\n- Route lines stay attached to radios and clusters during zoom. Map tools take less room when a radio is selected, and packet notices leave the menu button accessible.\n\n## Radio management\n\n- Open **Settings → Advanced → Radio management** to search the fleet and inspect each radio's identity, firmware evidence, and connections. Opening a radio uses stored observations.\n- The local Meshtastic name workflow supports an explicit read, a preview, and verification by reading the name back. This version has been tested on the firmware simulator. The shipped hardware qualification list is empty.\n\n## Docker\n\nThe application and Tailscale publisher are available for Linux AMD64. Existing installations can follow the [Docker upgrade instructions](https://github.com/NearlCrews/bunny-ui/blob/v0.1.4/deploy/README.md).\n"
+ },
+ {
+  "tag_name": "v0.1.3",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-30T05:22:20Z",
+  "body": "BunnyUI 0.1.3 improves message delivery, radio activity reporting, and recovery after a connection drops.\n\n- Retrying a message or reaction after a lost response reuses the original send. Collapsing a conversation keeps new messages unread.\n- The activity feed distinguishes MQTT delivery from evidence of a radio transmission. Expired commands are checked again before the radio can send them.\n- Virtual nodes keep position and environmental telemetry separately during replay. Restarting a Meshtastic handshake discards neighbors from the interrupted response.\n- The Tailscale publisher remembers a refused enrollment after restart. MQTT connection setup now saves the network, source, and channel together.\n- The Docker backup guide documents how to protect recovery secrets and exclude transient data. This release also adds a database index for recent radio activity.\n\n[Install or update with Docker Compose](https://github.com/NearlCrews/bunny-ui/blob/v0.1.3/deploy/README.md#quick-installation)\n"
+ },
+ {
+  "tag_name": "v0.1.2",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-30T02:33:42Z",
+  "body": "Fresh Docker installations now start the Tailscale publisher alongside BunnyUI. Each radio you choose to share can have its own short device name. After publication, the phone connection page shows the full MagicDNS address to enter in the Meshtastic app on TCP port 4403.\n\nThe name form now asks for the short device name before saving and shows a confirmation when the name is saved. The connection status shows when the name is ready to use.\n\nOn an existing installation, update your checkout and follow the [publisher upgrade instructions](https://github.com/NearlCrews/bunny-ui/blob/v0.1.2/deploy/README.md#names-in-tailscale) to enable it. Review any names already turned on before enabling the publisher.\n\n[Install BunnyUI with Docker](https://github.com/NearlCrews/bunny-ui/blob/v0.1.2/README.md#run-bunnyui)\n"
+ },
+ {
+  "tag_name": "v0.1.1",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-30T00:20:06Z",
+  "body": "## Fixed\n\n**Latest packets** loads when the recent traffic includes a traceroute reply. BunnyUI reads the receipt IDs for the outbound and return paths through a restricted database view.\n\nThe migration adds the view automatically at startup. Update your checkout and follow the [Docker quick start](https://github.com/NearlCrews/bunny-ui#run-bunnyui) to pull the current stable image.\n"
+ },
+ {
+  "tag_name": "v0.1.0",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-29T22:44:05Z",
+  "body": "BunnyUI 0.1.0 is the first public release of the self-hosted mesh map and activity dashboard for Meshtastic and MeshCore.\n\n- See radios and reported links across your sources. Follow animated traceroutes across radio and MQTT hops.\n- Inspect packet, signal, and neighbor evidence, and preview automation rules before you enable them.\n- Use optional AI explanations with linked facts, or compare weather and signal history.\n\nFollow the [Docker quick start](https://github.com/NearlCrews/bunny-ui/blob/main/docs/user-guide/quick-start.md) to connect your mesh. The release publishes Linux AMD64 images for the app and the optional Tailscale publisher.\n\n```text\nghcr.io/nearlcrews/bunny-ui:v0.1.0\nghcr.io/nearlcrews/bunny-ui-publisher:v0.1.0\n```\n\n"
+ }
+]

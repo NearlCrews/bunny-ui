@@ -24,6 +24,7 @@ from bunnyui.api import (
     radio_setup,
     rules,
     sources,
+    updates,
     virtual_nodes,
     weather,
     workspace_pages,
@@ -33,6 +34,7 @@ from bunnyui.api.errors import install_handlers
 from bunnyui.api.middleware import RequestBoundary
 from bunnyui.api.schemas import Health, Problem
 from bunnyui.domain.auth import Principal
+from bunnyui.domain.version import VERSION
 from bunnyui.services.analysis_runs import QuestionService
 from bunnyui.services.analysis_settings import AnalysisSettingsService
 from bunnyui.services.analytics import AnalyticsService
@@ -51,6 +53,7 @@ from bunnyui.services.publications import PublicationService
 from bunnyui.services.radio_setup import RadioSetupService
 from bunnyui.services.rules import RuleService
 from bunnyui.services.sources import SourceService
+from bunnyui.services.updates import UpdateService
 from bunnyui.services.virtual_nodes import VirtualNodeService
 from bunnyui.services.weather import WeatherService
 from bunnyui.services.workspace_pages import WorkspacePageService
@@ -86,6 +89,7 @@ def create_app(
     weather_service: WeatherService | None = None,
     movement_service: MovementService | None = None,
     radio_setup_service: RadioSetupService | None = None,
+    update_service: UpdateService | None = None,
 ) -> FastAPI:
     origin = urlsplit(public_origin)
     if origin.scheme != "https" and not (
@@ -121,10 +125,11 @@ def create_app(
         weather=weather_service,
         movements=movement_service,
         radio_setup=radio_setup_service,
+        updates=update_service,
     )
     app = FastAPI(
         title="BunnyUI foundation API",
-        version="0.1.6",
+        version=VERSION,
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -156,6 +161,7 @@ def create_app(
     app.include_router(analysis_runs.router(context))
     app.include_router(weather.router(context))
     app.include_router(radio_setup.router(context))
+    app.include_router(updates.router(context))
 
     @app.get("/healthz", response_model=Health, openapi_extra=PUBLIC)
     def health() -> Health:

@@ -548,6 +548,11 @@ def test_all_protected_routes_enforce_declared_scope(harness: Harness) -> None:
         ("POST", "/api/v1/analysis/preview"): {"question": "Is the mesh healthy?"},
         ("POST", "/api/v1/analysis/runs"): {"preview_id": valid_id},
         ("PUT", "/api/v1/weather/settings"): {"revision": 0, "enabled": False},
+        ("PUT", "/api/v1/updates/settings"): {
+            "revision": 0,
+            "check_enabled": False,
+            "skipped_version": None,
+        },
         ("POST", "/api/v1/weather/sites"): {"name": "Hill", "latitude": 1.5, "longitude": 2.5},
         ("PUT", "/api/v1/weather/sites/{site_id}"): {"name": "Hill", "revision": 1},
         ("POST", "/api/v1/weather/town-searches"): {"words": "Berlin"},
