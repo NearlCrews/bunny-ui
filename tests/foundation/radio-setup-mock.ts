@@ -113,6 +113,8 @@ export interface SetupServer {
   down: boolean;
   /** Answers to a search, and to each request that begins something, wait for this. */
   hold: Promise<void> | null;
+  /** Answers from the home network wait for this. */
+  holdNetwork: Promise<void> | null;
   /** The end of a path. The server does the next such request, but its answer is lost. */
   lose: string | null;
   /** Each request that changes something, with its body. */
@@ -136,6 +138,7 @@ export async function serveSetup(
     networks: [HOME],
     down: false,
     hold: null,
+    holdNetwork: null,
     lose: null,
     writes: [],
     ...start,
@@ -173,8 +176,18 @@ export async function serveSetup(
       server.lose = null;
       return route.abort("failed");
     };
+    if (path === "searches" && body?.transport === "tcp")
+      await server.holdNetwork;
     if (path === "searches")
-      return answer({ transport: body?.transport, ...server.search });
+      return answer({
+        transport: body?.transport,
+        state: server.search.state,
+        // A radio on a cable never answers on the network, and the other way around.
+        radios: server.search.radios.filter(
+          ({ transport }) =>
+            (body?.transport === "tcp") === (transport === "tcp"),
+        ),
+      });
     const connection = {
       source_id: SOURCE,
       revision: 1,

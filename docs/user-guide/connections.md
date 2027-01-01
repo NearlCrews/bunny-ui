@@ -1,14 +1,16 @@
 # Connect a radio, server, or phone app
 
-The [Docker installation](../../deploy/README.md#quick-installation) starts with an empty mesh. An administrator manages sources in **Settings → Connections**. The default installation supports MQTT and radios by network address. To use radios on USB or to search your network, start it once with `./deploy/compose.sh up --usb`. For Bluetooth, use `--bluetooth`. See [what this allows the containers to do](../../deploy/README.md#device-access).
+The [Docker installation](../../deploy/README.md#quick-installation) starts with an empty mesh. An administrator manages sources in **Settings → Connections**. A new installation finds Meshtastic radios on a USB cable and in your home network. If yours does not, run `./deploy/compose.sh up --usb` once. For Bluetooth, run `./deploy/compose.sh up --bluetooth`. See [what this allows the containers to do, and how to turn it off](../../deploy/README.md#device-access).
+
+BunnyUI works with Meshtastic 2.8 or newer.
 
 ## Choose how BunnyUI listens
 
-- **A Meshtastic radio on USB, Bluetooth, or your network.** Open **Add a connection** and choose **USB cable**, **Bluetooth**, or **Wi-Fi**. Pick the device or enter its address if prompted. When **Is this your radio?** appears, check the reported identity and select the button labeled **Connect** followed by that radio's name.
-- **The public Meshtastic MQTT server.** In **Add a connection**, choose **Public MQTT server**, select the region and any area requested, and choose **Start listening**. BunnyUI listens for what other radios report. Open **See my mesh** to watch the results appear.
+- **A Meshtastic radio on USB, Bluetooth, or your network.** Open **Add a connection**. BunnyUI lists the devices on USB and the radios in your network. Select **Connect** beside your radio. If **Is this your radio?** appears, check the reported name and select **Connect** again. If your radio is not in the list, select **Connect something else**, and then **USB cable**, **Bluetooth**, or **Wi-Fi**. There you can search again or enter an address.
+- **The public Meshtastic MQTT server.** In **Add a connection**, select **Connect something else** if you see a list of radios. Choose **Public MQTT server**, select the region and any area requested, and choose **Start listening**. BunnyUI listens for what other radios report. Open **See my mesh** to watch the results appear.
 - **A private broker or a MeshCore device.** Open **Set up by hand** under **Connections**. Choose **Custom MQTT server** or **MeshCore radio**. For MQTT, save the server, use **Test the connection**, and turn it on after the test. Use an authorized subscription and add channel keys only for data you have permission to read. For MeshCore, follow the [MeshCore connection reference](../../backend/MESHCORE.md) for supported companion and repeater modes.
 
-A radio can appear in **All radios** after another source reports it. Add a direct connection for a radio you will use as a collector or sender. Before opening that connection, make sure BunnyUI has sole use of its serial port or Bluetooth connection. Coordinate a handoff before taking over a radio already in use.
+A radio can appear in **All radios** after another source reports it. Add a direct connection for a radio you will use as a collector or sender. Connect only a Meshtastic radio: the list shows every USB serial device, and another one, such as a 3D printer, can restart when BunnyUI opens it. Before opening that connection, make sure BunnyUI has sole use of its serial port or Bluetooth connection. Coordinate a handoff before taking over a radio already in use.
 
 ## Use a Meshtastic phone app
 

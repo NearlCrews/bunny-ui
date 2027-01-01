@@ -86,6 +86,8 @@ Every operation in the OpenAPI document declares its permission. A test fails on
 - A backup contains only ciphertext for these values. The master private key is backed up separately. A restore without it lists the credentials to enter again.
 - A documented command re-encrypts stored secrets under a new master key.
 - The app, the worker, and the connectors have no access to Tailscale state. The publisher has no database account, master key, or stored token. The [finder](../design/features/adding-a-radio.md#finder) has no database account, key, or secret of any kind.
+- The finder is on the network of the host, in a new installation too. A fault there could reach the home network, the internet, the services on 127.0.0.1 of this computer, and its abstract Unix sockets. It has no right to a device, and without Bluetooth its user ID is not the one of the person. `up --no-usb` removes it.
+- With the finder, the connectors may open every USB serial port (`ttyACM` and `ttyUSB`), not only those of radios. BunnyUI opens only the one that a person picked or saved.
 - The observation subscription uses its own broker account, limited to subscribing where the broker supports that. A [command radio](radio-commands.md#commands-to-nodes-reachable-only-through-mqtt) uses the account in its own settings.
 - Raw frame storage excludes administration and configuration payloads.
 

@@ -1,4 +1,8 @@
-import type { FoundRadio, RadioCheck } from "../../shared/radio-setup-api";
+import type {
+  FoundRadio,
+  RadioAddressInput,
+  RadioCheck,
+} from "../../shared/radio-setup-api";
 
 export type Transport = FoundRadio["transport"];
 export type Way = "usb" | "bluetooth" | "network";
@@ -10,6 +14,8 @@ interface WayWords {
   transport: Transport;
   title: string;
   detail: string;
+  /** The same line after a search without a new radio. */
+  none?: string;
   /** Follows "on" or "over" in a sentence. */
   on: string;
   /** Said while BunnyUI looks. */
@@ -25,6 +31,7 @@ export const WAYS: Record<Way, WayWords> = {
     transport: "serial",
     title: "USB cable",
     detail: "A radio plugged into the BunnyUI computer",
+    none: "None found. Try another cable",
     on: "on USB",
     looking: "This takes a moment.",
     help: "Plug the radio into the computer that runs BunnyUI. Some cables only charge, so try another one if it does not appear.",
@@ -44,6 +51,7 @@ export const WAYS: Record<Way, WayWords> = {
     transport: "tcp",
     title: "Wi-Fi",
     detail: "A radio on your home network",
+    none: "None found. Enter its address",
     on: "on your network",
     looking: "BunnyUI asks your network which radios are there.",
     help: "Check that the radio is on, and that its Wi-Fi is set up in the Meshtastic app.",
@@ -57,6 +65,16 @@ export const wayOf = (transport: Transport): Way =>
     : transport === "ble"
       ? "bluetooth"
       : "network";
+
+export const addressOf = ({
+  transport,
+  endpoint,
+  port,
+}: FoundRadio): RadioAddressInput => ({
+  transport,
+  endpoint,
+  ...(transport === "tcp" ? { port } : {}),
+});
 
 /** A person knows a radio by the name of its connection, on or off. */
 export const radioTitle = (radio: FoundRadio): string =>
