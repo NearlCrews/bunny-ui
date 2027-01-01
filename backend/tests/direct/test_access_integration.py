@@ -119,8 +119,11 @@ def edit(seen: dict[str, Any], value: int, typed: str | None = CONFIRM) -> dict[
 
 
 def test_a_preset_needs_a_typed_confirmation_and_survives_an_interrupted_write(
-    database: Database, tmp_path: Path
+    database: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The pause between two changes has its own test.
+    monkeypatch.setattr("bunnyui.storage.owner_management.RADIO_INTERVAL", timedelta(0))
+
     async def check() -> None:
         async with (
             AccessRadio() as radio,
