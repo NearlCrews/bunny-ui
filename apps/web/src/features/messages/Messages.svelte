@@ -107,7 +107,7 @@
     );
     if (!unread.length) return null;
     const forYou = unread.find(
-      (item) => item.peer_wrote_last || item.unread_replies_to_own > 0,
+      (item) => item.peer_wrote_last || item.replies_to_you.count > 0,
     );
     if (forYou) return forYou;
     const currentIndex = items.findIndex((item) => item.id === conversationId);

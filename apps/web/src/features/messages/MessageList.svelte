@@ -29,6 +29,8 @@
     region?: HTMLDivElement | undefined;
   } = $props();
 
+  /** A reply that was on the screen this long was seen. */
+  const REVIEW_MS = 1000;
   let endMarker = $state<HTMLSpanElement>();
   const threadView = useThreadView();
   const chainFocused = $derived(threadView?.chainFocused ?? false);
@@ -81,6 +83,34 @@
     };
   });
 
+  const replyId = $derived(store.conversation?.replies_to_you.next_id);
+  const replyShown = $derived(rows.some((row) => row.message.id === replyId));
+  let visibility = $state<DocumentVisibilityState>("visible");
+  /** Only the oldest reply that waits is watched, so replies are reviewed in their order. */
+  $effect(() => {
+    const element =
+      replyShown && visibility === "visible"
+        ? document.getElementById(`msg-${replyId}`)
+        : null;
+    if (!element) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const seen = new IntersectionObserver(
+      ([entry]) => {
+        clearTimeout(timer);
+        if (entry?.isIntersecting)
+          timer = setTimeout(() => {
+            if (!element.closest("[inert]")) void store.reviewReply();
+          }, REVIEW_MS);
+      },
+      { threshold: 0.6 },
+    );
+    seen.observe(element);
+    return () => {
+      clearTimeout(timer);
+      seen.disconnect();
+    };
+  });
+
   function scrolled(): void {
     if (!region) return;
     store.setAtEnd(
@@ -90,6 +120,8 @@
     );
   }
 </script>
+
+<svelte:document bind:visibilityState={visibility} />
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scroll region needs the keyboard) -->
 <div

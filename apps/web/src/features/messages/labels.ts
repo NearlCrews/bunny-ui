@@ -40,6 +40,14 @@ export function previewLine({ kind, latest }: Conversation): string {
     : `${nodeName(latest.sender)}: ${text}`;
 }
 
+/** What waits for this person, or nothing. Mentions of an own radio count as well. */
+export const repliesLabel = ({ replies_to_you }: Conversation): string =>
+  replies_to_you.count >= 100
+    ? "100+ replies to you"
+    : replies_to_you.count
+      ? `${pluralize(replies_to_you.count, "reply", "replies")} to you`
+      : "";
+
 /** Said before a person writes, because nothing takes a sent message back. */
 export const readersLine = (
   conversation: Conversation,

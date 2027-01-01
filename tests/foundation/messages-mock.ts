@@ -8,6 +8,7 @@ import type {
   MessageNode,
   MessagePage,
   MessageSenders,
+  RepliesToYou,
   ReplyPreview,
 } from "../../contracts/foundation-client/types.gen";
 import { problem } from "./rules-mock";
@@ -84,6 +85,13 @@ export const message = (
   ...changes,
 });
 
+const NO_REPLIES: RepliesToYou = {
+  count: 0,
+  next_id: null,
+  next_sequence: null,
+  reviewed_sequence: 0,
+};
+
 const conversation = (changes: Partial<Conversation>): Conversation => ({
   id: CHANNEL,
   kind: "channel",
@@ -99,7 +107,7 @@ const conversation = (changes: Partial<Conversation>): Conversation => ({
   unread: 0,
   latest_sequence: 0,
   peer_wrote_last: false,
-  unread_replies_to_own: 0,
+  replies_to_you: NO_REPLIES,
   ...changes,
 });
 
@@ -174,6 +182,8 @@ export class MessageService {
     ],
   };
   jobs: DecodingJob[] = [];
+  /** How far the replies of a conversation were reviewed. Without an entry, none waits. */
+  reviewed: Record<string, number> = {};
   /** Every write, in order, with its idempotency key. */
   writes: Array<{ call: string; body: unknown; key: string | undefined }> = [];
   /** Replaces the answer to the next request to send. */
@@ -351,7 +361,36 @@ export class MessageService {
     const sequences = (this.messages[entry.id] ?? [])
       .filter((item) => !item.tapback)
       .map((item) => item.sequence);
-    return { ...entry, latest_sequence: Math.max(0, ...sequences) };
+    return {
+      ...entry,
+      latest_sequence: Math.max(0, ...sequences),
+      replies_to_you: this.replies(entry),
+    };
+  }
+
+  /** Received messages that answer an own message and were not reviewed, from the oldest. */
+  private replies({ id, replies_to_you }: Conversation): RepliesToYou {
+    const reviewed = this.reviewed[id];
+    if (reviewed === undefined) return replies_to_you;
+    const items = this.messages[id] ?? [];
+    const waiting = items.filter(
+      (item) =>
+        !item.outgoing &&
+        !item.tapback &&
+        item.sequence > reviewed &&
+        items.find((other) => other.id === item.reply_to)?.outgoing,
+    );
+    return {
+      count: waiting.length,
+      next_id: waiting[0]?.id ?? null,
+      next_sequence: waiting[0]?.sequence ?? null,
+      reviewed_sequence: reviewed,
+    };
+  }
+
+  private review(id: string, sequence: number): void {
+    const known = this.reviewed[id];
+    if (known !== undefined) this.reviewed[id] = Math.max(known, sequence);
   }
 
   private listed(route: Route): ConversationList {
@@ -390,6 +429,7 @@ export class MessageService {
       if (body.network_id && entry.network_id !== body.network_id) return entry;
       const derived = this.derived(entry);
       const target = Math.min(derived.latest_sequence, ceiling);
+      this.review(entry.id, target);
       if (target <= entry.read_sequence) return entry;
       updated += 1;
       readSequence = Math.max(readSequence, target);
@@ -398,9 +438,7 @@ export class MessageService {
         ...entry,
         read_sequence: target,
         unread,
-        ...(unread === 0
-          ? { peer_wrote_last: false, unread_replies_to_own: 0 }
-          : {}),
+        ...(unread === 0 ? { peer_wrote_last: false } : {}),
       };
     });
     this.list = { ...this.list, conversations };
@@ -432,7 +470,7 @@ export class MessageService {
   /** A position never moves back, whatever a session that lags behind reports. */
   private async read(route: Route): Promise<void> {
     const id = this.id(route);
-    const { sequence } = route.request().postDataJSON();
+    const { sequence, reviewed_sequence = 0 } = route.request().postDataJSON();
     const known =
       this.list.conversations.find((item) => item.id === id)?.read_sequence ??
       0;
@@ -441,12 +479,18 @@ export class MessageService {
     this.change(id, {
       read_sequence: position,
       unread,
-      ...(unread === 0
-        ? { peer_wrote_last: false, unread_replies_to_own: 0 }
-        : {}),
+      ...(unread === 0 ? { peer_wrote_last: false } : {}),
     });
+    this.review(id, reviewed_sequence);
+    const entry = this.list.conversations.find((item) => item.id === id);
     await this.holdRead;
-    await route.fulfill({ json: { sequence: position } });
+    await route.fulfill({
+      json: {
+        conversation_id: id,
+        sequence: position,
+        replies_to_you: entry ? this.replies(entry) : NO_REPLIES,
+      },
+    });
   }
 
   private id(route: Route): string {

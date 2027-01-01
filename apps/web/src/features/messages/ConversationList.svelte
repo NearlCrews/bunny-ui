@@ -4,7 +4,7 @@
   import type { Conversation } from "../../shared/messages-api";
   import Button from "../../ui/Button.svelte";
   import { createMinuteClock } from "./clock.svelte";
-  import { conversationTitle, previewLine } from "./labels";
+  import { conversationTitle, previewLine, repliesLabel } from "./labels";
   import MessageIcon from "./MessageIcon.svelte";
   import MessageText from "./MessageText.svelte";
   import type { ListFilter } from "./session";
@@ -45,10 +45,16 @@
 
   /** Replies to this person, and what came in direct conversations. */
   const forYou = (item: Conversation): number =>
-    Math.max(
-      item.unread_replies_to_own,
-      item.peer_wrote_last ? item.unread : 0,
-    );
+    Math.max(item.replies_to_you.count, item.peer_wrote_last ? item.unread : 0);
+  const notes = (item: Conversation): string =>
+    [
+      // Only the filter for it has to say why a conversation is there.
+      filter === "foryou" ? repliesLabel(item) : "",
+      drafted(item.id) ? "Draft saved" : "",
+      item.stores_text ? "" : "Not saving text",
+    ]
+      .filter(Boolean)
+      .join(" · ");
   const counted = (label: string, count: number): string =>
     count
       ? `${label} ${count >= 1000 ? "1,000+" : count.toLocaleString("en-US")}`
@@ -148,15 +154,8 @@
               </span>
             {/if}
           </span>
-          {#if !item.stores_text || drafted(item.id)}
-            <span class="metadata">
-              {[
-                drafted(item.id) ? "Draft saved" : "",
-                item.stores_text ? "" : "Not saving text",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
+          {#if notes(item)}
+            <span class="metadata">{notes(item)}</span>
           {/if}
         </a>
       </li>

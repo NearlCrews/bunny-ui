@@ -142,6 +142,19 @@ class MessageRetention:
 
 
 @dataclass(frozen=True)
+class RepliesToYou:
+    """Received messages that answer an own message or mention an own radio, and wait for review."""
+
+    # Up to `MAX_UNREAD`.
+    count: int
+    # The oldest of them.
+    next_id: str | None
+    next_sequence: int | None
+    # Everything up to here was reviewed. Of two answers, the one with the higher number is newer.
+    reviewed_sequence: int
+
+
+@dataclass(frozen=True)
 class Conversation:
     id: str
     network_id: str
@@ -162,7 +175,7 @@ class Conversation:
     # Highest sequence of a non-tapback message in this conversation, or 0 when empty.
     latest_sequence: int
     peer_wrote_last: bool
-    unread_replies_to_own: int
+    replies_to_you: RepliesToYou
 
 
 @dataclass(frozen=True)
@@ -317,6 +330,7 @@ class MessageSenders:
 class ReadPosition:
     conversation_id: str
     sequence: int
+    replies_to_you: RepliesToYou
 
 
 @dataclass(frozen=True)

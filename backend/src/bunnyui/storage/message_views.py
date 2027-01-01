@@ -1,7 +1,8 @@
 """Read conversations and messages, with the text and delivery that belong to each."""
 
-from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass, field
+import re
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -19,6 +20,7 @@ from bunnyui.domain.message_views import (
     MessagePreview,
     MessageReaction,
     MessageReception,
+    RepliesToYou,
     ReplyPreview,
 )
 from bunnyui.domain.messages import (
@@ -37,6 +39,7 @@ from bunnyui.storage.message_delivery import (
 )
 from bunnyui.storage.message_ingestion import own_radios, text_enabled
 from bunnyui.storage.message_tables import (
+    RECEIVED,
     UNREAD,
     ConversationRow,
     MessagePolicyRow,
@@ -48,16 +51,20 @@ from bunnyui.storage.models import NodeProjection
 from bunnyui.storage.source_tables import NetworkRow, SourceConfigurationRow
 from sqlalchemy import (
     BigInteger,
+    ColumnElement,
     DateTime,
     and_,
+    case,
     column,
+    exists,
     func,
+    or_,
     select,
     true,
     tuple_,
     values,
 )
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 
 def policy_view(network: NetworkRow, row: MessagePolicyRow | None) -> MessagePolicy:
@@ -157,56 +164,98 @@ def everyone_channels(session: Session, networks: Collection[str]) -> set[str]:
     return {ids[0] for ids in found.values() if len(ids) == 1}
 
 
-def _unread_replies_to_own(
-    session: Session, unread_ids: Collection[str], account: str, cutoff: datetime
-) -> dict[str, int]:
-    """Count unread incoming replies to own messages per conversation, in a fixed order."""
-    if not unread_ids:
-        return {}
-    position = func.coalesce(MessageReadRow.sequence, 0)
-    ranked = (
-        select(
-            MessageRow.id.label("id"),
-            func.row_number()
-            .over(partition_by=MessageRow.conversation_id, order_by=MessageRow.sequence.desc())
-            .label("rn"),
-        )
-        .outerjoin(
-            MessageReadRow,
-            and_(
-                MessageReadRow.conversation_id == MessageRow.conversation_id,
-                MessageReadRow.account_id == account,
-            ),
-        )
+def _mentions(session: Session, network: str) -> str | None:
+    """Return the pattern of a text that names an own radio, by its ID or by its whole name."""
+    nodes = message_nodes(session, {(network, native) for native in own_radios(session, network)})
+    found: list[str] = []
+    for node in nodes.values():
+        found.append(re.escape(node.native_id))
+        name = (node.name or "").strip()
+        if name:
+            # A name of one or two letters is also a word, so it needs the sign of a mention.
+            found.append(("@" if len(name) < 3 else "") + re.escape(name))
+    return rf"(?<!\w)(?:{'|'.join(found)})(?!\w)" if found else None
+
+
+def replies_to_you(
+    session: Session, conversations: Mapping[str, str], account: str, cutoff: datetime
+) -> dict[str, RepliesToYou]:
+    """Find what answers an own message or mentions an own radio, and was not reviewed.
+
+    The conversations come with their networks. The condition comes before the limit, so
+    answers between other people never hide one to this person.
+    """
+    parent = aliased(MessageRow)
+    before = parent.at <= MessageRow.at
+    # The same choice as `resolve_parent_id`.
+    answers_own = (
+        select(parent.outgoing)
         .where(
-            MessageRow.conversation_id.in_(unread_ids),
-            UNREAD,
-            MessageRow.at > cutoff,
-            MessageRow.outgoing.is_(False),
-            MessageRow.reply_to.is_not(None),
-            MessageRow.sequence > position,
+            parent.network_id == MessageRow.network_id,
+            parent.packet_id == MessageRow.reply_to,
+            parent.conversation_id == MessageRow.conversation_id,
+            parent.id != MessageRow.id,
+            parent.at <= MessageRow.at + REPLY_CLOCK_SKEW,
         )
-        .subquery()
-    )
-    reply_rows = list(
-        session.scalars(
-            select(MessageRow)
-            .join(ranked, ranked.c.id == MessageRow.id)
-            .where(ranked.c.rn <= MAX_UNREAD)
-            .order_by(MessageRow.sequence.desc())
+        .order_by(
+            before.desc(),
+            case((before, parent.at)).desc(),
+            parent.at,
         )
+        .limit(1)
+        .correlate(MessageRow)
+        .scalar_subquery()
     )
-    if not reply_rows:
-        return {}
-    parents = _answered_candidates(session, reply_rows, cutoff)
-    counts: dict[str, int] = {}
-    for row in reply_rows:
-        parent = parents.get(row.id)
-        if parent is not None and parent.outgoing:
-            current = counts.get(row.conversation_id, 0)
-            if current < MAX_UNREAD:
-                counts[row.conversation_id] = current + 1
-    return counts
+    position = func.coalesce(MessageReadRow.reviewed_sequence, 0)
+    found: dict[str, RepliesToYou] = {}
+    for network in sorted(set(conversations.values())):
+        reasons: list[ColumnElement[bool]] = [
+            and_(MessageRow.reply_to.is_not(None), func.coalesce(answers_own, False))
+        ]
+        pattern = _mentions(session, network)
+        if pattern is not None:
+            reasons.append(
+                exists().where(
+                    MessageTextRow.message_id == MessageRow.id,
+                    MessageRow.text_state == TextState.STORED.value,
+                    MessageTextRow.body.op("~*")(pattern),
+                )
+            )
+        waiting = (
+            select(MessageRow.id, MessageRow.sequence)
+            .where(
+                MessageRow.conversation_id == ConversationRow.id,
+                RECEIVED,
+                MessageRow.text_state != TextState.DELETED.value,
+                MessageRow.at > cutoff,
+                MessageRow.sequence > position,
+                or_(*reasons),
+            )
+            .order_by(MessageRow.sequence)
+            .limit(MAX_UNREAD)
+            .correlate(ConversationRow, MessageReadRow)
+            .lateral()
+        )
+        for conversation, reviewed, id, sequence in session.execute(
+            select(ConversationRow.id, position, waiting.c.id, waiting.c.sequence)
+            .outerjoin(
+                MessageReadRow,
+                and_(
+                    MessageReadRow.conversation_id == ConversationRow.id,
+                    MessageReadRow.account_id == account,
+                ),
+            )
+            .outerjoin(waiting, true())
+            .where(
+                ConversationRow.id.in_(
+                    id for id, place in conversations.items() if place == network
+                )
+            )
+            .order_by(ConversationRow.id, waiting.c.sequence)
+        ):
+            first = found.get(conversation) or RepliesToYou(0, id, sequence, reviewed)
+            found[conversation] = replace(first, count=first.count + (id is not None))
+    return found
 
 
 def conversation_views(
@@ -284,8 +333,7 @@ def conversation_views(
             .group_by(MessageRow.conversation_id)
         )
     }
-    unread_ids = [cid for cid, (_, count) in facts.items() if count > 0]
-    replies_to_own = _unread_replies_to_own(session, unread_ids, account, cutoff)
+    replies = replies_to_you(session, {row.id: row.network_id for row in rows}, account, cutoff)
     latest = {
         row.id: MessagePreview(
             nodes[mesh_node_id(row.network_id, node_number(sender))],
@@ -325,7 +373,7 @@ def conversation_views(
                     and preview is not None
                     and not preview.outgoing
                 ),
-                unread_replies_to_own=replies_to_own.get(row.id, 0),
+                replies_to_you=replies[row.id],
             )
         )
     return tuple(result)

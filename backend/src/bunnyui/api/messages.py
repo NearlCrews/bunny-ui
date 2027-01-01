@@ -40,6 +40,8 @@ Name = Annotated[str, Field(min_length=1, max_length=120)]
 
 class ReadInput(Input):
     sequence: Annotated[int, Field(ge=0, lt=2**63)]
+    # Replies up to here were reviewed. Reading alone does not review them.
+    reviewed_sequence: Annotated[int, Field(ge=0, lt=2**63)] = 0
 
 
 class MarkAllReadInput(Input):
@@ -236,7 +238,9 @@ def router(context: Context) -> APIRouter:
         value: ReadInput,
         principal: Annotated[Principal, Depends(reader)],
     ) -> ReadPosition:
-        return service(context).read(principal, conversation_id, value.sequence)
+        return service(context).read(
+            principal, conversation_id, value.sequence, value.reviewed_sequence
+        )
 
     @routes.put(
         "/conversations/{conversation_id}/storage",

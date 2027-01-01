@@ -5,7 +5,7 @@ conversation, then its messages. A deletion therefore waits for a message that i
 stored, and a message that is stored later finds the deletion.
 """
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from datetime import datetime, timedelta
 from uuid import uuid7
 
@@ -51,6 +51,7 @@ from bunnyui.storage.message_paging import list_conversations, message_page
 from bunnyui.storage.message_search import search_messages
 from bunnyui.storage.message_sending import message_route, message_senders
 from bunnyui.storage.message_tables import (
+    RECEIVED,
     UNREAD,
     ConversationRow,
     MessageInputRow,
@@ -64,6 +65,7 @@ from bunnyui.storage.message_views import (
     conversation_view,
     message_views,
     policy_view,
+    replies_to_you,
 )
 from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.request_keys import lookup_request, remember_request
@@ -75,7 +77,7 @@ from bunnyui.storage.source_tables import (
 from bunnyui.storage.sources import release_request
 from bunnyui.storage.summary_endings import update_summary_expiries
 from bunnyui.storage.summary_sharing import stop_sharing_schedules
-from sqlalchemy import ColumnElement, and_, delete, func, select, true, update
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -137,38 +139,71 @@ class PostgresMessageRepository:
         with self._database.session("REPEATABLE READ") as session:
             return search_messages(session, query, self._clock(), authority=authority)
 
-    def read(self, conversation_id: str, account: str, sequence: int) -> ReadPosition:
-        """Move the read position forward. A device that is behind changes nothing."""
+    def read(
+        self, conversation_id: str, account: str, sequence: int, reviewed: int = 0
+    ) -> ReadPosition:
+        """Move the positions forward. A device that is behind changes nothing."""
         with self._database.session() as session:
-            if session.get(ConversationRow, conversation_id) is None:
+            row = session.get(ConversationRow, conversation_id)
+            if row is None:
                 raise MessageError("conversation_not_found", 404)
-            last = session.scalar(
-                select(func.max(MessageRow.sequence)).where(
-                    MessageRow.conversation_id == conversation_id
+            last = (
+                session.scalar(
+                    select(func.max(MessageRow.sequence)).where(
+                        MessageRow.conversation_id == conversation_id
+                    )
                 )
+                or 0
             )
-            statement = insert(MessageReadRow).values(
-                account_id=account,
-                conversation_id=conversation_id,
-                sequence=min(sequence, last or 0),
+            sequence = min(sequence, last)
+            moved = self._advance(
+                session, account, [(conversation_id, sequence, min(reviewed, last))]
             )
-            moved = session.scalar(
+            cutoff = session.get_one(MessageRetentionRow, 1).cutoff(self._clock())
+            networks = {conversation_id: row.network_id}
+            waiting = replies_to_you(session, networks, account, cutoff)[conversation_id]
+            if not waiting.count:
+                # Nothing waits, so the next count does not have to look at these messages again.
+                self._advance(session, account, [(conversation_id, sequence, sequence)])
+            if moved:
+                announce_messages(session)
+            position = session.get_one(MessageReadRow, (account, conversation_id)).sequence
+            return ReadPosition(conversation_id, position, waiting)
+
+    @staticmethod
+    def _advance(
+        session: Session, account: str, positions: Sequence[tuple[str, int, int]]
+    ) -> list[int]:
+        """Move read and reviewed positions forward, and return the read ones that changed."""
+        statement = insert(MessageReadRow).values(
+            [
+                {
+                    "account_id": account,
+                    "conversation_id": conversation_id,
+                    "sequence": sequence,
+                    "reviewed_sequence": reviewed,
+                }
+                for conversation_id, sequence, reviewed in positions
+            ]
+        )
+        new = statement.excluded
+        return list(
+            session.scalars(
                 statement.on_conflict_do_update(
                     index_elements=[MessageReadRow.account_id, MessageReadRow.conversation_id],
-                    set_={"sequence": statement.excluded.sequence},
-                    where=MessageReadRow.sequence < statement.excluded.sequence,
+                    set_={
+                        "sequence": func.greatest(MessageReadRow.sequence, new.sequence),
+                        "reviewed_sequence": func.greatest(
+                            MessageReadRow.reviewed_sequence, new.reviewed_sequence
+                        ),
+                    },
+                    where=or_(
+                        MessageReadRow.sequence < new.sequence,
+                        MessageReadRow.reviewed_sequence < new.reviewed_sequence,
+                    ),
                 ).returning(MessageReadRow.sequence)
             )
-            if moved is not None:
-                announce_messages(session)
-                return ReadPosition(conversation_id, moved)
-            position = session.scalars(
-                select(MessageReadRow.sequence).where(
-                    MessageReadRow.account_id == account,
-                    MessageReadRow.conversation_id == conversation_id,
-                )
-            ).one()
-            return ReadPosition(conversation_id, position)
+        )
 
     def read_all(
         self,
@@ -181,8 +216,11 @@ class PostgresMessageRepository:
         with self._database.session() as session:
             if network_id is not None:
                 _network(session, network_id)
+            unread = and_(UNREAD, MessageRow.sequence > func.coalesce(MessageReadRow.sequence, 0))
+            # A reply that was read but not reviewed waits without an unread message.
+            unreviewed = MessageRow.sequence > func.coalesce(MessageReadRow.reviewed_sequence, 0)
             where_clauses: list[ColumnElement[bool]] = [
-                MessageRow.sequence > func.coalesce(MessageReadRow.sequence, 0),
+                or_(unread, unreviewed),
                 MessageRow.at > session.get_one(MessageRetentionRow, 1).cutoff(self._clock()),
             ]
             if network_id is not None:
@@ -198,33 +236,13 @@ class PostgresMessageRepository:
                         MessageReadRow.account_id == account,
                     ),
                 )
-                .where(UNREAD, *where_clauses)
+                .where(RECEIVED, *where_clauses)
                 .group_by(MessageRow.conversation_id)
                 .order_by(MessageRow.conversation_id)
             ).all()
             if not targets:
                 return MarkAllReadResult(updated=0, read_sequence=0)
-            values = [
-                {
-                    "account_id": account,
-                    "conversation_id": cid,
-                    "sequence": seq,
-                }
-                for cid, seq in targets
-            ]
-            statement = insert(MessageReadRow).values(values)
-            moved = list(
-                session.scalars(
-                    statement.on_conflict_do_update(
-                        index_elements=[
-                            MessageReadRow.account_id,
-                            MessageReadRow.conversation_id,
-                        ],
-                        set_={"sequence": statement.excluded.sequence},
-                        where=MessageReadRow.sequence < statement.excluded.sequence,
-                    ).returning(MessageReadRow.sequence)
-                )
-            )
+            moved = self._advance(session, account, [(id, last, last) for id, last in targets])
             if moved:
                 announce_messages(session)
                 return MarkAllReadResult(updated=len(moved), read_sequence=max(moved))

@@ -31,9 +31,11 @@
     conversationTitle,
     nodeName,
     readersLine,
+    repliesLabel,
     textLabel,
   } from "./labels";
   import { provideNames, useNames, withNodes } from "./mentions";
+  import MessageIcon from "./MessageIcon.svelte";
   import MessageList from "./MessageList.svelte";
   import type { DeletedCopyTarget } from "./thread";
   import { createThreadStore } from "./thread-store.svelte";
@@ -229,6 +231,9 @@
       ? `${readersLine(store.conversation, overMqtt)} ${place}`
       : "";
   });
+  const replies = $derived(
+    store.conversation ? repliesLabel(store.conversation) : "",
+  );
   const readDraft = (): MessageDraft =>
     disposed ? (drafts[own] ?? emptyDraft()) : current;
   const canAct = $derived(
@@ -416,6 +421,19 @@
       bind:region
     />
     <div class="page-column messages-below">
+      {#if replies}
+        <Button
+          variant="primary"
+          class="messages-replies"
+          onclick={() => {
+            // A target outside the shown exchange would stay hidden.
+            view.setChain(null);
+            void store.showReply();
+          }}
+        >
+          <MessageIcon name="reply" />{replies}<MessageIcon name="down" />
+        </Button>
+      {/if}
       {#if searchBridge?.active && store.state?.after}
         <div class="messages-catchup">
           <span class="metadata">

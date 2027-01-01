@@ -73,6 +73,8 @@ export interface ThreadStore {
   loadNewer(): Promise<void>;
   loadAround(messageId: string): Promise<boolean>;
   markRead(force?: boolean): void;
+  /** Count the oldest reply that waits for this person as reviewed. */
+  reviewReply(): Promise<void>;
   send(
     text: string,
     replyTo: string | null,

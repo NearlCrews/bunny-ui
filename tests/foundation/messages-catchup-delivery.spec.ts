@@ -174,7 +174,12 @@ test("filters conversations by All, Unread, and For you without hiding previews 
     unread: 0,
     latest_sequence: 0,
     peer_wrote_last: false,
-    unread_replies_to_own: 0,
+    replies_to_you: {
+      count: 0,
+      next_id: null,
+      next_sequence: null,
+      reviewed_sequence: 0,
+    },
   };
   const [channelConv, directConv] = service.list.conversations;
   if (!channelConv || !directConv) throw new Error("Missing conversations");
@@ -195,7 +200,12 @@ test("filters conversations by All, Unread, and For you without hiding previews 
     {
       ...channelConv,
       unread: 3,
-      unread_replies_to_own: 1,
+      replies_to_you: {
+        count: 1,
+        next_id: "message-60",
+        next_sequence: 60,
+        reviewed_sequence: 0,
+      },
       latest_at: "2026-12-24T13:05:00Z",
       latest: {
         sender: valley,
@@ -325,7 +335,14 @@ test("marks read automatically when all unread messages fit on screen, keeps lon
   await button(page, "Mark read").click();
   await expect
     .poll(() => service.writes.filter((w) => w.call === "read"))
-    .toEqual([{ call: "read", body: { sequence: 80 }, key: undefined }]);
+    .toEqual([
+      {
+        call: "read",
+        // The button also reviews the replies to this person.
+        body: { sequence: 80, reviewed_sequence: 80 },
+        key: undefined,
+      },
+    ]);
   await expect(composer(page)).toBeFocused();
   await expect(page.locator("#unread-anchor")).toHaveText("New messages");
 
@@ -872,7 +889,12 @@ test("renders desktop side-by-side split at 1440 px and 768 px, single-pane full
       ...channelConv,
       unread: 12,
       read_sequence: 48,
-      unread_replies_to_own: 1,
+      replies_to_you: {
+        count: 1,
+        next_id: "message-60",
+        next_sequence: 60,
+        reviewed_sequence: 0,
+      },
       latest_at: "2026-12-24T13:05:00Z",
       latest: {
         sender: valley,

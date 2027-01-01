@@ -162,7 +162,12 @@
     unread: 0,
     latest_sequence: 1,
     peer_wrote_last: false,
-    unread_replies_to_own: 0,
+    replies_to_you: {
+      count: 0,
+      next_id: null,
+      next_sequence: null,
+      reviewed_sequence: 0,
+    },
   };
   let selected = $state(0);
   let draft = $state({

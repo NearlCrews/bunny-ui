@@ -4,6 +4,7 @@ import type {
   Message,
   MessagePage,
   MessageReaction,
+  RepliesToYou,
 } from "../../shared/messages-api";
 import type { MessageSearchHit } from "../../shared/messages-search-api";
 import type { MessageDrafts } from "./draft";
@@ -334,7 +335,12 @@ export function applyMarkAllRead(
       read_sequence: Math.max(item.read_sequence, item.latest_sequence),
       unread: 0,
       peer_wrote_last: false,
-      unread_replies_to_own: 0,
+      replies_to_you: {
+        count: 0,
+        next_id: null,
+        next_sequence: null,
+        reviewed_sequence: ceiling,
+      },
     };
   });
   return { ...list, unread_total: left, conversations };
@@ -382,16 +388,27 @@ export function preserveRead(
   next: Conversation,
   known?: Conversation,
 ): Conversation {
-  return known && known.read_sequence > next.read_sequence
-    ? {
-        ...next,
-        read_sequence: known.read_sequence,
-        unread: known.unread,
-        peer_wrote_last: known.peer_wrote_last,
-        unread_replies_to_own: known.unread_replies_to_own,
-      }
-    : next;
+  if (!known) return next;
+  const result =
+    known.read_sequence > next.read_sequence
+      ? {
+          ...next,
+          read_sequence: known.read_sequence,
+          unread: known.unread,
+          peer_wrote_last: known.peer_wrote_last,
+        }
+      : next;
+  return withReplies(result, known.replies_to_you);
 }
+
+/** Keep what is known about the replies to this person when the answer reviewed less. */
+export const withReplies = (
+  next: Conversation,
+  known: RepliesToYou,
+): Conversation =>
+  known.reviewed_sequence > next.replies_to_you.reviewed_sequence
+    ? { ...next, replies_to_you: known }
+    : next;
 
 /** Take a read position. It never moves back, and server unread counts stay authoritative. */
 export function withRead(
@@ -416,8 +433,6 @@ export function withRead(
     ...conversation,
     read_sequence: sequence,
     unread,
-    ...(unread === 0
-      ? { peer_wrote_last: false, unread_replies_to_own: 0 }
-      : {}),
+    ...(unread === 0 ? { peer_wrote_last: false } : {}),
   };
 }

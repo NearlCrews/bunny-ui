@@ -36,7 +36,12 @@ const conversation = (changes: Partial<Conversation>): Conversation => ({
   unread: 0,
   latest_sequence: 0,
   peer_wrote_last: false,
-  unread_replies_to_own: 0,
+  replies_to_you: {
+    count: 0,
+    next_id: null,
+    next_sequence: null,
+    reviewed_sequence: 0,
+  },
   ...changes,
 });
 const delivery = (changes: Partial<MessageDelivery>): MessageDelivery => ({

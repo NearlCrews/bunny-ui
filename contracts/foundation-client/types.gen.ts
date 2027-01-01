@@ -1441,6 +1441,7 @@ export type Conversation = {
      * Read Sequence
      */
     read_sequence: number;
+    replies_to_you: RepliesToYou;
     /**
      * Revision
      */
@@ -1453,10 +1454,6 @@ export type Conversation = {
      * Unread
      */
     unread: number;
-    /**
-     * Unread Replies To Own
-     */
-    unread_replies_to_own: number;
 };
 
 /**
@@ -5391,6 +5388,10 @@ export type RadioSearch = {
  */
 export type ReadInput = {
     /**
+     * Reviewed Sequence
+     */
+    reviewed_sequence?: number;
+    /**
      * Sequence
      */
     sequence: number;
@@ -5404,6 +5405,7 @@ export type ReadPosition = {
      * Conversation Id
      */
     conversation_id: string;
+    replies_to_you: RepliesToYou;
     /**
      * Sequence
      */
@@ -5500,6 +5502,30 @@ export type ReplacedInput = {
      * Source Id
      */
     source_id: string;
+};
+
+/**
+ * RepliesToYou
+ *
+ * Received messages that answer an own message or mention an own radio, and wait for review.
+ */
+export type RepliesToYou = {
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Next Id
+     */
+    next_id: string | null;
+    /**
+     * Next Sequence
+     */
+    next_sequence: number | null;
+    /**
+     * Reviewed Sequence
+     */
+    reviewed_sequence: number;
 };
 
 /**
