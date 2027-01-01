@@ -416,7 +416,8 @@ def _record(
         gained = True
     else:
         dates_text = _dates_text(message, row, observation)
-        if state in {TextState.DELETED, TextState.EXPIRED}:
+        starts = conversation.save_text_after
+        if state in {TextState.DELETED, TextState.EXPIRED} or (starts is not None and at <= starts):
             if message.text_state in FILLABLE_TEXT:
                 message.text_state = state
             elif message.text_state == TextState.STORED and dates_text:

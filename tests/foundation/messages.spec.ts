@@ -1110,12 +1110,15 @@ test("keeps its settings and a decoding job in the real service", async ({
   await expect(channel).toContainText("No messages yet");
   await channel.click();
   const notice = page.getByText("New messages appear without their text");
-  await expect(notice).toBeVisible();
   await expect(history(page)).toContainText("No messages in this conversation");
+  await expect(notice).toHaveCount(0);
   await expect(page.locator(".messages-blocked")).toContainText(
     "Sending is paused in BunnyUI.",
   );
+  // A new channel saves its messages until an administrator stops that.
   await openAdvanced(page);
+  await button(page, "Stop saving messages").click();
+  await expect(notice).toBeVisible();
   await button(page, "Save messages").click();
   await page
     .getByRole("dialog")

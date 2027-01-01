@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 from bunnyui.domain.messages import ConversationKey, TextState
 from bunnyui.runtime.message_worker import MessageWorker
+from bunnyui.storage import message_views
 from bunnyui.storage.auth_tables import AuditRow
 from bunnyui.storage.message_tables import MessageReadRow, MessageRow
 from sqlalchemy import delete, select
@@ -453,6 +454,26 @@ def test_reactions_attach_to_parent_even_days_later_and_respect_packet_id_reuse(
     by_text = {item["text"]: item for item in attached["messages"]}
     assert [r["text"] for r in by_text["Original parent"]["reactions"]] == ["👍"]
     assert [r["text"] for r in by_text["Reused parent"]["reactions"]] == ["🔥"]
+
+
+def test_a_message_shows_only_the_first_reactions_of_a_crowd(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(message_views, "MAX_REACTIONS_PER_MESSAGE", 2)
+    for packet_id in (9300, 9310):
+        hear(api.bench, packet_id=packet_id)
+        for place, emoji in enumerate(("👍", "🔥", "🎉"), start=1):
+            api.bench.clock.advance(1)
+            hear(
+                api.bench,
+                packet_id=packet_id + place,
+                body=emoji,
+                reply_to=packet_id,
+                tapback=True,
+            )
+    page = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10&reactions=attached")
+    shown = [[item["text"] for item in message["reactions"]] for message in page["messages"]]
+    assert shown == [["👍", "🔥"], ["👍", "🔥"]]
 
 
 def test_before_and_after_cursors_survive_expired_boundary_row(api: Api) -> None:

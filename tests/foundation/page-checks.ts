@@ -136,6 +136,8 @@ export function screenCounts(page: Page) {
       !item.closest(
         [
           ".app-panel-back, .app-panel-handle, .app-panel-toggle, .connection-notice, .sr-only, .skip-link, bdi",
+          // A wide window shows the list beside a conversation. Its own screen checks it.
+          ".has-thread > .messages-list",
           ".radio-rows, .messages-row, .messages-items, .request-rows, .link-row-static, .rule-activity-list",
           ...[
             "Your alerts",

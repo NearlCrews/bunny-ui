@@ -1,5 +1,6 @@
 """Installation-wide retention for stored message text."""
 
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -7,6 +8,7 @@ from bunnyui.domain.messages import ConversationKey, TextState
 from bunnyui.storage.auth_tables import AuditRow
 from bunnyui.storage.message_ingestion import conversation_id
 from bunnyui.storage.message_maintenance import sweep_messages
+from bunnyui.storage.message_tables import ConversationRow
 from sqlalchemy import select
 
 from backend.tests.messages.support import (
@@ -34,6 +36,28 @@ def test_new_channel_saves_text_without_an_explicit_choice(bench: RuleBench) -> 
     assert (channel.store_text, channel.revision) == (True, 0)
     assert messages(bench)[0].text_state == TextState.STORED
     assert texts(bench) == [SENTINEL]
+
+
+def test_a_copy_from_before_the_upgrade_removes_text_that_came_again(bench: RuleBench) -> None:
+    hear(bench, body="Another report")
+    upgraded = bench.clock.now
+    with bench.session() as session:
+        session.get_one(ConversationRow, CHANNEL_ID).save_text_after = upgraded
+    bench.clock.advance(60)
+    hear(bench, packet_id=9002)
+    assert texts(bench)[-1] == SENTINEL
+    # Only this copy says when the message was really sent.
+    hear(
+        bench,
+        BROKER,
+        packet_id=9002,
+        ingest_class="retained",
+        reported_at=upgraded - timedelta(minutes=5),
+        reported_time_state="plausible",
+    )
+    old = next(row for row in messages(bench) if row.packet_id == 9002)
+    assert old.text_state == TextState.NOT_STORED
+    assert SENTINEL not in texts(bench)
 
 
 @pytest.mark.parametrize("days", [1, 90, 23])

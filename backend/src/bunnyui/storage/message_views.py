@@ -446,13 +446,28 @@ def _attached_reactions(
         parent_ids.add(row.id)
         parent_keys.add((row.network_id, row.conversation_id, row.packet_id))
     conv_packet_pairs = {(cid, pkt) for cid, pkts in by_conv.items() for pkt in pkts}
+    # A crowd can react to one message, so the database keeps only the first ones of each.
+    ranked = (
+        select(
+            MessageRow.id,
+            func.row_number()
+            .over(
+                partition_by=(MessageRow.conversation_id, MessageRow.reply_to),
+                order_by=(MessageRow.at.asc(), MessageRow.id.asc()),
+            )
+            .label("place"),
+        )
+        .where(
+            MessageRow.tapback.is_(True),
+            tuple_(MessageRow.conversation_id, MessageRow.reply_to).in_(conv_packet_pairs),
+        )
+        .subquery()
+    )
     tapbacks = list(
         session.scalars(
             select(MessageRow)
-            .where(
-                MessageRow.tapback.is_(True),
-                tuple_(MessageRow.conversation_id, MessageRow.reply_to).in_(conv_packet_pairs),
-            )
+            .join(ranked, ranked.c.id == MessageRow.id)
+            .where(ranked.c.place <= MAX_REACTIONS_PER_MESSAGE)
             .order_by(MessageRow.at.asc(), MessageRow.id.asc())
         )
     )
