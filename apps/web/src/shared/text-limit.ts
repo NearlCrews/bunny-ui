@@ -1,10 +1,28 @@
 const encoder = new TextEncoder();
+const graphemeSegmenter =
+  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : null;
 
 /** A radio counts bytes, and many characters need more than one. */
 export const byteLength = (text: string): number => encoder.encode(text).length;
 
 /** The server counts whole characters, so an emoji is not two. */
 export const characterCount = (text: string): number => Array.from(text).length;
+
+/** Split text into grapheme clusters so compound emoji stay intact when trimmed. */
+export function splitGraphemes(text: string): string[] {
+  if (!graphemeSegmenter) return Array.from(text);
+  return Array.from(
+    graphemeSegmenter.segment(text),
+    (segment) => segment.segment,
+  );
+}
+
+/** Normalize pasted line endings and tabs before radio byte validation. */
+export function normalizeMessageText(text: string): string {
+  return text.replace(/\r\n?/g, "\n").replace(/\t/g, " ");
+}
 
 type Measure = (text: string) => number;
 
@@ -19,7 +37,7 @@ export function fitText(
   measure: Measure = byteLength,
 ): { text: string; caret: number } {
   const after = text.slice(caret);
-  const before = Array.from(text.slice(0, caret));
+  const before = splitGraphemes(text.slice(0, caret));
   let excess = measure(text) - limit;
   while (excess > 0 && before.length) excess -= measure(before.pop() ?? "");
   const kept = before.join("");
@@ -65,5 +83,39 @@ export function countWords(
   return {
     text: `${number(used)} of ${number(limit)} characters${hint && `.${hint}`}`,
     tooLong: used > limit,
+  };
+}
+
+export type RemainingBytesTone = "quiet" | "warn" | "full";
+
+/** Quiet until past half the byte limit, then shows remaining bytes or full-field explanation. */
+export function remainingBytesWords(
+  text: string,
+  limit: number,
+  threshold = Math.floor(limit / 2),
+  warnAt = 30,
+): { text: string; tone: RemainingBytesTone; tooLong: boolean } {
+  const used = byteLength(text);
+  if (used < threshold) return { text: "", tone: "quiet", tooLong: false };
+  if (used > limit) {
+    const over = used - limit;
+    return {
+      text: `Message is too long. Remove ${over.toLocaleString("en-US")} ${over === 1 ? "byte" : "bytes"}.`,
+      tone: "full",
+      tooLong: true,
+    };
+  }
+  if (used === limit) {
+    return {
+      text: "Message is full. Emoji and accented letters use more bytes than plain letters.",
+      tone: "full",
+      tooLong: false,
+    };
+  }
+  const left = limit - used;
+  return {
+    text: `${left.toLocaleString("en-US")} ${left === 1 ? "byte" : "bytes"} left`,
+    tone: left <= warnAt ? "warn" : "quiet",
+    tooLong: false,
   };
 }
