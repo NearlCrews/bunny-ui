@@ -34,6 +34,7 @@ from backend.tests.messages.support import (
     DIRECT_ID,
     SENTINEL,
     Api,
+    direct_key,
     hear,
     messages,
     node,
@@ -566,3 +567,84 @@ def test_a_number_that_a_node_uses_again_does_not_hide_its_new_message(api: Api)
     unnamed = replace(again, channel_name=None)
     with bench.session() as session:
         assert deleted_packets(session, (cached, late, again, unnamed)) == ({cached, late}, set())
+
+
+def test_messages_cursor_advances_on_message_read_delivery_evidence_and_restore(api: Api) -> None:
+    def cursor() -> str:
+        api.bench.project()
+        value = api.get("/snapshot")["messages_cursor"]
+        assert isinstance(value, str)
+        return value
+
+    open_direct(api)
+    c0 = cursor()
+    hear(api.bench, direct_to=OWN, body="Incoming")
+    c1 = cursor()
+    assert c1 != c0
+
+    seq = messages(api.bench, direct_key())[0].sequence
+    assert api.call("PUT", f"/conversations/{DIRECT_ID}/read", {"sequence": seq}).status_code == 200
+    c2 = cursor()
+    assert c2 != c1
+
+    assert send(api, DIRECT_ID, text="Outgoing").status_code == 202
+    c3 = cursor()
+    assert c3 != c2
+
+    command = claimed(api.bench)
+    c4 = cursor()
+    assert c4 != c3
+
+    # Inconclusive max_retransmit evidence keeps state dispatched, yet must advance messages_cursor.
+    assert command.dispatch is not None
+    api.bench.commands.add_evidence(
+        command.request.id,
+        CommandEvidence(
+            EvidenceKind.ROUTING_ERROR,
+            RADIO_A,
+            1,
+            NETWORK,
+            command.dispatch.packet_id,
+            node(OWN),
+            node(OWN),
+            api.bench.clock.now,
+            "live",
+            error_code="max_retransmit",
+        ),
+        api.bench.epoch,
+    )
+    c5 = cursor()
+    assert c5 != c4
+
+    # Pacing forecast change on a waiting message must also advance messages_cursor
+    # even when CommandRow.state stays queued.
+    assert send(api, DIRECT_ID, text="Waiting behind").status_code == 202
+    assert api.bench.claim() is None
+    api.bench.commands.add_evidence(
+        command.request.id,
+        CommandEvidence(
+            EvidenceKind.ROUTING_ERROR,
+            RADIO_A,
+            1,
+            NETWORK,
+            command.dispatch.packet_id,
+            node(OWN),
+            node(OWN),
+            api.bench.clock.now,
+            "live",
+            error_code="duty_cycle_limit",
+        ),
+        api.bench.epoch,
+    )
+    c6 = cursor()
+    assert c6 != c5
+    api.bench.clock.advance(1)
+    assert api.bench.claim() is None
+    c7 = cursor()
+    assert c7 != c6
+
+    old_epoch = api.bench.epoch
+    api.bench.restore(paused=False)
+    c8 = cursor()
+    assert c8.split(":")[0] == api.bench.epoch
+    assert api.bench.epoch != old_epoch

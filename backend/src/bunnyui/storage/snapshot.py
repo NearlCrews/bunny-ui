@@ -85,6 +85,7 @@ def read_snapshot(database: Database, clock: Callable[[], datetime]) -> Snapshot
                 total_links > len(links),
             ),
             rule_sent_at=None if state.fixture_mode else recent_rule_request_at(session, now),
+            messages_cursor=str(Cursor(state.epoch, state.messages_sequence)),
         )
 
 

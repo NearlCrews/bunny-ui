@@ -327,3 +327,21 @@ def test_a_direct_conversation_opens_before_its_first_message(api: Api) -> None:
         ({"node_id": "missing"}, "node_not_found"),
     ):
         assert api.call("POST", "/conversations", {**value, **changes}).json()["code"] == code
+
+
+def test_messages_cursor_stays_stable_on_non_message_observations(api: Api) -> None:
+    before = api.get("/snapshot")
+    assert before["messages_cursor"] == f"{api.bench.epoch}:0"
+    api.bench.introduce(SENDER)
+    api.bench.observe(
+        RADIO_A,
+        packet_id=9901,
+        port="TELEMETRY_APP",
+        text=None,
+        packet_type="telemetry",
+        payload="telemetry",
+    )
+    api.bench.project()
+    after = api.get("/snapshot")
+    assert after["cursor"] != before["cursor"]
+    assert after["messages_cursor"] == before["messages_cursor"]
