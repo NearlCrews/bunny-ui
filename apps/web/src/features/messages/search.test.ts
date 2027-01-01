@@ -3,6 +3,7 @@ import { ApiError } from "../../shared/api";
 import type { MessageSearchHit } from "../../shared/messages-search-api";
 import {
   dateRangeBounds,
+  fetchSearchPages,
   highlightSegments,
   hitConversationTitle,
   searchErrorMessage,
@@ -102,5 +103,51 @@ describe("message search helpers", () => {
     expect(
       searchErrorMessage(new ApiError(422, "invalid_search_query", "bad")),
     ).toContain("Use up to 8 words.");
+  });
+
+  it("refreshes more than 500 loaded matches without cutting the list at 500", async () => {
+    const total = 550;
+    const allHits = Array.from({ length: total }, (_, index) => ({
+      conversation_id: "c1",
+      conversation_kind: "channel",
+      conversation_channel: "LongFast",
+      conversation_everyone: false,
+      conversation_nodes: [],
+      message: { id: `m-${index + 1}` },
+    })) as unknown as MessageSearchHit[];
+
+    let calls = 0;
+    const fetchPage = async (input: {
+      before?: string | null;
+      limit?: number;
+    }) => {
+      calls += 1;
+      const start = input.before
+        ? allHits.findIndex((item) => item.message.id === input.before) + 1
+        : 0;
+      const limit = input.limit ?? 50;
+      const slice = allHits.slice(start, start + limit);
+      const hasMore = start + limit < allHits.length;
+      return {
+        hits: slice,
+        next_before: hasMore ? (slice.at(-1)?.message.id ?? null) : null,
+        retention_days: 30,
+        unsearchable_channels: [],
+        unsearchable_channels_truncated: false,
+        missing_text_count: 0,
+      };
+    };
+
+    const result = await fetchSearchPages(
+      fetchPage,
+      { query: "bridge" },
+      525,
+      new AbortController().signal,
+    );
+
+    expect(calls).toBe(11);
+    expect(result?.hits).toHaveLength(525);
+    expect(result?.hits[515]?.message.id).toBe("m-516");
+    expect(result?.lastPage.next_before).toBe("m-525");
   });
 });

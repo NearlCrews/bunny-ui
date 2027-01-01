@@ -91,9 +91,9 @@
     }
     const sent = await context.onreact?.(message, emoji);
     if (sent !== false) {
-      trayOpen = false;
       customOpen = false;
       customRaw = "";
+      closeTray();
     }
   }
 

@@ -31,7 +31,13 @@
   import { ensureMessageSession, type MessageSessionHolder } from "./session";
   import { createSearchBridge } from "./search-bridge.svelte";
   import { conversationTitle, nodeName } from "./labels";
-  import { preserveRead, sortConversations } from "./thread";
+  import {
+    applyMarkAllRead,
+    clearDeletedCopies,
+    type DeletedCopyTarget,
+    preserveRead,
+    sortConversations,
+  } from "./thread";
 
   let {
     conversationId,
@@ -68,6 +74,7 @@
   let listStatus = $state("");
   let markingAll = $state(false);
   let loadingMore = $state(false);
+  let deletedRevision = $state(0);
   const canRead = $derived(permissions.includes("messages:read"));
   const canSend = $derived(permissions.includes("messages:send"));
   const isAdmin = $derived(permissions.includes("admin"));
@@ -193,6 +200,29 @@
     onunread?.(unreadTotal);
   }
 
+  function clearCopies(target: DeletedCopyTarget): void {
+    const cleared = clearDeletedCopies(
+      {
+        drafts: messageState.drafts,
+        conversations: list?.conversations,
+      },
+      target,
+    );
+    if (cleared.drafts && cleared.drafts !== messageState.drafts) {
+      for (const [id, draft] of Object.entries(cleared.drafts)) {
+        if (messageState.drafts[id] !== draft) messageState.drafts[id] = draft;
+      }
+    }
+    if (
+      list &&
+      cleared.conversations &&
+      cleared.conversations !== list.conversations
+    ) {
+      list = { ...list, conversations: [...cleared.conversations] };
+    }
+    searchBridge.clearCopies(target);
+  }
+
   async function markAllRead(): Promise<void> {
     if (!canRead || !list || list.unread_total === 0 || markingAll) return;
     markingAll = true;
@@ -202,26 +232,13 @@
     try {
       await messagesApi.markAllRead({ up_to_sequence: ceiling });
       if (!canRead || !list) return;
-      list = {
-        ...list,
-        unread_total: 0,
-        conversations: list.conversations.map((item) =>
-          item.latest_sequence <= ceiling
-            ? {
-                ...item,
-                read_sequence: Math.max(
-                  item.read_sequence,
-                  item.latest_sequence,
-                ),
-                unread: 0,
-                peer_wrote_last: false,
-                unread_replies_to_own: 0,
-              }
-            : item,
-        ),
-      };
-      onunread?.(0);
-      listStatus = "All conversations marked as read.";
+      const { list: next, remaining } = applyMarkAllRead(list, ceiling);
+      list = next;
+      onunread?.(remaining);
+      listStatus =
+        remaining === 0
+          ? "All conversations marked as read."
+          : "Marked as read. Newer messages arrived meanwhile.";
       (
         document.querySelector<HTMLElement>('[data-filter="all"]') ??
         elementById("page-heading")()
@@ -383,7 +400,11 @@
               <StorageSettings
                 policies={list.policies}
                 {onnavigate}
-                onchanged={() => {
+                onchanged={(deleted) => {
+                  if (deleted) {
+                    clearCopies({ kind: "all" });
+                    deletedRevision += 1;
+                  }
                   searchBridge.noteChanged();
                   refresh.requestPriority("all");
                 }}
@@ -439,6 +460,7 @@
             {conversationId}
             {snapshot}
             {messageRevision}
+            {deletedRevision}
             {canSend}
             {isAdmin}
             canTurnOn={isAdmin && permissions.includes("radio:command")}
@@ -455,7 +477,9 @@
             bind:drafts={messageState.drafts}
             bind:reactions={messageState.reactions}
             onchanged={accept}
-            ondeleted={() => {
+            onclear={clearCopies}
+            ondeleted={(target) => {
+              clearCopies(target);
               searchBridge.noteChanged();
               refresh.requestPriority("all");
             }}

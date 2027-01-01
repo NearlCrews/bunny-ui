@@ -42,11 +42,6 @@
   });
 
   $effect(() => {
-    const shown = store.shown;
-    untrack(() => searchBridge?.pruneDeleted?.(shown));
-  });
-
-  $effect(() => {
     const target = searchBridge?.jumpTarget;
     const currentId = store.conversation?.id;
     if (!target || !currentId || target.conversationId !== currentId) return;
@@ -56,7 +51,11 @@
       threadView?.setChain(null);
       searchBridge?.clearJump?.(target.nonce);
       void store.jumpTo(target.messageId).then((ok) => {
-        if (ok && searchBridge?.matchLabel) {
+        if (
+          ok &&
+          searchBridge?.matchLabel &&
+          searchBridge.selectedMessageId === target.messageId
+        ) {
           store.setStatus(`${searchBridge.matchLabel}.`);
         }
       });

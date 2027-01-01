@@ -1,9 +1,32 @@
 import type {
   Conversation,
+  ConversationList,
   Message,
   MessagePage,
   MessageReaction,
 } from "../../shared/messages-api";
+import type { MessageSearchHit } from "../../shared/messages-search-api";
+import type { MessageDrafts } from "./draft";
+
+export type TextState = Message["text_state"];
+
+export type DeletedCopyTarget =
+  | {
+      kind: "message";
+      id: string;
+      textState?: TextState;
+      conversationId?: string;
+      sequence?: number;
+    }
+  | { kind: "conversation"; conversationId: string }
+  | { kind: "all" };
+
+export interface CopyStores {
+  thread?: ThreadState | null;
+  drafts?: MessageDrafts;
+  conversations?: readonly Conversation[];
+  hits?: readonly MessageSearchHit[];
+}
 
 export interface ThreadState {
   /** From the oldest to the newest. */
@@ -24,7 +47,35 @@ function merge(
 ): Message[] {
   const byId = new Map(known.map((message) => [message.id, message]));
   for (const message of added) byId.set(message.id, message);
-  return [...byId.values()].sort(order);
+  const merged = [...byId.values()].sort(order);
+  const missing = new Map<string, TextState>();
+  for (const item of merged) {
+    if (item.text === null && item.text_state !== "stored") {
+      missing.set(item.id, item.text_state);
+    }
+  }
+  if (!missing.size) return merged;
+  return merged.map((item) => {
+    const parentState = item.reply_preview
+      ? missing.get(item.reply_preview.id)
+      : undefined;
+    if (
+      !item.reply_preview ||
+      !parentState ||
+      (item.reply_preview.text === null &&
+        item.reply_preview.text_state === parentState)
+    ) {
+      return item;
+    }
+    return {
+      ...item,
+      reply_preview: {
+        ...item.reply_preview,
+        text: null,
+        text_state: parentState,
+      },
+    };
+  });
 }
 
 /** Whether pages that were read again, newest first, go back to the oldest message on the screen. */
@@ -111,16 +162,177 @@ export const withMessage = (
     : merge(state.messages, [message]),
 });
 
-/** Remove the text of one message or reaction. */
-export function withoutText(state: ThreadState, id: string): ThreadState {
-  const clear = <T extends MessageReaction>(item: T): T =>
-    item.id === id ? { ...item, text: null, text_state: "deleted" } : item;
+/** Clear deleted or expired message text and every copy across thread, drafts, list, and search hits. */
+export function clearDeletedCopies(
+  stores: CopyStores,
+  target: DeletedCopyTarget,
+): CopyStores {
+  const state: TextState =
+    target.kind === "message" ? (target.textState ?? "deleted") : "deleted";
+  const all = target.kind !== "message";
+  const clearReaction = <T extends MessageReaction>(item: T): T => {
+    const hit = all || item.id === target.id;
+    return hit && (item.text !== null || item.text_state !== state)
+      ? { ...item, text: null, text_state: state }
+      : item;
+  };
+  const clearPreview = (
+    preview: Message["reply_preview"],
+  ): Message["reply_preview"] => {
+    if (!preview) return null;
+    const hit = all || preview.id === target.id;
+    return hit && (preview.text !== null || preview.text_state !== state)
+      ? { ...preview, text: null, text_state: state }
+      : preview;
+  };
+
+  const result: CopyStores = {};
+
+  if (stores.thread) {
+    let changed = false;
+    const messages = stores.thread.messages.map((item) => {
+      const nextBase = clearReaction(item);
+      const nextPreview = clearPreview(nextBase.reply_preview);
+      let rxChanged = false;
+      const nextReactions = nextBase.reactions.map((rx) => {
+        const nextRx = clearReaction(rx);
+        if (nextRx !== rx) rxChanged = true;
+        return nextRx;
+      });
+      if (
+        nextBase === item &&
+        nextPreview === item.reply_preview &&
+        !rxChanged
+      ) {
+        return item;
+      }
+      changed = true;
+      return {
+        ...nextBase,
+        reply_preview: nextPreview,
+        reactions: rxChanged ? nextReactions : nextBase.reactions,
+      };
+    });
+    result.thread = changed ? { ...stores.thread, messages } : stores.thread;
+  }
+
+  if (stores.drafts) {
+    let changed = false;
+    const nextDrafts: MessageDrafts = { ...stores.drafts };
+    for (const [convId, draft] of Object.entries(stores.drafts)) {
+      if (!draft.replyTo) continue;
+      const match =
+        target.kind === "all" ||
+        (target.kind === "conversation"
+          ? convId === target.conversationId
+          : draft.replyTo.id === target.id);
+      if (
+        match &&
+        (draft.replyTo.snippet !== "" || draft.replyTo.textState !== state)
+      ) {
+        nextDrafts[convId] = {
+          ...draft,
+          replyTo: { ...draft.replyTo, snippet: "", textState: state },
+        };
+        changed = true;
+      }
+    }
+    result.drafts = changed ? nextDrafts : stores.drafts;
+  }
+
+  if (stores.conversations) {
+    let changed = false;
+    const conversations = stores.conversations.map((conv) => {
+      if (
+        !conv.latest ||
+        (conv.latest.text === null && conv.latest.text_state === state)
+      ) {
+        return conv;
+      }
+      const match =
+        target.kind === "all" ||
+        (target.kind === "conversation"
+          ? conv.id === target.conversationId
+          : (!target.conversationId || conv.id === target.conversationId) &&
+            target.sequence !== undefined &&
+            conv.latest_sequence === target.sequence);
+      if (!match) return conv;
+      changed = true;
+      return {
+        ...conv,
+        latest: { ...conv.latest, text: null, text_state: state },
+      };
+    });
+    result.conversations = changed ? conversations : stores.conversations;
+  }
+
+  if (stores.hits) {
+    if (target.kind === "all") {
+      result.hits = stores.hits.length ? [] : stores.hits;
+    } else if (target.kind === "conversation") {
+      const next = stores.hits.filter(
+        (hit) => hit.conversation_id !== target.conversationId,
+      );
+      result.hits = next.length === stores.hits.length ? stores.hits : next;
+    } else {
+      let changed = false;
+      const next: MessageSearchHit[] = [];
+      for (const hit of stores.hits) {
+        if (hit.message.id === target.id) {
+          changed = true;
+          continue;
+        }
+        const nextPreview = clearPreview(hit.message.reply_preview);
+        if (nextPreview !== hit.message.reply_preview) {
+          changed = true;
+          next.push({
+            ...hit,
+            message: { ...hit.message, reply_preview: nextPreview },
+          });
+        } else {
+          next.push(hit);
+        }
+      }
+      result.hits = changed ? next : stores.hits;
+    }
+  }
+
+  return result;
+}
+
+/** Remove the text of one message or reaction and any loaded reply preview answering it. */
+export function withoutText(
+  state: ThreadState,
+  id: string,
+  textState: TextState = "deleted",
+): ThreadState {
+  return (
+    clearDeletedCopies({ thread: state }, { kind: "message", id, textState })
+      .thread ?? state
+  );
+}
+
+/** Mark conversations up to `ceiling` as read, subtracting only what was cleared. */
+export function applyMarkAllRead(
+  list: ConversationList,
+  ceiling: number,
+): { list: ConversationList; remaining: number } {
+  let cleared = 0;
+  const conversations = list.conversations.map((item) => {
+    if (item.latest_sequence > ceiling) return item;
+    cleared += item.unread;
+    return {
+      ...item,
+      read_sequence: Math.max(item.read_sequence, item.latest_sequence),
+      unread: 0,
+      peer_wrote_last: false,
+      unread_replies_to_own: 0,
+    };
+  });
+  const remaining = Math.max(0, list.unread_total - cleared);
   return {
-    ...state,
-    messages: state.messages.map((item) => ({
-      ...clear(item),
-      reactions: item.reactions.map(clear),
-    })),
+    list: { ...list, unread_total: remaining, conversations },
+    remaining,
   };
 }
 

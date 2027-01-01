@@ -874,6 +874,303 @@ test("handles 503 search_timed_out and empty search states with recovery", async
   ).toBeVisible();
 });
 
+test("clears open thread text immediately on Delete all messages and clears copies in drafts, replies, list, and search", async ({
+  page,
+}) => {
+  await stopLiveUpdates(page);
+  const { service } = await setupService(page);
+  service.messages[CHANNEL] = [
+    message(1, {
+      sender: ridge,
+      text: "Secret trailhead code alpha",
+    }),
+    message(2, {
+      sender: valley,
+      answers_packet: true,
+      reply_to: "message-1",
+      text: "Copy that trailhead update",
+    }),
+  ];
+  service.messages[DIRECT] = [
+    message(9, {
+      sender: ridge,
+      text: "Secret direct ridge note",
+    }),
+  ];
+  const secondConversation = service.list.conversations[1];
+  if (!secondConversation) throw new Error("Expected direct conversation.");
+  service.list.conversations = [
+    {
+      ...firstConversation(service),
+      unread: 0,
+      read_sequence: 2,
+      latest_sequence: 2,
+      latest: {
+        sender: valley,
+        outgoing: false,
+        origin: "radio",
+        text: "Copy that trailhead update",
+        text_state: "stored",
+      },
+    },
+    {
+      ...secondConversation,
+      unread: 0,
+      read_sequence: 9,
+      latest_sequence: 9,
+      latest: {
+        sender: ridge,
+        outgoing: false,
+        origin: "radio",
+        text: "Secret direct ridge note",
+        text_state: "stored",
+      },
+    },
+  ];
+
+  // Create a reply draft in DIRECT, then leave DIRECT closed.
+  await page.goto(`/messages/${DIRECT}`);
+  await settled(page);
+  const directMsg = page.locator("#msg-message-9");
+  await directMsg.hover();
+  await directMsg.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(page.locator(".messages-reply-snippet")).toContainText(
+    "Secret direct ridge note",
+  );
+
+  // Open CHANNEL and create a reply draft answering message-1.
+  await page.getByRole("link", { name: /Fictional trail/ }).click();
+  await settled(page);
+  const firstMsg = page.locator("#msg-message-1");
+  await firstMsg.hover();
+  await firstMsg.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(page.locator(".messages-reply-snippet")).toContainText(
+    "Secret trailhead code alpha",
+  );
+
+  // Also run a search that keeps message-2 with reply_preview of message-1.
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const queryBox = page.getByRole("searchbox", { name: "Words", exact: true });
+  await queryBox.fill("trailhead");
+  await queryBox.press("Enter");
+  await expect(page.locator(".search-hit")).toHaveCount(2);
+  await expect(page.locator(".search-hit-reply")).toContainText(
+    "Secret trailhead code alpha",
+  );
+
+  // Delete message-1 from Details: reply draft keeps reply target without leaked snippet,
+  // loaded reply quote clears text, and search hit reply preview clears text.
+  await firstMsg.hover();
+  await firstMsg.getByRole("button", { name: "Details", exact: true }).click();
+  await firstMsg
+    .getByRole("button", { name: "Delete message", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Delete message text" }).click();
+  await expect(page.locator(".messages-reply-who")).toContainText(
+    "Replying to Fictional Ridge",
+  );
+  await expect(page.locator(".messages-reply-snippet")).toHaveCount(0);
+  await expect(page.locator("#msg-message-2 .reply-quote-body")).toContainText(
+    "Text deleted",
+  );
+  await expect(page.locator(".search-hit-reply")).toContainText("Text deleted");
+
+  // Close search, open Advanced -> Delete all messages while making the open thread reload fail.
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page
+    .locator("details.advanced > summary", {
+      hasText: "Advanced: stored messages and older packets",
+    })
+    .click();
+
+  let failThreadReload = false;
+  await page.route(`**/api/v1/conversations/${CHANNEL}/messages*`, (route) => {
+    if (failThreadReload && route.request().method() === "GET") {
+      return problem(route, 500, "internal_error", "Reload failed.");
+    }
+    return route.fallback();
+  });
+
+  await page.getByRole("button", { name: "Delete all messages" }).click();
+  failThreadReload = true;
+  await page
+    .getByRole("dialog", { name: "Delete all messages?" })
+    .getByRole("button", { name: "Delete all messages" })
+    .click();
+
+  // Open thread drops its text immediately even though live updates are stopped and reload failed.
+  await expect(page.locator(".messages-thread")).not.toContainText(
+    "Copy that trailhead update",
+  );
+  await expect(page.locator(".messages-thread > .field-error")).toContainText(
+    "Reload failed.",
+  );
+
+  // Switch to DIRECT (which was closed during Delete all messages): its draft snippet is cleared too.
+  failThreadReload = false;
+  await page.getByRole("link", { name: /Fictional Ridge/ }).click();
+  await settled(page);
+  await expect(page.locator(".messages-reply-who")).toContainText(
+    "Replying to Fictional Ridge",
+  );
+  await expect(page.locator(".messages-reply-snippet")).toHaveCount(0);
+});
+
+test("hides stale search matches while rechecking, preserves loading when an earlier search aborts, and lands on the latest rapid Next jump", async ({
+  page,
+}) => {
+  await stopLiveUpdates(page);
+  const { service, search } = await setupService(page);
+
+  // 160 messages with 3 far-apart matches so stepping Next triggers separate around loads.
+  const items = Array.from({ length: 160 }, (_, index) => {
+    const seq = index + 1;
+    if (seq === 10 || seq === 80 || seq === 155) {
+      return message(seq, {
+        sender: ridge,
+        text: `Beacon match number ${seq} on ridge.`,
+      });
+    }
+    return message(seq);
+  });
+  service.messages[CHANNEL] = items;
+  service.messages[DIRECT] = [];
+  service.list.conversations[0] = {
+    ...firstConversation(service),
+    unread: 0,
+    read_sequence: 160,
+  };
+
+  await page.goto("/messages");
+  await settled(page);
+
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const queryBox = page.getByRole("searchbox", { name: "Words", exact: true });
+
+  // Defect 5: aborted search #1 must not clear loading state of replacement search #2.
+  let releaseFirst!: () => void;
+  const firstGate = new Promise<void>((r) => {
+    releaseFirst = r;
+  });
+  let releaseSecond!: () => void;
+  const secondGate = new Promise<void>((r) => {
+    releaseSecond = r;
+  });
+  let firstStarted!: () => void;
+  const firstStartedPromise = new Promise<void>((r) => {
+    firstStarted = r;
+  });
+  let secondStarted!: () => void;
+  const secondStartedPromise = new Promise<void>((r) => {
+    secondStarted = r;
+  });
+  let interceptCount = 0;
+  await page.route("**/api/v1/messages/search*", async (route) => {
+    interceptCount += 1;
+    if (interceptCount === 1) {
+      firstStarted();
+      await firstGate;
+      return route.fallback();
+    }
+    if (interceptCount === 2) {
+      secondStarted();
+      await secondGate;
+      return route.fallback();
+    }
+    return route.fallback();
+  });
+
+  await queryBox.fill("Beacon");
+  await page.getByRole("combobox", { name: "Date" }).selectOption("7d");
+  await firstStartedPromise;
+
+  // Switching Date while search #1 is in flight aborts search #1 and starts search #2.
+  await page.getByRole("combobox", { name: "Date" }).selectOption("30d");
+  await secondStartedPromise;
+  releaseFirst();
+
+  // Search #1 aborted, yet loading indicator must remain visible for search #2.
+  await expect(page.getByText("Searching saved messages…")).toBeVisible();
+  releaseSecond();
+  await expect(page.locator(".search-hit")).toHaveCount(3);
+
+  // Defect 6: rapid Next clicks while an around load is in flight must land on Match 3 (message-10).
+  await page.locator(".search-hit").first().click();
+  await expect(page.getByText("Match 1 of 3", { exact: true })).toBeVisible();
+  await expect(page.locator("#msg-message-155")).toBeVisible();
+
+  let holdAround80!: () => void;
+  const around80Gate = new Promise<void>((r) => {
+    holdAround80 = r;
+  });
+  let around80Started!: () => void;
+  const around80StartedPromise = new Promise<void>((r) => {
+    around80Started = r;
+  });
+  await page.route(
+    `**/api/v1/conversations/${CHANNEL}/messages*`,
+    async (route) => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.get("around") === "message-80") {
+        around80Started();
+        await around80Gate;
+      }
+      return route.fallback();
+    },
+  );
+
+  const nextBtn = page.getByRole("button", { name: "Next", exact: true });
+  await nextBtn.click();
+  await around80StartedPromise;
+  await nextBtn.click();
+
+  await expect(page.getByText("Match 3 of 3", { exact: true })).toBeVisible();
+  await expect(
+    page.locator("#msg-message-10").getByText("Selected match"),
+  ).toBeVisible();
+  holdAround80();
+  // Even after around=message-80 settles, Match 3 (message-10) must stay shown.
+  await expect(page.locator("#msg-message-10")).toBeVisible();
+
+  // Defect 3: visit Map and return while holding revalidation search; stale hits stay hidden,
+  // failure shows error + Try again with no hits while keeping words and selected match.
+  await openPlace(page, "Map");
+  let releaseStaleCheck!: () => void;
+  const staleCheckGate = new Promise<void>((r) => {
+    releaseStaleCheck = r;
+  });
+  let staleCheckStarted!: () => void;
+  const staleCheckStartedPromise = new Promise<void>((r) => {
+    staleCheckStarted = r;
+  });
+  search.nextSearch = async (route) => {
+    staleCheckStarted();
+    await staleCheckGate;
+    return problem(route, 503, "search_timed_out", "Search timed out.");
+  };
+
+  await openPlace(page, "Messages");
+  await staleCheckStartedPromise;
+  await expect(page.getByText("Searching saved messages…")).toBeVisible();
+  await expect(page.locator(".search-hit")).toHaveCount(0);
+
+  releaseStaleCheck();
+  await expect(
+    page.getByText(
+      "Search took too long. Add more words, or narrow the person, conversation, or date.",
+    ),
+  ).toBeVisible();
+  await expect(page.locator(".search-hit")).toHaveCount(0);
+  await expect(queryBox).toHaveValue("Beacon");
+
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator(".search-hit")).toHaveCount(3);
+  await expect(page.locator(".search-hit").nth(2)).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+});
+
 test("passes 1440, 768, and 320 px layout, light and dark themes, reduced motion, and axe", async ({
   page,
 }) => {

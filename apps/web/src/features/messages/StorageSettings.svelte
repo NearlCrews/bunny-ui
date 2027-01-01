@@ -19,7 +19,7 @@
     policies: readonly MessagePolicy[];
     onnavigate: (event: MouseEvent, path: string) => void;
     /** Runs after every attempt, because a failed one may still have arrived. */
-    onchanged: () => void;
+    onchanged: (deleted?: boolean) => void;
     onexpired: () => void;
   } = $props();
 
@@ -65,6 +65,7 @@
   async function change(
     work: () => Promise<unknown>,
     done: string,
+    deleted = false,
   ): Promise<void> {
     if (pending) return;
     pending = true;
@@ -78,7 +79,7 @@
       else error = errorMessage(failure);
     } finally {
       pending = false;
-      onchanged();
+      onchanged(deleted);
     }
   }
 </script>
@@ -145,7 +146,11 @@
   {error}
   focusFallback={() => heading}
   onconfirm={() =>
-    void change(() => messagesApi.deleteAll(key), "All messages were deleted.")}
+    void change(
+      () => messagesApi.deleteAll(key),
+      "All messages were deleted.",
+      true,
+    )}
   oncancel={() => {
     error = "";
     asking = false;
