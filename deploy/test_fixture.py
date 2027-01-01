@@ -506,10 +506,8 @@ class FixtureSafetyTests(unittest.TestCase):
             self.assertEqual(list((Path(directory) / "backups").iterdir()), [])
 
     def test_quick_install_backup_omits_all_transient_table_data(self) -> None:
-        guide = (DEPLOY / "README.md").read_text()
-        quick_start = guide.split("## Quick installation", 1)[1].split("\n## ", 1)[0]
-        (dump,) = [block for block in quick_start.split("```") if " pg_dump " in block]
-        excluded = re.findall(r"--exclude-table-data=public\.(\w+)", dump)
+        installer = (DEPLOY / "compose.sh").read_text()
+        excluded = re.findall(r"--exclude-table-data=public\.(\w+)", installer)
         self.assertCountEqual(excluded, TRANSIENT_TABLES)
 
     def test_backup_leaves_out_text_that_waits_to_be_processed(self) -> None:
@@ -1199,6 +1197,20 @@ class FixtureSafetyTests(unittest.TestCase):
                 self.assertRaises(HarnessError),
             ):
                 stack.down(volumes=True)
+
+    def test_image_pins_match_their_record_and_serve_every_platform(self) -> None:
+        record = cast(dict[str, Any], json.loads((ROOT / "deploy/images.json").read_text()))
+        entries = [record[name] for name in ("python", "node", "go", "postgres", "uv")]
+        for entry in entries:
+            self.assertEqual(list(entry["manifests"]), record["platforms"])
+        used: set[str] = set()
+        for name in ("deploy/Dockerfile", "publisher/Dockerfile", "deploy/compose.yaml"):
+            text = (ROOT / name).read_text()
+            used.update(re.findall(r"[\w./-]+@sha256:[0-9a-f]{64}", text))
+        self.assertEqual(used, {entry["image"] for entry in entries})
+        # Docker picks the image for the processor of the computer.
+        for path in (ROOT / "deploy").glob("compose*.yaml"):
+            self.assertNotIn("platform:", path.read_text(), path.name)
 
     def test_dockerignore_allowlist_covers_dockerfile_inputs_without_parent_leaks(self) -> None:
         # Confirm our evaluator models Docker parent-directory matching accurately.

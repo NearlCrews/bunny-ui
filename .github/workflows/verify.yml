@@ -72,9 +72,33 @@ jobs:
           ./deploy/compose.sh config --quiet
           ./deploy/test_install.sh
 
+      # This makes its own registry, releases, and installation, and removes them.
+      - name: Update, interrupt, and restore a real installation
+        run: ./deploy/test_restore.sh
+
       - name: Install Chromium and its system libraries
         run: npx playwright install --with-deps chromium
 
       # The gate creates and removes its own database, broker, and application fixtures.
       - name: Run the complete foundation gate
         run: npm run verify:foundation
+
+  arm64:
+    name: Installation on ARM64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate Docker Compose installation
+        run: |
+          docker version
+          docker compose version
+          ./deploy/test_install.sh
+
+      # No emulation: the images are built and started on an ARM processor.
+      - name: Build and start this checkout
+        run: ./deploy/test_start.sh --usb --build

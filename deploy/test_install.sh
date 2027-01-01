@@ -128,7 +128,46 @@ rm "$state/installed"
 refused 'Put --usb directly after up' "$installer" up --wait-timeout 5 --usb
 
 # The state directory identifies a local database, even when the operator switches Docker contexts.
-for command in up down backup ps logs exec; do
+for command in up update down backup restore ps logs exec; do
     if DOCKER_CONTEXT='' DOCKER_HOST=tcp://127.0.0.1:1 "$installer" "$command" 2>"$state/error"; then exit 1; fi
     grep -Fq 'local Docker Engine' "$state/error"
 done
+
+# A stand-in for Docker reports another processor. Nothing contacts an engine or a registry.
+unset BUNNY_UI_ENABLE_PUBLISHER
+mkdir "$state/bin"
+cat > "$state/bin/docker" <<'EOT'
+#!/usr/bin/env bash
+case "$1" in
+    context) echo unix:///nonexistent ;;
+    version) echo "$ENGINE" ;;
+    ps) ;;
+    pull)
+        echo "$DOCKER_DEFAULT_PLATFORM $2" >> "$PULLS"
+        if [[ $2 == "$MISSING" ]]; then echo 'manifest unknown' >&2; exit 1; fi
+        ;;
+    image) if [[ ${*: -1} == "$FOREIGN" ]]; then echo "$FOREIGN_ARCH"; else echo "$ENGINE"; fi ;;
+    *) exit 1 ;;
+esac
+EOT
+chmod +x "$state/bin/docker"
+app=registry.example/mesh/app:1 publisher=registry.example/mesh/app-publisher:1
+# Start with an engine, a missing image, a foreign image, and its processor. Check the words.
+refused_image() {
+    : > "$state/pulls"
+    if ENGINE=$1 MISSING=$2 FOREIGN=$3 FOREIGN_ARCH=$4 PULLS="$state/pulls" PATH="$state/bin:$PATH" \
+        DOCKER_CONTEXT='' DOCKER_HOST='' DOCKER_DEFAULT_PLATFORM=linux/s390x \
+        BUNNY_UI_STATE_DIR="$state/foreign" BUNNY_UI_IMAGE=$app "$installer" up 2>"$state/error"; then exit 1; fi
+    grep -Fq "$5" "$state/error"
+}
+refused_image arm '' '' '' '64-bit version of Raspberry Pi OS'
+if [[ -s $state/pulls || -e $state/foreign ]]; then exit 1; fi
+for image in "$app" "$publisher"; do
+    refused_image arm64 "$image" '' '' "could not get $image. If the lines above say that it has no ARM version"
+    refused_image arm64 '' "$image" amd64 "$image does not run on the processor of this computer"
+    refused_image amd64 '' "$image" arm64 "$image does not run on the processor of this computer"
+done
+grep -Fxq "linux/amd64 $publisher" "$state/pulls"
+# A failed download on x86-64 says nothing about ARM.
+refused_image amd64 "$app" '' '' 'manifest unknown'
+if grep -Fq ARM "$state/error"; then exit 1; fi
