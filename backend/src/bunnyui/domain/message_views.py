@@ -135,6 +135,13 @@ class MessagePolicy:
 
 
 @dataclass(frozen=True)
+class MessageRetention:
+    days: int
+    revision: int
+    can_edit: bool = False
+
+
+@dataclass(frozen=True)
 class Conversation:
     id: str
     network_id: str

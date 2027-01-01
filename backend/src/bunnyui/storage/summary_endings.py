@@ -1,12 +1,18 @@
 """Stop a summary while preserving the cost of any request that could have left."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from bunnyui.domain.analysis_runs import TurnState
 from bunnyui.domain.summaries import ACTIVE_SUMMARIES, SUMMARY_HISTORY, SummaryState
 from bunnyui.storage.analysis_spending import settle_cost
-from bunnyui.storage.summary_tables import SummaryRequestRow, SummaryRunRow, SummaryScheduleRow
-from sqlalchemy import delete, or_, select, update
+from bunnyui.storage.message_tables import MessageRow
+from bunnyui.storage.summary_tables import (
+    SummaryMessageRow,
+    SummaryRequestRow,
+    SummaryRunRow,
+    SummaryScheduleRow,
+)
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 
@@ -72,6 +78,31 @@ def restore_schedules(session: Session, now: datetime) -> None:
         if row.next_at is not None:
             disable_summary(row, "summary_restored")
         stop_schedule_runs(session, row.id, now, "summary_restored")
+
+
+def update_summary_expiries(
+    session: Session, now: datetime, cutoff: datetime, old_days: int, new_days: int
+) -> None:
+    """Keep summary copies within the saved text window, including pending requests."""
+    runs = SummaryRunRow
+    covered = (
+        select(SummaryMessageRow.run_id, func.min(MessageRow.at).label("oldest"))
+        .join(MessageRow, MessageRow.id == SummaryMessageRow.message_id)
+        .group_by(SummaryMessageRow.run_id)
+        .subquery()
+    )
+    new = func.least(runs.created_at + SUMMARY_HISTORY, covered.c.oldest + timedelta(days=new_days))
+    old = func.least(runs.created_at + SUMMARY_HISTORY, covered.c.oldest + timedelta(days=old_days))
+    deadline = case(
+        (covered.c.oldest <= cutoff, func.least(runs.expires_at, new, now)),
+        (runs.expires_at == old, new),
+        else_=func.least(runs.expires_at, new),
+    )
+    session.execute(
+        update(runs)
+        .where(runs.id == covered.c.run_id, runs.expires_at > now)
+        .values(expires_at=deadline)
+    )
 
 
 def sweep_finalized_summaries(session: Session, now: datetime) -> None:

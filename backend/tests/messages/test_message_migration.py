@@ -3,7 +3,7 @@
 from datetime import timedelta
 
 import pytest
-from bunnyui.domain.messages import ConversationKey
+from bunnyui.domain.messages import TEXT_LIFETIME, ConversationKey
 from bunnyui.storage.message_ingestion import conversation_id, ensure_conversation
 from bunnyui.storage.message_paging import list_conversations
 from bunnyui.storage.message_tables import (
@@ -30,7 +30,7 @@ from backend.tests.messages.support import (
     texts,
 )
 from backend.tests.messages.support import api as api
-from backend.tests.rules.bench import NETWORK, RADIO_A, RADIO_NODES, RuleBench
+from backend.tests.rules.bench import NETWORK, RADIO_A, RADIO_B, RADIO_NODES, RuleBench
 from backend.tests.rules.bench import bench as bench
 
 pytestmark = pytest.mark.integration
@@ -86,6 +86,7 @@ def test_a_database_without_text_goes_back_and_forward(bench: RuleBench) -> None
 
 def test_the_downgrade_leaves_nothing_that_the_earlier_code_cannot_read(api: Api) -> None:
     bench = api.bench
+    store_channel(bench, enabled=False)
     hear(bench)
     health = {"generation": 1, "health": {"state": "connected", "radio_channel_names": {"0": "x"}}}
 
@@ -106,6 +107,7 @@ def test_the_downgrade_leaves_nothing_that_the_earlier_code_cannot_read(api: Api
 
 def test_a_message_from_the_browser_prevents_the_downgrade(api: Api) -> None:
     value = {"source_id": RADIO_A, "text": "Not stored", "epoch": api.bench.epoch}
+    store_channel(api.bench, enabled=False)
     hear(api.bench)
     sent = api.call("POST", f"/conversations/{CHANNEL_ID}/messages", value)
     assert sent.status_code == 202, sent.text
@@ -192,7 +194,7 @@ def test_upgrade_33_clears_existing_tapback_unread_and_nulls_empty_latest_at(
         state = session.get(RuntimeState, 1)
         assert state is not None and state.messages_sequence == 7
 
-        listed = list_conversations(session, "owner")
+        listed = list_conversations(session, "owner", bench.clock.now - TEXT_LIFETIME)
         ids = [item.id for item in listed.conversations]
         assert ids == [CHANNEL_ID, empty_id]
         assert listed.conversations[0].unread == 1
@@ -260,3 +262,48 @@ def test_downgrade_33_restores_non_null_latest_at_and_reupgrades(bench: RuleBenc
             select(func.count()).select_from(UIEvent).where(UIEvent.kind == "messages.changed")
         )
         assert event_count is not None and event_count >= 1
+
+
+def test_upgrade_34_enables_only_unchosen_channels_and_keeps_existing_text(
+    bench: RuleBench,
+) -> None:
+    previous = "20261231_33"
+    opted_in = ConversationKey.for_channel(NETWORK, "Fictional lighthouse")
+    opted_out = ConversationKey.for_channel(NETWORK, "Fictional buoy")
+    store_channel(bench, enabled=False)
+    hear(bench)
+    store_channel(bench, key=opted_in)
+    hear(bench, channel=opted_in.channel, packet_id=9901, body="Existing lighthouse text")
+    hear(bench, direct_to=RADIO_NODES[RADIO_A], packet_id=9902, body="Existing direct text")
+    store_channel(bench, key=opted_out, enabled=False)
+    with bench.session() as session:
+        session.get_one(ConversationRow, conversation_id(opted_in)).revision = 3
+        session.get_one(ConversationRow, conversation_id(opted_out)).revision = 2
+
+    downgrade(bench.database, previous)
+    assert bench.scalar(select(func.count()).select_from(MessageTextRow)) == 2
+    migrate(bench.database)
+
+    with bench.session() as session:
+        for key, expected in (
+            (KEY, (True, 0)),
+            (opted_in, (True, 3)),
+            (opted_out, (False, 2)),
+            (direct_key(), (False, 0)),
+        ):
+            row = session.get_one(ConversationRow, conversation_id(key))
+            assert (row.store_text, row.revision) == expected
+        assert session.execute(text("SELECT days, revision FROM message_retention")).one() == (
+            30,
+            0,
+        )
+    assert texts(bench) == [None]
+    assert texts(bench, opted_in) == ["Existing lighthouse text"]
+    assert texts(bench, direct_key()) == ["Existing direct text"]
+
+    # A copy of a packet that arrived before storage was enabled cannot fill in its text.
+    bench.clock.advance(60)
+    hear(bench, source=RADIO_B, received_at=messages(bench)[0].at, delayed=True)
+    assert texts(bench) == [None]
+    hear(bench, packet_id=9903, body="New channel text")
+    assert texts(bench) == [None, "New channel text"]

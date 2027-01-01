@@ -1,6 +1,7 @@
 """Authorized reading, sending, storage choices, and deletion of messages."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid7
 
@@ -28,13 +29,14 @@ from bunnyui.domain.message_views import (
     MessageAnchor,
     MessagePage,
     MessagePolicy,
+    MessageRetention,
     MessageSearchPage,
     MessageSearchQuery,
     MessageSenders,
     ReactionMode,
     ReadPosition,
 )
-from bunnyui.domain.messages import MessageError
+from bunnyui.domain.messages import MESSAGE_LIFETIME, MessageError
 from bunnyui.domain.observations import utc_now
 from bunnyui.domain.sources import identifier
 from bunnyui.ports.commands import CommandRepository
@@ -303,6 +305,22 @@ class MessageService:
         ):
             raise CommandError("idempotency_conflict", 409)
         return message
+
+    def retention(self, principal: Principal) -> MessageRetention:
+        require_permissions(principal, READ)
+        return replace(
+            self._repository.retention(),
+            can_edit=principal.kind == "session" and "admin" in principal.permissions,
+        )
+
+    def store_retention(
+        self, principal: Principal, revision: int, days: int, request_key: str
+    ) -> MessageRetention:
+        require_permissions(principal, *STORAGE_PERMISSIONS)
+        _range(revision, 0, _MAX_REVISION, "invalid_revision")
+        _range(days, 1, MESSAGE_LIFETIME.days, "invalid_retention_days")
+        current = self._repository.store_retention(revision, days, actor_id(principal), request_key)
+        return replace(current, can_edit=True)
 
     def store_channel(
         self,

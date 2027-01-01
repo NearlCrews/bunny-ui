@@ -1,5 +1,6 @@
 """Find the stored text and omissions for a saved conversation summary."""
 
+from datetime import datetime
 from typing import Any
 
 from bunnyui.domain.analysis import AnalysisError
@@ -20,6 +21,7 @@ from bunnyui.domain.summary_answers import summary_points
 from bunnyui.domain.summary_payload import SummaryMessage, conversation_request
 from bunnyui.storage.analysis_names import read_names
 from bunnyui.storage.database import Database
+from bunnyui.storage.message_tables import MessageRetentionRow
 from bunnyui.storage.summary_candidates import (
     candidates,
     coverage,
@@ -36,7 +38,7 @@ from bunnyui.storage.summary_tables import (
 from sqlalchemy import select
 
 
-def read_conversations(database: Database, work: SummaryWork) -> PreparedSummary:
+def read_conversations(database: Database, work: SummaryWork, now: datetime) -> PreparedSummary:
     """Prepare one isolated request per conversation, all from one consistent snapshot."""
     definition = work.schedule.definition
     if definition.kind is SummaryKind.HEALTH:
@@ -45,7 +47,8 @@ def read_conversations(database: Database, work: SummaryWork) -> PreparedSummary
     requests: list[PreparedSummaryRequest] = []
     too_many = unsafe = 0
     with database.session("REPEATABLE READ") as session:
-        pending = candidates(session, work)
+        cutoff = session.get_one(MessageRetentionRow, 1).cutoff(now)
+        pending = candidates(session, work, cutoff)
         conversations = coverage(session, pending)
         if not conversations:
             return PreparedSummary((), sequences)

@@ -227,6 +227,7 @@ def test_a_later_key_shows_the_message_with_its_job_and_changes_no_packet(later:
 
 def test_text_that_a_job_supplies_is_never_unread(later: Later) -> None:
     # The channel stored nothing when one radio read the packet and another could not.
+    store_channel(later.bench, enabled=False)
     hear(later.bench)
     later.overhear(source=RADIO_B)
     store_channel(later.bench)
@@ -317,6 +318,7 @@ def test_packets_before_migration_18_require_a_matching_channel_name(later: Late
 
 
 def test_text_follows_the_choice_of_the_channel(later: Later) -> None:
+    store_channel(later.bench, enabled=False)
     later.overhear()
     later.add_key()
     later.decode()

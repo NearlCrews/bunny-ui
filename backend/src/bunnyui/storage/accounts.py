@@ -120,6 +120,7 @@ RIGHTS: Mapping[str, Mapping[Account, Right]] = {
     "message_input": _rights("SU", "SD +created_at", "I"),
     "message_policy": _rights("SIU", "SI +revision", "SI +revision"),
     "message_read": _rights("SIU", "", ""),
+    "message_retention": _rights("SU", "S +id", "S +id"),
     "message_text": _rights("SID", "SIUD -body", "SIUD -body"),
     "neighbor_pair": _rights("", "SI", ""),
     "network_config": _rights("SI", "", "S"),

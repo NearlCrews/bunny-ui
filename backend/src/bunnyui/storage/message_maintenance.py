@@ -1,4 +1,4 @@
-"""Remove message text after 30 days, and message metadata after 90 days, in small batches."""
+"""Remove expired message text and metadata in small batches."""
 
 from datetime import datetime
 
@@ -6,7 +6,6 @@ from bunnyui.domain.messages import (
     FILLABLE_TEXT,
     INPUT_LIFETIME,
     MESSAGE_LIFETIME,
-    TEXT_LIFETIME,
     ConversationKind,
     TextState,
 )
@@ -16,6 +15,7 @@ from bunnyui.storage.message_tables import (
     DecodedPacketRow,
     DecodingJobRow,
     MessageInputRow,
+    MessageRetentionRow,
     MessageRow,
     MessageTextRow,
 )
@@ -31,11 +31,12 @@ def sweep_messages(session: Session, now: datetime) -> int:
 
     A message without text keeps its row, so a late copy of an expired message finds it.
     """
+    retention = session.get_one(MessageRetentionRow, 1, with_for_update={"read": True})
     texts = list(
         session.scalars(
             select(MessageRow.id)
             .where(
-                MessageRow.at <= now - TEXT_LIFETIME,
+                MessageRow.at <= retention.cutoff(now),
                 MessageRow.text_state.in_({TextState.STORED, *FILLABLE_TEXT}),
             )
             .limit(BATCH)

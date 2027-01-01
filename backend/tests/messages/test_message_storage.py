@@ -47,7 +47,8 @@ from backend.tests.rules.bench import bench as bench
 pytestmark = pytest.mark.integration
 
 
-def test_channel_text_reaches_no_table_until_its_storage_is_on(bench: RuleBench) -> None:
+def test_opted_out_channel_text_reaches_no_table(bench: RuleBench) -> None:
+    store_channel(bench, enabled=False)
     hear(bench, project=False)
     assert inputs(bench) == [None]
     assert tables_with(bench, SENTINEL) == set()
@@ -160,6 +161,7 @@ def test_a_copy_that_was_received_first_replaces_another_text(bench: RuleBench) 
 
 
 def test_one_packet_id_in_two_conversations_is_two_messages(bench: RuleBench) -> None:
+    store_channel(bench, enabled=False)
     hear(bench)
     hear(bench, direct_to=RADIO_NODES[RADIO_A])
     # The channel stores nothing, although the other conversation knows the same words.

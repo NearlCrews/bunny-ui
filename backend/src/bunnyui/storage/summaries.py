@@ -17,7 +17,7 @@ from bunnyui.domain.analysis_runs import (
     provider_blocked,
 )
 from bunnyui.domain.auth import AuthError
-from bunnyui.domain.messages import TEXT_LIFETIME, TextState
+from bunnyui.domain.messages import TextState
 from bunnyui.domain.observations import utc_now
 from bunnyui.domain.outbound import OutboundRefused
 from bunnyui.domain.rule_schedule import check_due, clock_stepped_back, next_occurrence
@@ -45,7 +45,7 @@ from bunnyui.storage.analysis_tables import AnalysisSettingsRow, AnalysisSpendRo
 from bunnyui.storage.auth import access_until
 from bunnyui.storage.auth_tables import CredentialRow, OwnerRow
 from bunnyui.storage.database import Database
-from bunnyui.storage.message_tables import MessageRow, MessageTextRow
+from bunnyui.storage.message_tables import MessageRetentionRow, MessageRow, MessageTextRow
 from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.rule_tables import RuleRuntimeRow
 from bunnyui.storage.summary_conversations import check_conversation_replies
@@ -101,14 +101,15 @@ def _schedule(row: SummaryScheduleRow) -> SummarySchedule:
     )
 
 
-def _history(row: SummaryRunRow) -> SummaryRun:
+def _history(row: SummaryRunRow, now: datetime) -> SummaryRun:
+    expired = row.expires_at <= now and (row.state in ACTIVE_SUMMARIES or row.result is not None)
     return SummaryRun(
         row.id,
         row.schedule_id,
         row.since,
         row.until,
-        SummaryState(row.state),
-        row.code,
+        SummaryState.EXPIRED if expired else SummaryState(row.state),
+        "summary_expired" if expired else row.code,
         row.covered,
         row.not_stored,
         row.too_many,
@@ -325,6 +326,11 @@ class PostgresSummaries:
                     stop_schedule_runs(session, row.id, now, "summary_access_changed")
                 return
             message_ids = {id for item in prepared.requests for id in item.messages}
+            retention = (
+                session.get_one(MessageRetentionRow, 1, with_for_update={"read": True})
+                if message_ids
+                else None
+            )
             contents = self._message_rows(session, message_ids)
             messages = tuple(message for message, _ in contents)
             limits = session.get_one(SummarySettingsRow, 1, with_for_update=True)
@@ -365,10 +371,12 @@ class PostgresSummaries:
                 disable_summary(row, "summary_sharing_off")
                 close_summary(run, SummaryState.STOPPED, "summary_sharing_off", now)
                 return
-            if messages:
-                run.expires_at = min(
-                    run.expires_at, min(item.at for item in messages) + TEXT_LIFETIME
-                )
+            if messages and retention is not None:
+                oldest = min(item.at for item in messages)
+                if oldest <= retention.cutoff(now):
+                    close_summary(run, SummaryState.EXPIRED, "summary_expired", now)
+                    return
+                run.expires_at = min(run.expires_at, oldest + timedelta(days=retention.days))
             if prepared.expires_at is not None:
                 run.expires_at = min(run.expires_at, prepared.expires_at)
             if run.expires_at <= now:
@@ -570,9 +578,10 @@ class PostgresSummaries:
             if row is None or row.owner != owner:
                 raise AnalysisError("summary_not_found", 404)
             definition = from_json(SummaryDefinition, row.definition)
-            _summary_access(session, owner, definition.kind, self._now(), sending=False)
+            now = self._now()
+            _summary_access(session, owner, definition.kind, now, sending=False)
             return tuple(
-                _history(run)
+                _history(run, now)
                 for run in session.scalars(
                     select(SummaryRunRow)
                     .where(SummaryRunRow.schedule_id == id)

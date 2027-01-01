@@ -1,5 +1,7 @@
 """Find eligible metadata in PostgreSQL and fetch only bounded samples of text."""
 
+from datetime import datetime
+
 from bunnyui.domain.messages import TextState
 from bunnyui.domain.summaries import MAX_CONVERSATIONS, MAX_PERIOD, SummaryWork
 from bunnyui.domain.summary_payload import CONVERSATION_MESSAGES, SENDER_MESSAGES
@@ -11,13 +13,13 @@ from bunnyui.storage.summary_sharing import (
     shared_conversations,
 )
 from bunnyui.storage.summary_tables import SummaryRunRow
-from sqlalchemy import BigInteger, cast, func, literal, or_, select, true
+from sqlalchemy import BigInteger, case, cast, func, literal, or_, select, true
 from sqlalchemy.dialects.postgresql import JSONB, distinct_on
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import CTE
 
 
-def candidates(session: Session, work: SummaryWork) -> CTE:
+def candidates(session: Session, work: SummaryWork, cutoff: datetime) -> CTE:
     period = work.period
     definition = work.schedule.definition
     first = session.scalar(
@@ -53,7 +55,9 @@ def candidates(session: Session, work: SummaryWork) -> CTE:
             func.coalesce(evidence.c.earliest_at, at).label("earliest_at"),
             MessageRow.sender_id,
             MessageRow.tapback,
-            MessageRow.text_state,
+            case((MessageRow.at <= cutoff, TextState.EXPIRED), else_=MessageRow.text_state).label(
+                "text_state"
+            ),
             MessageRow.packet_id,
             MessageRow.reply_to,
         )

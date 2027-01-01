@@ -5,7 +5,7 @@ No table here refers to history, whose partitions expire on their own schedule. 
 late copy finds the deletion instead of storing the text again.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from bunnyui.storage.models import Base
@@ -52,6 +52,23 @@ class MessagePolicyRow(Base):
     purged_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class MessageRetentionRow(Base):
+    __tablename__ = "message_retention"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_message_retention_singleton"),
+        CheckConstraint("days BETWEEN 1 AND 90", name="ck_message_retention_days"),
+        CheckConstraint("revision >= 0", name="ck_message_retention_revision"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    days: Mapped[int] = mapped_column(Integer, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    expired_through: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    def cutoff(self, now: datetime) -> datetime:
+        current = now - timedelta(days=self.days)
+        return max(current, self.expired_through or current)
+
+
 class ConversationRow(Base):
     __tablename__ = "conversation"
     __table_args__ = (
@@ -73,6 +90,8 @@ class ConversationRow(Base):
     store_text: Mapped[bool] = mapped_column(Boolean, nullable=False)
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
     purged_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Only migrated channels that turned on by default have this fence.
+    save_text_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
