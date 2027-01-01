@@ -4,12 +4,13 @@ import argparse
 import getpass
 import json
 import signal
+import socket
 import sys
 from collections.abc import Generator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from threading import Event
 from types import FrameType
-from typing import Never
+from typing import TYPE_CHECKING, Any, Never
 
 import uvicorn
 from bunnyui.runtime.analysis_worker import AnalysisWorker
@@ -19,8 +20,12 @@ from bunnyui.runtime.database_health import worker_progress_path
 from bunnyui.runtime.logging import server_log_config
 from bunnyui.runtime.roles import mark_restored, run_connectors, run_worker
 from bunnyui.runtime.summary_worker import SummaryWorker
+from bunnyui.runtime.web_listeners import listen, web_path
 from bunnyui.storage.database import Database
 from bunnyui.storage.migrations import migrate
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 # An event stream never ends by itself. Uvicorn cancels whatever is still open after this
 # delay, which leaves time for cleanup within Docker's default 10-second stop period.
@@ -54,6 +59,16 @@ def shutdown_signals(stop: Event) -> Generator[None]:
     finally:
         for number, handler in previous.items():
             signal.signal(number, handler)
+
+
+def serve(app: FastAPI, sockets: list[socket.socket], **options: Any) -> None:
+    """Answer on every socket until a signal ends the server."""
+    try:
+        with suppress(KeyboardInterrupt):
+            uvicorn.Server(uvicorn.Config(app, **options)).run(sockets=sockets)
+    finally:
+        for opened in sockets:
+            opened.close()
 
 
 def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -90,6 +105,7 @@ def run_role(role: str, config: Config, *, password_file: str | None = None) -> 
                 allow_insecure_http=config.allow_insecure_http,
                 ready=database.schema_ready,
                 static_dir=config.static_dir,
+                web_socket=web_path(config.web_dir) if config.web_dir is not None else None,
                 source_service=services.sources,
                 history_service=services.history,
                 identity_service=services.identities,
@@ -116,10 +132,9 @@ def run_role(role: str, config: Config, *, password_file: str | None = None) -> 
             for worker in workers:
                 worker.start(ended)
             try:
-                uvicorn.run(
+                serve(
                     app,
-                    host=config.listen_host,
-                    port=config.listen_port,
+                    listen(config),
                     # An explicit list also overrides Uvicorn's FORWARDED_ALLOW_IPS fallback.
                     proxy_headers=bool(config.trusted_proxy_ips),
                     forwarded_allow_ips=list(config.trusted_proxy_ips),

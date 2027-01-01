@@ -61,7 +61,7 @@ def harness(database: Database) -> Iterator[Harness]:
     app = create_app(
         access, observations, plugins, public_origin=ORIGIN, ready=database.schema_ready
     )
-    context = Context(access, observations, plugins, ORIGIN, database.schema_ready, True)
+    context = Context(access, observations, plugins, database.schema_ready)
     with TestClient(app, base_url=ORIGIN, raise_server_exceptions=False) as client:
         yield Harness(client, app, context, database)
 

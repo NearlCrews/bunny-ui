@@ -2,9 +2,10 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, cast
 from uuid import UUID
 
+from bunnyui.api.middleware import ORIGIN
 from bunnyui.domain.auth import AuthError, Principal, digest
 from bunnyui.services.analysis_runs import QuestionService
 from bunnyui.services.analysis_settings import AnalysisSettingsService
@@ -36,14 +37,17 @@ BEARER = HTTPBearer(auto_error=False, scheme_name="ApiCredential")
 SESSION = APIKeyCookie(name=COOKIE, auto_error=False, scheme_name="OwnerSession")
 
 
+def request_origin(request: Request) -> str:
+    """The one origin that this request may come from, as `RequestBoundary` decided it."""
+    return cast(str, request.scope["state"][ORIGIN])
+
+
 @dataclass(frozen=True)
 class Context:
     auth: AuthService
     observations: ObservationService
     plugins: PluginLoader
-    public_origin: str
     ready: Callable[[], bool]
-    secure_cookie: bool
     sources: SourceService | None = None
     history: HistoryService | None = None
     workspace_pages: WorkspacePageService | None = None
@@ -100,7 +104,7 @@ class Context:
         return dependency
 
     def check_origin(self, request: Request, *, bearer: bool = False) -> None:
-        if not bearer and request.headers.get("origin") != self.public_origin:
+        if not bearer and request.headers.get("origin") != request_origin(request):
             raise AuthError("origin_denied", 403)
 
 

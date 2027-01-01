@@ -25,7 +25,7 @@ Decoders limit frame size, repeated fields, and string length. A decoding failur
 - Recovery is a [documented local command](../../backend/AUTH.md#offline-owner-recovery) run in a one-off container of the app service, while the app is stopped. It resets the owner password and revokes every session and every API credential. There is no network recovery route.
 - Browser sessions are opaque and stored on the server. Cookies are `HttpOnly`, `SameSite=Strict`, and `Secure` over HTTPS. A session ends after 30 idle days or 90 days in total. The owner can list and revoke sessions. A revocation, a sign-out, and a recovery also end the open [analysis questions](../../backend/ANALYSIS.md#the-last-check-before-a-request-leaves) of that access. Quiet stream validity checks do not extend activity; ordinary authenticated requests do.
 - The event stream uses the session cookie. A token never appears in a URL.
-- A request that changes state must carry an allowed `Origin` and `Host`. When an `Authorization` header is present, session cookies are ignored completely (never falling back to cookie authentication), and requests authenticated with a valid API credential are exempt from the `Origin` check. Public setup and sign-in always require the configured browser origin, even if an invalid Authorization header is supplied.
+- A request that changes state must carry an allowed `Origin` and `Host`. When an `Authorization` header is present, session cookies are ignored completely (never falling back to cookie authentication), and requests authenticated with a valid API credential are exempt from the `Origin` check. Public setup and sign-in always require the allowed browser origin, even if an invalid Authorization header is supplied. There is one allowed origin for each [way into the app](#transport).
 - API credentials are random 256-bit values with a recognizable prefix. They are shown once, stored as a hash, and sent only in the `Authorization` header. Each has a name, scopes, an optional expiry, a last-used time, and a revoke action. Only a browser session can create one. An API credential receives `403 browser_session_required`, so an expiring credential cannot extend its own access. Other administrative operations stay available to a credential with `admin`.
 
 Tailnet identity is not used for sign-in in the first release. It can be added later as an identity source mapped to a local account.
@@ -49,7 +49,10 @@ Every operation in the OpenAPI document declares its permission. A test fails on
 
 - The supported browser path is HTTPS, through Tailscale Serve or an existing reverse proxy. HTTPS also enables HTTP/2 for the [event stream](runtime-and-operations.md#snapshot-and-event-stream) and lets copy buttons use the clipboard.
 - The Docker installation publishes the app on loopback. Plain HTTP is available for a loopback origin. Use [HTTPS through a trusted proxy](../../deploy/README.md#https-through-a-trusted-proxy) to reach it from another device.
-- The app rejects a request whose `Host` is not configured, which blocks DNS rebinding.
+- There are two ways into the app, and the app tells them apart by the socket that a request arrives on. Neither way accepts the host or origin of the other one.
+  - The TCP port accepts only the configured public origin.
+  - The private socket `web.sock` accepts only a name of a tailnet, `NAME.TAILNET.ts.net`, over HTTPS. Only the publisher can connect to it. The publisher ends the encryption, refuses every other name, and replaces forwarded addresses with the one that Tailscale reports. The socket is optional, and the TCP port works without it.
+- The app rejects a request whose `Host` is not allowed, which blocks DNS rebinding.
   Forwarded headers are disabled by default. `BUNNY_UI_TRUSTED_PROXY_IPS` accepts
   a bounded explicit IP/CIDR allowlist for a configured proxy; wildcard trust and
   default routes are rejected. Successful sign-ins release their rate-limit

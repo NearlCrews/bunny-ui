@@ -254,6 +254,8 @@ class Config:
     runtime_dir: Path | None = None
     # Shared with the publisher and no other process. Without it, there are no names on the tailnet.
     publisher_dir: Path | None = None
+    # Shared with the publisher, which passes on browsers there. Only the app opens it.
+    web_dir: Path | None = None
     # Shared with the finder and no other process. Without it, nobody looks for radios.
     finder_dir: Path | None = None
     # Where this process sees the devices of the host. It allows every USB serial port there.
@@ -395,6 +397,7 @@ class Config:
             publisher_dir=Path(values["BUNNY_UI_PUBLISHER_DIR"])
             if values.get("BUNNY_UI_PUBLISHER_DIR")
             else None,
+            web_dir=Path(values["BUNNY_UI_WEB_DIR"]) if values.get("BUNNY_UI_WEB_DIR") else None,
             finder_dir=Path(values["BUNNY_UI_FINDER_DIR"])
             if values.get("BUNNY_UI_FINDER_DIR")
             else None,

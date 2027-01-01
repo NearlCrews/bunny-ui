@@ -71,6 +71,7 @@ def create_app(
     allow_insecure_http: bool = False,
     ready: Callable[[], bool] = lambda: True,
     static_dir: Path | None = None,
+    web_socket: Path | None = None,
     fleet_service: FleetService | None = None,
     owner_management_service: OwnerService | None = None,
     source_service: SourceService | None = None,
@@ -104,9 +105,7 @@ def create_app(
         auth=access,
         observations=observation_service,
         plugins=plugins,
-        public_origin=public_origin,
         ready=ready,
-        secure_cookie=origin.scheme == "https",
         sources=source_service,
         fleet=fleet_service,
         owner_management=owner_management_service,
@@ -138,7 +137,7 @@ def create_app(
             for status in (400, 401, 403, 404, 409, 413, 422, 429, 503)
         },
     )
-    app.add_middleware(RequestBoundary, origin=public_origin)
+    app.add_middleware(RequestBoundary, origin=public_origin, web_socket=web_socket)
     install_handlers(app)
     app.include_router(auth.router(context))
     app.include_router(observations.router(context))

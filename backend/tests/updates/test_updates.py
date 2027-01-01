@@ -265,9 +265,7 @@ def client(caller: Principal, target: UpdateService | None) -> TestClient:
         cast(AuthService, Access()),
         cast(ObservationService, None),
         PluginLoader({}),
-        ORIGIN,
         lambda: True,
-        True,
         updates=target,
     )
     app = FastAPI()

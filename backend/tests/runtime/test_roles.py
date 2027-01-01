@@ -2,6 +2,7 @@
 
 import os
 import signal
+import socket
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
@@ -349,16 +350,22 @@ def test_app_role_uses_explicit_server_policy_and_composed_factory(
 
     calls: list[dict[str, object]] = []
 
-    def fixture_server(_application: object, **options: object) -> None:
+    opened = [socket.socket()]
+
+    def fixture_sockets(_config: Config) -> list[socket.socket]:
+        return opened
+
+    def fixture_server(_application: object, sockets: object, **options: object) -> None:
+        assert sockets is opened
         calls.append(options)
 
     monkeypatch.setattr(cli, "Database", fixture_database)
-    monkeypatch.setattr(cli.uvicorn, "run", fixture_server)
+    monkeypatch.setattr(cli, "listen", fixture_sockets)
+    monkeypatch.setattr(cli, "serve", fixture_server)
     assert cli.run_role("app", configuration(database)) == 0
     assert calls[0]["proxy_headers"] is False
     assert calls[0]["access_log"] is False
-    assert calls[0]["host"] == "127.0.0.1"
-    assert calls[0]["port"] == 4180
+    opened[0].close()
     assert isinstance(calls[0]["log_config"], dict)
 
 

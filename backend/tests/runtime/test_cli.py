@@ -134,21 +134,26 @@ def server_options(monkeypatch: pytest.MonkeyPatch, config: Config) -> dict[str,
             owner_management=None,
             movements=None,
             radio_setup=None,
+            updates=None,
         )
 
     def application(*_services: object, **_options: object) -> object:
         return object()
 
+    def no_sockets(_config: Config) -> list[socket.socket]:
+        return []
+
     calls: list[dict[str, Any]] = []
 
-    def serve(_application: object, **options: Any) -> None:
+    def serve(_application: object, _sockets: object, **options: Any) -> None:
         calls.append(options)
 
     with monkeypatch.context() as patched:
         patched.setattr(cli, "Database", ReadyDatabase)
         patched.setattr(cli, "compose", services)
         patched.setattr("bunnyui.api.app.create_app", application)
-        patched.setattr(cli.uvicorn, "run", serve)
+        patched.setattr(cli, "listen", no_sockets)
+        patched.setattr(cli, "serve", serve)
         assert cli.run_role("app", config) == 0
     (options,) = calls
     return options

@@ -300,9 +300,7 @@ def test_stream_frames_match_the_public_envelope_for_old_and_new_events(
         cast(AuthService, OpenSession()),
         ObservationService(PostgresObservationRepository(database)),
         PluginLoader({}),
-        "https://fixture.invalid",
         database.schema_ready,
-        True,
     )
     principal = Principal("fictional-session", "session", "owner", OBSERVE)
     receives = 0

@@ -357,9 +357,7 @@ def client(
         cast(AuthService, access),
         cast(ObservationService, None),
         PluginLoader({}),
-        ORIGIN,
         lambda: True,
-        True,
         weather=WeatherService(repository, towns) if repository is not None else service(towns),
     )
     app = FastAPI()

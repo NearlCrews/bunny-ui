@@ -4,7 +4,15 @@ from datetime import timedelta
 from typing import Annotated
 from uuid import UUID
 
-from bunnyui.api.context import COOKIE, PUBLIC, Context, idempotency_key, mutation_policy, policy
+from bunnyui.api.context import (
+    COOKIE,
+    PUBLIC,
+    Context,
+    idempotency_key,
+    mutation_policy,
+    policy,
+    request_origin,
+)
 from bunnyui.api.pagination import decode, encode
 from bunnyui.api.schemas import (
     AuditPage,
@@ -53,13 +61,16 @@ def router(context: Context) -> APIRouter:
     def address(request: Request) -> str:
         return request.client.host if request.client else "unknown"
 
-    def cookie(response: Response, token: str) -> None:
+    def secure(request: Request) -> bool:
+        return request_origin(request).startswith("https://")
+
+    def cookie(request: Request, response: Response, token: str) -> None:
         response.set_cookie(
             COOKIE,
             token,
             max_age=90 * 86400,
             httponly=True,
-            secure=context.secure_cookie,
+            secure=secure(request),
             samesite="strict",
             path="/",
         )
@@ -72,14 +83,14 @@ def router(context: Context) -> APIRouter:
     def setup(body: Setup, request: Request, response: Response) -> Identity:
         context.check_origin(request)
         principal, token = context.auth.setup(body.setup_token, body.username, body.password)
-        cookie(response, token)
+        cookie(request, response, token)
         return identity(principal)
 
     @routes.post("/auth/login", response_model=Identity, openapi_extra=PUBLIC)
     def login(body: Login, request: Request, response: Response) -> Identity:
         context.check_origin(request)
         principal, token = context.auth.login(body.username, body.password, address(request))
-        cookie(response, token)
+        cookie(request, response, token)
         return identity(principal)
 
     @routes.get("/auth/me", response_model=Identity, openapi_extra=policy("authenticated"))
@@ -94,7 +105,7 @@ def router(context: Context) -> APIRouter:
         context.auth.logout(principal)
         response = Response(status_code=204)
         response.delete_cookie(
-            COOKIE, path="/", httponly=True, secure=context.secure_cookie, samesite="strict"
+            COOKIE, path="/", httponly=True, secure=secure(request), samesite="strict"
         )
         return response
 

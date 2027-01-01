@@ -22,6 +22,8 @@ Failed sign-ins count for 15 minutes. After one of these limits, sign-in answers
 
 So another device that guesses wrong passwords uses up its own attempts, and the owner can still sign in from their own address. A refused attempt counts nowhere, and a successful one returns what it took. Two cases can still keep the owner out: a person with 30 or more addresses, and a proxy that `BUNNY_UI_TRUSTED_PROXY_IPS` does not name, because every device behind it then has the same address. Existing sessions keep working in both cases, and recovery clears the limits.
 
+A browser that opens the page through its name on the tailnet counts with its own Tailscale address. It has a session of its own there, because a cookie belongs to one address of BunnyUI.
+
 ## Changing the password
 
 `POST /api/v1/auth/password` takes the current and the new password, and needs a signed-in browser. An API credential receives `403 browser_session_required`. The new password has 12 to 256 characters.
