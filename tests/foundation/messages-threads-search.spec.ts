@@ -11,7 +11,12 @@ import {
   valley,
 } from "./messages-mock";
 import { MessageSearchMock } from "./messages-search-mock";
-import { expectAccessible, settled, withPermissions } from "./page-checks";
+import {
+  captureReference,
+  expectAccessible,
+  settled,
+  withPermissions,
+} from "./page-checks";
 import { problem } from "./rules-mock";
 import {
   controlEvents,
@@ -1288,6 +1293,19 @@ test("passes 1440, 768, and 320 px layout, light and dark themes, reduced motion
       await box.press("Enter");
       await expect(page.locator(".search-hit")).toHaveCount(3);
       await expectAccessible(page);
+
+      if (viewport.width === 1440) {
+        await page.locator(".search-hit").first().click();
+        await expect(
+          page.getByText("Match 1 of 3", { exact: true }),
+        ).toBeVisible();
+        await captureReference(
+          page,
+          "messages-reference",
+          `search-1440-${theme}`,
+          false,
+        );
+      }
     }
   }
 });
