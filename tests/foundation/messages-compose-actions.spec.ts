@@ -431,6 +431,19 @@ test("groups reactions with counts, prevents duplicate own reaction, sends custo
   await expect(
     first.getByRole("button", { name: "⛵, 1 reaction, includes yours" }),
   ).toBeVisible();
+  await expect(
+    first.getByRole("button", { name: "React", exact: true }),
+  ).toBeFocused();
+
+  // Sending a quick reaction via keyboard also returns focus to the React button.
+  await page.keyboard.press("Enter");
+  const heartBtn = first.getByRole("button", { name: "Send reaction: Heart" });
+  await heartBtn.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => service.sent().length).toBe(2);
+  await expect(
+    first.getByRole("button", { name: "React", exact: true }),
+  ).toBeFocused();
 });
 
 test("scopes pending state to one reaction or cancel button and shows reaction error inline", async ({
