@@ -70,7 +70,8 @@ export function createSearchBridge(
   let retentionDays = $state(30);
   let visibleController: AbortController | null = null;
   let deferredRefresh = false;
-  let staleWhileHidden = false;
+  // Matches that were kept while another page was open can name text deleted since.
+  let staleWhileHidden = session.search.hits.length > 0;
   let seenMessagesCursor: string | null | undefined;
 
   const hits = $derived(session.search.hits as MessageSearchHit[]);

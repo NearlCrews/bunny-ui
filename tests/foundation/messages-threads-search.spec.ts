@@ -1,5 +1,3 @@
-import { mkdirSync } from "node:fs";
-import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { fixtureMetadata, renewedSignIn, signInFixture } from "./fixture-auth";
 import {
@@ -24,7 +22,6 @@ import {
 } from "./workspace-controls";
 
 const UNSTORED_CHANNEL = "00000000-0000-7000-8000-0000000000c2";
-const SHOT_DIR = "/tmp/opencode/w3-shots";
 const signIn = renewedSignIn();
 
 test.beforeAll(async ({ request }) => {
@@ -603,6 +600,15 @@ test("clears search results when messages:read is withdrawn and removes deleted 
     "Ephemeral bridge report beta",
   );
 
+  // Text that was deleted while another page was open is not shown on return.
+  await openPlace(page, "Map");
+  service.erase(CHANNEL, "message-1");
+  await openPlace(page, "Messages");
+  await expect(
+    page.getByText("No saved messages match your search."),
+  ).toBeVisible();
+  await expect(page.locator(".search-hit")).toHaveCount(0);
+
   // Withdraw messages:read permission and recheck.
   await withPermissions(page, ["observe:read"]);
   await refreshObservations(page);
@@ -870,7 +876,6 @@ test("handles 503 search_timed_out and empty search states with recovery", async
 test("passes 1440, 768, and 320 px layout, light and dark themes, reduced motion, and axe", async ({
   page,
 }) => {
-  mkdirSync(SHOT_DIR, { recursive: true });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await stopLiveUpdates(page);
   const { service } = await setupService(page);
@@ -922,9 +927,9 @@ test("passes 1440, 768, and 320 px layout, light and dark themes, reduced motion
     }, theme);
 
     for (const viewport of [
-      { width: 1440, height: 900, tag: "1440" },
-      { width: 768, height: 900, tag: "768" },
-      { width: 320, height: 640, tag: "320" },
+      { width: 1440, height: 900 },
+      { width: 768, height: 900 },
+      { width: 320, height: 640 },
     ]) {
       await page.setViewportSize({
         width: viewport.width,
@@ -935,9 +940,6 @@ test("passes 1440, 768, and 320 px layout, light and dark themes, reduced motion
         document.documentElement.dataset.theme = selectedTheme;
       }, theme);
       await expectAccessible(page);
-      await page.screenshot({
-        path: resolve(SHOT_DIR, `threads-${viewport.tag}-${theme}.png`),
-      });
 
       await openPlace(page, "Messages");
       await page.getByRole("button", { name: "Search", exact: true }).click();
@@ -946,9 +948,6 @@ test("passes 1440, 768, and 320 px layout, light and dark themes, reduced motion
       await box.press("Enter");
       await expect(page.locator(".search-hit")).toHaveCount(3);
       await expectAccessible(page);
-      await page.screenshot({
-        path: resolve(SHOT_DIR, `search-${viewport.tag}-${theme}.png`),
-      });
     }
   }
 });
