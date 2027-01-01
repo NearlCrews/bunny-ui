@@ -17,13 +17,11 @@ from bunnyui.domain.message_views import (
     Message,
     MessageDecoding,
     MessageNode,
-    MessagePage,
     MessagePolicy,
     MessagePreview,
     MessageRadio,
     MessageReaction,
     MessageReception,
-    ReactionMode,
     ReplyPreview,
 )
 from bunnyui.domain.messages import ConversationKind, MessageError, MessageOrigin, TextState
@@ -263,45 +261,6 @@ def conversation_view(session: Session, conversation_id: str, account: str) -> C
     if row is None:
         raise MessageError("conversation_not_found", 404)
     return conversation_views(session, (row,), account)[0]
-
-
-def message_page(
-    session: Session,
-    conversation_id: str,
-    account: str,
-    before: str | None,
-    limit: int,
-    *,
-    reactions: ReactionMode = "listed",
-    authority: CancelAuthority | None = None,
-) -> MessagePage:
-    conversation = conversation_view(session, conversation_id, account)
-    statement = select(MessageRow).where(MessageRow.conversation_id == conversation_id)
-    if reactions == "attached":
-        statement = statement.where(MessageRow.tapback.is_(False))
-    if before is not None:
-        position = session.get(MessageRow, before)
-        if position is None or position.conversation_id != conversation_id:
-            raise MessageError("invalid_page_cursor")
-        statement = statement.where(
-            tuple_(MessageRow.at, MessageRow.id) < tuple_(position.at, position.id)
-        )
-    rows = list(
-        session.scalars(
-            statement.order_by(MessageRow.at.desc(), MessageRow.id.desc()).limit(limit + 1)
-        )
-    )
-    shown = rows[:limit]
-    return MessagePage(
-        conversation,
-        message_views(
-            session,
-            shown,
-            authority=authority,
-            attach_reactions=reactions == "attached",
-        ),
-        shown[-1].id if len(rows) > limit else None,
-    )
 
 
 @dataclass(frozen=True)

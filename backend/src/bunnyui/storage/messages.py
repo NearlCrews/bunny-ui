@@ -15,6 +15,7 @@ from bunnyui.domain.message_views import (
     Conversation,
     ConversationList,
     Message,
+    MessageAnchor,
     MessagePage,
     MessagePolicy,
     MessageSenders,
@@ -41,6 +42,7 @@ from bunnyui.storage.message_ingestion import (
     lock_policy,
     native_id,
 )
+from bunnyui.storage.message_paging import message_page
 from bunnyui.storage.message_sending import message_route, message_senders
 from bunnyui.storage.message_tables import (
     ConversationRow,
@@ -53,7 +55,6 @@ from bunnyui.storage.message_tables import (
 from bunnyui.storage.message_views import (
     conversation_view,
     list_conversations,
-    message_page,
     message_views,
     policy_view,
 )
@@ -90,9 +91,12 @@ class PostgresMessageRepository:
         self,
         conversation_id: str,
         account: str,
-        before: str | None,
-        limit: int,
         *,
+        before: str | None = None,
+        after: str | None = None,
+        around: str | None = None,
+        anchor: MessageAnchor | None = None,
+        limit: int = 50,
         reactions: ReactionMode = "listed",
         authority: CancelAuthority | None = None,
     ) -> MessagePage:
@@ -101,8 +105,11 @@ class PostgresMessageRepository:
                 session,
                 conversation_id,
                 account,
-                before,
-                limit,
+                before=before,
+                after=after,
+                around=around,
+                anchor=anchor,
+                limit=limit,
                 reactions=reactions,
                 authority=authority,
             )

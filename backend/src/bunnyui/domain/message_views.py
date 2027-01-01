@@ -14,9 +14,11 @@ MAX_MESSAGE_PAGE = 100
 # A count stops here. A person needs no exact number above it.
 MAX_UNREAD = 100
 MAX_REACTIONS_PER_MESSAGE = 100
+MAX_CURSOR_LENGTH = 256
 REPLY_CLOCK_SKEW = timedelta(seconds=30)
 
 ReactionMode = Literal["listed", "attached"]
+MessageAnchor = Literal["latest", "unread"]
 
 
 class DeliveryState(StrEnum):
@@ -257,11 +259,14 @@ class Message:
 
 @dataclass(frozen=True)
 class MessagePage:
-    """Messages from newest to oldest. Pass `next_before` back to continue."""
+    """Messages from newest to oldest. Pass `next_before` or `next_after` back to continue."""
 
     conversation: Conversation
     messages: tuple[Message, ...]
     next_before: str | None
+    next_after: str | None = None
+    anchor_id: str | None = None
+    first_unread_id: str | None = None
 
 
 @dataclass(frozen=True)

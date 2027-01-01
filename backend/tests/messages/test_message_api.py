@@ -10,8 +10,8 @@ import pytest
 from bunnyui.domain.messages import ConversationKey, TextState
 from bunnyui.runtime.message_worker import MessageWorker
 from bunnyui.storage.auth_tables import AuditRow
-from bunnyui.storage.message_tables import MessageReadRow
-from sqlalchemy import select
+from bunnyui.storage.message_tables import MessageReadRow, MessageRow
+from sqlalchemy import delete, select
 
 from backend.tests.messages.support import (
     CHANNEL_ID,
@@ -444,3 +444,215 @@ def test_reactions_attach_to_parent_even_days_later_and_respect_packet_id_reuse(
     by_text = {item["text"]: item for item in attached["messages"]}
     assert [r["text"] for r in by_text["Original parent"]["reactions"]] == ["👍"]
     assert [r["text"] for r in by_text["Reused parent"]["reactions"]] == ["🔥"]
+
+
+def test_before_and_after_cursors_survive_expired_boundary_row(api: Api) -> None:
+    store_channel(api.bench)
+    for idx in range(9):
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9500 + idx, body=f"msg {idx}")
+
+    # Walk three pages older through the HTTP API.
+    p1 = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=3&reactions=attached")
+    assert [m["text"] for m in p1["messages"]] == ["msg 8", "msg 7", "msg 6"]
+    assert p1["next_before"] is not None and p1["next_after"] is None
+
+    # Delete the boundary row (msg 6) to simulate 90-day retention expiration.
+    boundary_id = p1["messages"][-1]["id"]
+    api.bench.edit(
+        lambda session: (
+            session.execute(delete(MessageRow).where(MessageRow.id == boundary_id)) and None
+        )
+    )
+
+    p2 = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?limit=3&reactions=attached&before={p1['next_before']}"
+    )
+    assert [m["text"] for m in p2["messages"]] == ["msg 5", "msg 4", "msg 3"]
+    assert p2["next_before"] is not None and p2["next_after"] is not None
+
+    p3 = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?limit=3&reactions=attached&before={p2['next_before']}"
+    )
+    assert [m["text"] for m in p3["messages"]] == ["msg 2", "msg 1", "msg 0"]
+    assert p3["next_before"] is None and p3["next_after"] is not None
+
+    # Delete the boundary row of p3 (msg 2) and walk three pages newer via next_after.
+    p3_top_id = p3["messages"][0]["id"]
+    api.bench.edit(
+        lambda session: (
+            session.execute(delete(MessageRow).where(MessageRow.id == p3_top_id)) and None
+        )
+    )
+    n1 = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?limit=2&reactions=attached&after={p3['next_after']}"
+    )
+    assert [m["text"] for m in n1["messages"]] == ["msg 4", "msg 3"]
+    assert n1["next_after"] is not None
+    n2 = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?limit=2&reactions=attached&after={n1['next_after']}"
+    )
+    assert [m["text"] for m in n2["messages"]] == ["msg 7", "msg 5"]
+    assert n2["next_after"] is not None
+    n3 = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?limit=2&reactions=attached&after={n2['next_after']}"
+    )
+    assert [m["text"] for m in n3["messages"]] == ["msg 8"]
+    assert n3["next_after"] is None
+
+
+def test_legacy_message_id_before_cursor_still_works(api: Api) -> None:
+    store_channel(api.bench)
+    for idx in range(4):
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9520 + idx, body=f"legacy {idx}")
+    rows = messages(api.bench)
+    page = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=2&before={rows[2].id}")
+    assert [m["text"] for m in page["messages"]] == ["legacy 1", "legacy 0"]
+    # after requires an encoded cursor, not a legacy message ID.
+    bad = api.call("GET", f"/conversations/{CHANNEL_ID}/messages?after={rows[1].id}")
+    assert (bad.status_code, bad.json()["code"]) == (422, "invalid_page_cursor")
+
+
+def test_pages_count_only_messages_and_not_reactions(api: Api) -> None:
+    store_channel(api.bench)
+    for idx in range(10):
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9550 + idx, body=f"real {idx}")
+        for r in range(2):
+            api.bench.clock.advance(1)
+            hear(
+                api.bench,
+                packet_id=9600 + idx * 10 + r,
+                body="👍",
+                reply_to=9550 + idx,
+                tapback=True,
+            )
+    attached = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10&reactions=attached")
+    assert len(attached["messages"]) == 10
+    assert attached["next_before"] is None
+    assert all(len(m["reactions"]) == 2 for m in attached["messages"])
+
+    listed = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10&reactions=listed")
+    assert len(listed["messages"]) == 10
+    assert listed["next_before"] is not None
+    assert all(m["reactions"] == [] for m in listed["messages"])
+
+
+def test_around_pages_in_both_directions_without_gaps_or_duplicates(api: Api) -> None:
+    store_channel(api.bench)
+    for idx in range(15):
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9700 + idx, body=f"item {idx}")
+    api.bench.clock.advance(5)
+    hear(api.bench, packet_id=9799, body="👍", reply_to=9707, tapback=True)
+    rows = messages(api.bench)
+    real_rows = [r for r in rows if not r.tapback]
+    tap_row = next(r for r in rows if r.tapback)
+
+    # A tapback can never be an around target in either reactions mode.
+    for mode in ("listed", "attached"):
+        missing = api.call(
+            "GET", f"/conversations/{CHANNEL_ID}/messages?around={tap_row.id}&reactions={mode}"
+        )
+        assert (missing.status_code, missing.json()["code"]) == (404, "message_not_found")
+
+    target = real_rows[7]
+    center = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?around={target.id}&limit=3&reactions=attached"
+    )
+    assert center["anchor_id"] == target.id
+    assert [m["text"] for m in center["messages"]] == ["item 8", "item 7", "item 6"]
+    assert center["next_before"] is not None and center["next_after"] is not None
+
+    # Walk older to the beginning (3+ pages).
+    older_texts: list[str] = []
+    cursor = center["next_before"]
+    pages_older = 0
+    while cursor is not None:
+        page = api.get(
+            f"/conversations/{CHANNEL_ID}/messages?before={cursor}&limit=2&reactions=attached"
+        )
+        older_texts.extend(m["text"] for m in page["messages"])
+        cursor = page["next_before"]
+        pages_older += 1
+    assert pages_older == 3
+    assert older_texts == ["item 5", "item 4", "item 3", "item 2", "item 1", "item 0"]
+
+    # Walk newer to the live end (3+ pages).
+    newer_pages: list[list[str]] = []
+    cursor = center["next_after"]
+    while cursor is not None:
+        page = api.get(
+            f"/conversations/{CHANNEL_ID}/messages?after={cursor}&limit=2&reactions=attached"
+        )
+        newer_pages.append([m["text"] for m in page["messages"]])
+        cursor = page["next_after"]
+    assert len(newer_pages) == 3
+    newer_texts = [t for batch in reversed(newer_pages) for t in batch]
+    assert newer_texts == ["item 14", "item 13", "item 12", "item 11", "item 10", "item 9"]
+
+    combined = [*newer_texts, *[m["text"] for m in center["messages"]], *older_texts]
+    assert combined == [f"item {i}" for i in reversed(range(15))]
+
+    # Also works in listed mode.
+    listed_center = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?around={target.id}&limit=3&reactions=listed"
+    )
+    assert listed_center["anchor_id"] == target.id
+    assert target.id in [m["id"] for m in listed_center["messages"]]
+
+
+def test_anchor_unread_opens_at_first_unread_even_past_50_unread_and_falls_back_when_all_read(
+    api: Api,
+) -> None:
+    store_channel(api.bench)
+    for idx in range(70):
+        api.bench.clock.advance(5)
+        hear(api.bench, packet_id=9800 + idx, body=f"u {idx}")
+    rows = messages(api.bench)
+    assert (
+        api.call(
+            "PUT", f"/conversations/{CHANNEL_ID}/read", {"sequence": rows[9].sequence}
+        ).status_code
+        == 200
+    )
+
+    page = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?anchor=unread&limit=20&reactions=attached"
+    )
+    assert page["anchor_id"] == rows[10].id
+    assert page["first_unread_id"] == rows[10].id
+    assert page["next_before"] is not None and page["next_after"] is not None
+    # 5 read messages before m10 (m5..m9), m10 itself, and 14 newer unread (m11..m24).
+    assert [m["text"] for m in page["messages"]] == [f"u {i}" for i in reversed(range(5, 25))]
+
+    # Mark all read: anchor=unread falls back to latest.
+    assert (
+        api.call(
+            "PUT", f"/conversations/{CHANNEL_ID}/read", {"sequence": rows[-1].sequence}
+        ).status_code
+        == 200
+    )
+    fallback = api.get(
+        f"/conversations/{CHANNEL_ID}/messages?anchor=unread&limit=20&reactions=attached"
+    )
+    assert fallback["anchor_id"] is None
+    assert fallback["first_unread_id"] is None
+    assert fallback["next_after"] is None
+    assert fallback["messages"][0]["text"] == "u 69"
+
+
+def test_mutually_exclusive_paging_parameters_return_422(api: Api) -> None:
+    store_channel(api.bench)
+    hear(api.bench, packet_id=9901, body="solo")
+    (row,) = messages(api.bench)
+    for query in (
+        f"before={row.id}&after={row.id}",
+        f"before={row.id}&around={row.id}",
+        f"after={row.id}&around={row.id}",
+        f"before={row.id}&anchor=latest",
+        f"around={row.id}&anchor=unread",
+    ):
+        res = api.call("GET", f"/conversations/{CHANNEL_ID}/messages?{query}")
+        assert (res.status_code, res.json()["code"]) == (422, "invalid_page_cursor"), query

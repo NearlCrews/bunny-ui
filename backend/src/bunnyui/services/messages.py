@@ -14,11 +14,13 @@ from bunnyui.domain.command_routing import (
     Operation,
 )
 from bunnyui.domain.message_views import (
+    MAX_CURSOR_LENGTH,
     MAX_MESSAGE_PAGE,
     CancelAuthority,
     Conversation,
     ConversationList,
     Message,
+    MessageAnchor,
     MessagePage,
     MessagePolicy,
     MessageSenders,
@@ -88,21 +90,32 @@ class MessageService:
         self,
         principal: Principal,
         conversation_id: str,
-        before: str | None,
-        limit: int,
         *,
+        before: str | None = None,
+        after: str | None = None,
+        around: str | None = None,
+        anchor: MessageAnchor | None = None,
+        limit: int = 50,
         reactions: ReactionMode = "listed",
     ) -> MessagePage:
         require_permissions(principal, READ)
         identifier(conversation_id)
-        if before is not None:
-            identifier(before)
+        if sum(item is not None for item in (before, after, around, anchor)) > 1:
+            raise MessageError("invalid_page_cursor")
+        for token in (before, after):
+            if token is not None and not 1 <= len(token) <= MAX_CURSOR_LENGTH:
+                raise MessageError("invalid_page_cursor")
+        if around is not None:
+            identifier(around)
         _range(limit, 1, MAX_MESSAGE_PAGE, "invalid_page_limit")
         return self._repository.page(
             conversation_id,
             account_id(principal),
-            before,
-            limit,
+            before=before,
+            after=after,
+            around=around,
+            anchor=anchor,
+            limit=limit,
             reactions=reactions,
             authority=cancel_authority(principal),
         )

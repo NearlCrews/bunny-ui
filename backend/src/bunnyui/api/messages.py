@@ -6,10 +6,12 @@ from bunnyui.api.context import Context, idempotency_key, permissions_policy, po
 from bunnyui.api.schemas import Input
 from bunnyui.domain.auth import AuthError, Principal
 from bunnyui.domain.message_views import (
+    MAX_CURSOR_LENGTH,
     MAX_MESSAGE_PAGE,
     Conversation,
     ConversationList,
     Message,
+    MessageAnchor,
     MessagePage,
     MessagePolicy,
     MessageSenders,
@@ -95,11 +97,23 @@ def router(context: Context) -> APIRouter:
     def page(
         conversation_id: str,
         principal: Annotated[Principal, Depends(reader)],
-        before: Annotated[str | None, Query(max_length=80)] = None,
+        before: Annotated[str | None, Query(max_length=MAX_CURSOR_LENGTH)] = None,
+        after: Annotated[str | None, Query(max_length=MAX_CURSOR_LENGTH)] = None,
+        around: Annotated[str | None, Query(max_length=80)] = None,
+        anchor: Annotated[MessageAnchor | None, Query()] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_MESSAGE_PAGE)] = 50,
         reactions: Annotated[ReactionMode, Query()] = "listed",
     ) -> MessagePage:
-        return service(context).page(principal, conversation_id, before, limit, reactions=reactions)
+        return service(context).page(
+            principal,
+            conversation_id,
+            before=before,
+            after=after,
+            around=around,
+            anchor=anchor,
+            limit=limit,
+            reactions=reactions,
+        )
 
     @routes.get(
         "/conversations/{conversation_id}/senders",
