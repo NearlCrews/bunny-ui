@@ -49,6 +49,7 @@
     isAdmin,
     canTurnOn,
     place,
+    readers = $bindable(),
     scrollTops,
     searchBridge,
     drafts = $bindable(),
@@ -68,6 +69,8 @@
     canTurnOn: boolean;
     /** The network and the radio of this conversation, or nothing with only one. */
     place: string;
+    /** Who can read this conversation, for the heading of the page. */
+    readers: string;
     scrollTops?: Record<string, number>;
     searchBridge?: SearchBridge;
     drafts: MessageDrafts;
@@ -210,6 +213,11 @@
     store.senders?.senders.find((item) => item.source_id === current.sourceId),
   );
   const overMqtt = $derived(Boolean(radio?.over_mqtt));
+  $effect(() => {
+    readers = store.conversation
+      ? `${readersLine(store.conversation, overMqtt)} ${place}`
+      : "";
+  });
   const readDraft = (): MessageDraft =>
     disposed ? (drafts[own] ?? emptyDraft()) : current;
   const canAct = $derived(
@@ -348,10 +356,6 @@
         Loading messages…
       </p>{/if}
   {:else}
-    <p class="lede messages-readers">
-      {readersLine(store.conversation, overMqtt)}
-      {place}
-    </p>
     {#if !store.conversation.stores_text}
       <Notice title="New messages appear without their text">
         {#if store.conversation.kind === "direct"}

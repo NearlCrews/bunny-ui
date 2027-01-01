@@ -7,7 +7,7 @@ import {
   type SendAttempt,
 } from "./draft";
 
-export type ListFilter = "all" | "unread" | "foryou" | "direct";
+export type ListFilter = "all" | "unread" | "foryou";
 export type SearchScope = "all" | "conversation";
 export type SearchDateRange = "30d" | "7d" | "1d";
 

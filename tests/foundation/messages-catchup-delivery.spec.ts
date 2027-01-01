@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import type {
   Conversation,
   Snapshot,
@@ -154,7 +154,7 @@ test("ignores non-message mesh events and reloads only on messages.changed", asy
   await expect(item(page, "Fictional report 61")).toBeVisible();
 });
 
-test("filters conversations by All, Unread, For you, and Direct without hiding previews under Draft saved", async ({
+test("filters conversations by All, Unread, and For you without hiding previews under Draft saved", async ({
   page,
 }) => {
   const service = new MessageService();
@@ -213,13 +213,10 @@ test("filters conversations by All, Unread, For you, and Direct without hiding p
 
   await page.goto("/messages");
   const list = page.locator(".messages-list");
-  await expect(list.getByRole("heading", { name: "For you" })).toBeVisible();
   const directRow = list.getByRole("link", { name: /Fictional Ridge/ });
   const channelRow = list.getByRole("link", { name: /Fictional trail/ });
-  await expect(directRow).toContainText("Wrote to you last");
   await expect(directRow).toContainText("Direct");
   await expect(directRow).toContainText("Signal jumped 6 dB here.");
-  await expect(channelRow).toContainText("Replied to your message");
   await expect(channelRow).toContainText("Channel");
 
   // Load more conversations by cursor.
@@ -227,25 +224,28 @@ test("filters conversations by All, Unread, For you, and Direct without hiding p
   const beaconRow = list.getByRole("link", { name: /Beacon Test/ });
   await expect(beaconRow).toBeVisible();
   await expect(beaconRow).toContainText("Not saving text");
-  await expect(
-    list.getByRole("heading", { name: "Other conversations" }),
-  ).toBeVisible();
 
-  // Exercise all four filter chips before opening the short unread thread.
+  // The text of a row stands at the edge of the heading, and its fill reaches past it.
+  const edge = async (target: Locator): Promise<number> =>
+    Math.round((await target.boundingBox())?.x ?? -1);
+  const heading = await edge(page.locator("h1#page-heading"));
+  for (const row of [directRow, channelRow, beaconRow])
+    expect(await edge(row.locator(".metadata.messages-row-text"))).toBe(
+      heading,
+    );
+  expect(await edge(directRow)).toBeLessThan(heading);
+
+  // Exercise every filter before opening the short unread thread.
   const filters = page.getByRole("group", { name: "Filter conversations" });
-  await filters.getByRole("button", { name: /^Unread \(5\)$/ }).click();
+  await filters.getByRole("button", { name: "Unread 5", exact: true }).click();
   await expect(directRow).toBeVisible();
   await expect(channelRow).toBeVisible();
   await expect(beaconRow).toHaveCount(0);
 
-  await filters.getByRole("button", { name: /^For you \(2\)$/ }).click();
+  await filters.getByRole("button", { name: "For you 3", exact: true }).click();
   await expect(directRow).toBeVisible();
   await expect(channelRow).toBeVisible();
   await expect(beaconRow).toHaveCount(0);
-
-  await filters.getByRole("button", { name: "Direct", exact: true }).click();
-  await expect(directRow).toBeVisible();
-  await expect(channelRow).toHaveCount(0);
 
   await filters.getByRole("button", { name: "All", exact: true }).click();
   await expect(beaconRow).toBeVisible();
@@ -255,29 +255,26 @@ test("filters conversations by All, Unread, For you, and Direct without hiding p
   await composer(page).fill("Draft note for Cedar");
   await expect(directRow).toContainText("Draft saved");
   await expect(directRow).toContainText("Signal jumped 6 dB here.");
+  // The pointer does not take the selected look away.
+  const fill = (): Promise<string> =>
+    directRow.evaluate((row) => getComputedStyle(row).backgroundColor);
+  await page.mouse.move(0, 0);
+  const selected = await fill();
+  await directRow.hover();
+  expect(await fill()).toBe(selected);
+  await channelRow.hover();
+  expect(await fill()).toBe(selected);
 
-  // Verify filter-specific empty copy: Direct vs Unread and For you.
+  // A filter without a count has nothing to show.
+  await expect(button(page, "Mark all read")).toHaveCount(0);
+  await filters.getByRole("button", { name: /^Unread/ }).click();
   await button(page, "Mark all read").click();
-  await filters.getByRole("button", { name: /^Unread \(0\)$/ }).click();
-  await expect(list.locator(".messages-filter-empty")).toHaveText(
-    "All caught up.",
-  );
-  await filters.getByRole("button", { name: /^For you \(0\)$/ }).click();
-  await expect(list.locator(".messages-filter-empty")).toHaveText(
-    "All caught up.",
-  );
-
-  service.list.conversations = service.list.conversations.filter(
-    (entry) => entry.kind !== "direct",
-  );
-  await page.goto("/messages");
-  await page
-    .getByRole("group", { name: "Filter conversations" })
-    .getByRole("button", { name: "Direct", exact: true })
-    .click();
   await expect(
-    page.locator(".messages-list .messages-filter-empty"),
-  ).toHaveText("No direct conversations yet.");
+    filters.getByRole("button", { name: "Unread", exact: true }),
+  ).toBeFocused();
+  await expect(list).toContainText("All caught up.");
+  await filters.getByRole("button", { name: "For you", exact: true }).click();
+  await expect(list).toContainText("All caught up.");
 });
 
 test("marks read automatically when all unread messages fit on screen, keeps long unread threads unread until end or Mark read, and steps via Next unread and Mark all read", async ({
@@ -333,6 +330,7 @@ test("marks read automatically when all unread messages fit on screen, keeps lon
   await expect(page.locator("#unread-anchor")).toHaveText("New messages");
 
   // Mark all read sends PUT /conversations/read with up_to_sequence = max_sequence (80).
+  await button(page, "Unread 20").click();
   await button(page, "Mark all read").click();
   await expect
     .poll(() => service.writes.filter((w) => w.call === "mark all read"))
@@ -342,7 +340,7 @@ test("marks read automatically when all unread messages fit on screen, keeps lon
   await expect(
     page.getByText("All conversations marked as read."),
   ).toBeVisible();
-  await expect(button(page, "Mark all read")).toBeDisabled();
+  await expect(button(page, "Mark all read")).toHaveCount(0);
 });
 
 test("saves reading position only while one page is loaded and opens at the end after loading earlier pages", async ({

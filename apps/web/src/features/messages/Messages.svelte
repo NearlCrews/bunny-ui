@@ -78,6 +78,8 @@
   let markedAll = false;
   let loadingMore = $state(false);
   let deletedRevision = $state(0);
+  /** Who can read the open conversation. */
+  let readers = $state("");
   const canRead = $derived(permissions.includes("messages:read"));
   const canSend = $derived(permissions.includes("messages:send"));
   const isAdmin = $derived(permissions.includes("admin"));
@@ -247,8 +249,9 @@
       onunread?.(list.unread_total);
       markedAll = true;
       (
-        document.querySelector<HTMLElement>('[data-filter="all"]') ??
-        elementById("page-heading")()
+        document.querySelector<HTMLElement>(
+          "[data-filter][aria-pressed=true]",
+        ) ?? elementById("page-heading")()
       )?.focus();
       refresh.requestPriority("all");
     } catch (failure) {
@@ -334,23 +337,16 @@
           {:else}
             <h2 class="messages-pane-title">Messages</h2>
           {/if}
-          <div class="messages-list-actions">
-            <Button
-              id="messages-search-open"
-              variant="quiet"
-              onclick={() => searchBridge.openAll()}
-            >
-              Search
-            </Button>
-            <Button
-              variant="quiet"
-              pending={markingAll}
-              disabled={!list || list.unread_total === 0}
-              onclick={() => void markAllRead()}
-            >
-              Mark all read
-            </Button>
-          </div>
+          <button
+            id="messages-search-open"
+            type="button"
+            class="messages-icon-btn"
+            aria-label="Search"
+            data-tip="Search"
+            onclick={() => searchBridge.openAll()}
+          >
+            <MessageIcon name="search" />
+          </button>
         </div>
         {#if listStatus}<p class="action-status" role="status">
             {listStatus}
@@ -373,10 +369,12 @@
               subHeading={conversationId !== null}
               hasMore={Boolean(list.next_before)}
               {loadingMore}
+              marking={markingAll}
               {networkName}
               drafted={(id) => Boolean(messageState.drafts[id]?.text.trim())}
               {onnavigate}
               onloadmore={() => void loadMore()}
+              onmarkall={() => void markAllRead()}
             />
           {:else}
             <div class="empty-state">
@@ -431,9 +429,12 @@
     {#if conversationId !== null}
       <section class="page-column messages-thread" aria-label={title}>
         <div class="messages-thread-head">
-          <h1 id="page-heading" class="messages-title" tabindex="-1">
-            <bdi>{title}</bdi>
-          </h1>
+          <div>
+            <h1 id="page-heading" class="messages-title" tabindex="-1">
+              <bdi>{title}</bdi>
+            </h1>
+            <p class="metadata messages-readers">{readers}</p>
+          </div>
           <div class="messages-thread-actions">
             {#if searchBridge.openedFromSearch}
               <!-- On a wide screen the open results are beside the conversation. -->
@@ -448,15 +449,17 @@
                 </Button>
               </span>
             {/if}
-            <Button variant="quiet" onclick={() => searchBridge.openInThread()}>
-              <MessageIcon name="search" size="small" />
-              Search this conversation
-            </Button>
+            <button
+              type="button"
+              class="messages-icon-btn is-filled"
+              aria-label="Search this conversation"
+              data-tip="Search this conversation"
+              onclick={() => searchBridge.openInThread()}
+            >
+              <MessageIcon name="search" />
+            </button>
             {#if nextUnread}
-              <Button
-                variant="secondary"
-                onclick={() => onvisit(`/messages/${nextUnread.id}`)}
-              >
+              <Button onclick={() => onvisit(`/messages/${nextUnread.id}`)}>
                 Next unread
               </Button>
             {/if}
@@ -479,6 +482,7 @@
                     .join(" and ") || "every radio that has this channel"
                 }.`
               : ""}
+            bind:readers
             {searchBridge}
             scrollTops={messageState.scrollTops}
             bind:drafts={messageState.drafts}
