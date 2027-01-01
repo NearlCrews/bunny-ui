@@ -124,6 +124,10 @@ echo 'app=latest' > "$state/installed"
 refused "Line 1 of $state/installed" "$installer" config --quiet
 rm "$state/installed"
 
+# CI runs every part of the real test.
+parts=$(sed -n 's/^parts=(\(.*\))$/\1/p' "$(dirname -- "$0")/test_restore.sh")
+[[ -n $parts ]] && grep -Fq "part: [${parts// /, }]" "$(dirname -- "$0")/../.github/workflows/verify.yml"
+
 # A command inside <<< can fail without a word, and its empty answer would look like a true one.
 if grep -nE '<<< "\$\((docker|query|"\$\{compose)' "$installer"; then exit 1; fi
 
