@@ -1,0 +1,13 @@
+# The button for updates, for an installation that turned it on. The app can connect to the
+# socket in this directory and read the result of the last update. It cannot write here.
+services:
+  app:
+    environment:
+      BUNNY_UI_UPDATER_DIR: /run/bunnyui-updater
+      BUNNY_UI_UPDATE_LOG: "${BUNNY_UI_UPDATE_LOG:?Use deploy/compose.sh}"
+    volumes:
+      - type: bind
+        source: "${BUNNY_UI_UPDATER_DIR:?Use deploy/compose.sh}"
+        target: /run/bunnyui-updater
+        read_only: true
+        bind: {create_host_path: false}

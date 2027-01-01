@@ -1,0 +1,698 @@
+#!/usr/bin/env bash
+# Update, back up, and restore a real installation with fictional versions. This starts its own
+# containers and a registry on this computer, and removes them, their images, and their data.
+set -euo pipefail
+
+here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+port=${BUNNY_UI_TEST_PORT:-4222}
+registry_port=${BUNNY_UI_TEST_REGISTRY_PORT:-4229}
+registry=127.0.0.1:$registry_port
+registry_image=docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+export DOCKER_CONFIG=${DOCKER_CONFIG:-$HOME/.docker}
+work=$(mktemp -d)
+name=bunny-ui-restore-test-$$
+export HOME=$work/home BUNNY_UI_STATE_DIR=$work/state
+export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid
+export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
+unset BUNNY_UI_IMAGE BUNNY_UI_PUBLISHER_IMAGE BUNNY_UI_ENABLE_PUBLISHER BUNNY_UI_APP_PORT \
+    BUNNY_UI_PUBLIC_ORIGIN BUNNY_UI_TRUSTED_PROXY_IPS BUNNY_UI_REPORT BUNNY_UI_FIXTURE_MODE
+mkdir -m 700 "$HOME" "$BUNNY_UI_STATE_DIR"
+state_hash=$(printf '%s' "$BUNNY_UI_STATE_DIR" | sha256sum)
+project=bunny-ui-${state_hash:0:12}
+listener=
+
+cleanup() {
+    local status=$?
+    set +e
+    trap - ERR
+    if (( status )); then
+        echo "--- the last output" >&2
+        tail -n 40 "$work/output" >&2
+    fi
+    [[ -z $listener ]] || kill "$listener" 2>/dev/null
+    kill_update
+    remove_all > /dev/null 2>&1
+    exit "$status"
+}
+remove_all() {
+    local image
+    docker ps --all --quiet --filter "label=com.docker.compose.project=$project" | xargs -r docker rm --force --volumes
+    docker rm --force --volumes "$name"
+    docker volume ls --quiet --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm
+    docker network ls --quiet --filter "label=com.docker.compose.project=$project" | xargs -r docker network rm
+    for image in $(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -e "^$registry/" -e "^$name-" -e ":$project\$"); do
+        docker image rm --force "$image"
+    done
+    # An image that was downloaded by its digest has no tag.
+    xargs -r -n 1 docker image rm --force < "$work/images"
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+set -E
+trap 'echo "Line $LINENO failed" >&2' ERR
+
+step() { printf '\n== %s\n' "$1"; }
+ui() { "$work/checkout/deploy/compose.sh" "$@" > "$work/output" 2>&1; }
+says() { grep -Fq -- "$1" "$work/output" || { echo "Missing: $1" >&2; exit 1; }; }
+refused() { # MESSAGE COMMAND...
+    local message=$1
+    shift
+    if ui "$@"; then echo "Not refused: $*" >&2; exit 1; fi
+    says "$message"
+}
+sql() {
+    docker exec "$project-database-1" psql -U bunnyui -d bunnyui -v ON_ERROR_STOP=1 -Atqc "$1"
+}
+is() { [[ $1 == "$2" ]] || { echo "Expected $2, and got $1" >&2; exit 1; }; }
+days() { sql 'SELECT days FROM message_retention'; }
+schema() { sql 'SELECT version_num FROM alembic_version'; }
+running() { docker ps --filter "label=com.docker.compose.project=$project" --format '{{.Label "com.docker.compose.service"}}' | sort | xargs; }
+installed() { sed -n "s/^$1=//p" "$BUNNY_UI_STATE_DIR/installed"; }
+saved() { sed -n 's/^Saved //p' "$work/output"; }
+digest() { docker buildx imagetools inspect "$registry/bunny-ui:$1" --format '{{.Manifest.Digest}}'; }
+# Run the last command that the installer named for going back.
+go_back() {
+    local command
+    command=$(sed -n 's/^.*version.* from before, run: //p' "$work/output" | tail -n 1)
+    [[ -n $command ]] || { echo 'No way back was named' >&2; exit 1; }
+    run_named "$command"
+}
+run_named() { (cd "$work/checkout" && bash -c "$1") > "$work/output" 2>&1; }
+reported() { sed -n "s/^$1=//p" "$work/report" | tail -n 1; }
+present() { git -C "$work/checkout" log -1 --format=%s; }
+at_stage() { grep -Fxq "stage=$1" "$BUNNY_UI_STATE_DIR/update"; }
+# An update runs in a session of its own, with everything that it started.
+kill_update() {
+    local run
+    for run in $(pgrep -f "$work/checkout/deploy/compose.sh update\$"); do
+        if [[ $(ps -o sid= -p "$run" | tr -d ' ') == "$run" ]]; then
+            pkill -KILL --session "$run"
+        else
+            kill -KILL "$run"
+        fi
+    done
+} 2>/dev/null
+# Save all data, and compare it later. Leave out what a running version and a request write:
+# times of last use, request counts, and measurements.
+save_data() {
+    local table excluded=()
+    for table in auth_session auth_rate maintenance_state rule_runtime storage_pressure storage_sample; do
+        excluded+=(--exclude-table-data="public.$table")
+    done
+    docker exec "$project-database-1" pg_dump -U bunnyui -d bunnyui --schema=public --data-only --inserts \
+        "${excluded[@]}" 2>/dev/null | grep '^INSERT' | LC_ALL=C sort > "$work/$1"
+}
+same_data() {
+    save_data now
+    diff "$work/data" "$work/now" | cut -c 1-300 | head -n 20 >&2
+    cmp "$work/data" "$work/now"
+}
+all='app connectors database publisher worker'
+# A docker command that notes what runs during a backup, and that can fail to list containers.
+mkdir "$work/bin"
+cat > "$work/bin/docker" <<EOT
+#!/usr/bin/env bash
+case " \$* " in
+    *' pg_dump '*) $(command -v docker) ps --filter label=com.docker.compose.project=$project \
+        --format '{{.Label "com.docker.compose.service"}}' > "$work/during-backup" ;;
+    *' ps --no-trunc '*) [[ ! -e $work/no-list ]] || exit 1 ;;
+esac
+exec $(command -v docker) "\$@"
+EOT
+chmod +x "$work/bin/docker"
+
+step 'Make a repository whose main branch is ahead of each release'
+git init --quiet --bare --initial-branch main "$work/origin"
+git -C "$work/origin" config uploadpack.allowAnySHA1InWant true
+git clone --quiet "$work/origin" "$work/source" 2>/dev/null
+mkdir "$work/source/publisher"
+cp -R -- "$here" "$work/source/deploy"
+printf 'FROM %s\n' "$name-app:1" > "$work/source/deploy/Dockerfile"
+printf 'FROM %s\n' "$name-publisher:1" > "$work/source/publisher/Dockerfile"
+# Each commit changes the installer, a Compose file, and a file that only it has.
+for commit in 1 2 3 4 5 6 7 8 9; do
+    echo "# Commit $commit" | tee -a "$work/source/deploy/compose.sh" >> "$work/source/deploy/compose.yaml"
+    echo "$commit" > "$work/source/only-$commit"
+    # One release brings another database image, and it is the one of version 0.1.6.
+    [[ $commit != 7 ]] || sed -i 's/postgres@sha256:[0-9a-f]*/postgres@sha256:d455254c50c665d80688ad9e17f061fcb1ce9c317a213ef8a3816022f10efd81/' \
+        "$work/source/deploy/compose.yaml"
+    git -C "$work/source" add --all
+    git -C "$work/source" commit --quiet --message "$commit"
+done
+git -C "$work/source" push --quiet origin main 2>/dev/null
+commit_of() { git -C "$work/source" log --format=%H --grep "^$1\$"; }
+
+step 'Make fictional releases'
+docker build --quiet --file "$here/Dockerfile" --tag "$name-app:1" "$here/.."
+docker build --quiet --tag "$name-publisher:1" "$here/../publisher"
+docker run --detach --name "$name" --publish "127.0.0.1:$registry_port:5000" "$registry_image" > /dev/null
+head=$(docker run --rm --entrypoint python "$name-app:1" -c \
+    'from bunnyui.storage.database import SCHEMA_REVISION; print(SCHEMA_REVISION)')
+# Each one is the checkout with one change, and with one more migration if it names SQL.
+make_version() { # VERSION SQL [SED_SCRIPT FILE]
+    local change='true' python=backend/src/bunnyui
+    if [[ -n $2 ]]; then
+        change="sed -i 's/^SCHEMA_REVISION = .*/SCHEMA_REVISION = \"29990101_$1\"/' $python/storage/database.py \
+ && printf '%s\n' 'from alembic import op' 'revision = \"29990101_$1\"' 'down_revision = \"$head\"' \
+ 'def upgrade():' '    op.execute(\"$2\")' > backend/migrations/versions/29990101_$1.py"
+    fi
+    [[ -z ${3:-} ]] || change+=" && sed -i '$3' $python/$4"
+    printf 'FROM %s\nUSER 0\nRUN %s\nUSER 10001:10001\n' "$name-app:1" "$change" |
+        docker build --quiet --tag "$name-app:$1" -
+}
+stops_role() { printf 's/^        if role == "migrate":/        if role == "%s": raise SystemExit(7)\\n&/' "$1"; }
+make_version 2 'ALTER TABLE message_retention ADD two integer'
+make_version 3 'SELECT 1 / 0'
+make_version 4 '' "$(stops_role restored)" runtime/cli.py
+make_version 5 'UPDATE message_retention SET days = 71' "$(stops_role app)" runtime/cli.py
+make_version 6 'UPDATE message_retention SET days = 72' "$(stops_role worker)" runtime/cli.py
+make_version 7 '' 's/^EVIDENCE_VERSION = .*/EVIDENCE_VERSION = 99/' storage/evidence_tables.py
+make_version 8 "SELECT pg_sleep(15)"
+for _ in {1..30}; do
+    if curl --silent --fail --output /dev/null "http://$registry/v2/"; then break; fi
+    sleep 1
+done
+publish() { # TAG VERSION PUBLISHER_COMMIT
+    local label=org.opencontainers.image
+    echo "FROM $name-app:$2" | docker build --quiet --label "$label.version=v0.9.$2" \
+        --label "$label.revision=$(commit_of "$2")" --tag "$registry/bunny-ui:$1" -
+    echo "FROM $name-publisher:1" | docker build --quiet --label "$label.version=v0.9.$2" \
+        --label "$label.revision=$(commit_of "$3")" --tag "$registry/bunny-ui-publisher:$1" -
+    docker push --quiet "$registry/bunny-ui:$1"
+    docker push --quiet "$registry/bunny-ui-publisher:$1"
+    for image in "$registry/bunny-ui" "$registry/bunny-ui-publisher"; do
+        docker buildx imagetools inspect "$image:$1" --format "$image@{{.Manifest.Digest}}" >> "$work/images"
+    done
+}
+for version in 1 2 3 4 5 6 7 8; do publish "$version" "$version" "$version"; done > /dev/null
+publish mixed 7 6 > /dev/null
+release() { # VERSION
+    docker buildx imagetools create --tag "$registry/bunny-ui:latest" "$registry/bunny-ui:$1"
+    docker buildx imagetools create --tag "$registry/bunny-ui-publisher:latest" "$registry/bunny-ui-publisher:$1"
+} > /dev/null 2>&1
+
+step 'The first start takes the chosen version and remembers it'
+# A clone without history, at the commit of the first release.
+git -C "$work/origin" branch first "$(commit_of 1)"
+git clone --quiet --depth 1 --branch first "file://$work/origin" "$work/checkout" 2>/dev/null
+git -C "$work/checkout" branch --quiet --move main
+release 1
+export BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID=observation-test
+BUNNY_UI_IMAGE=$registry/bunny-ui:1 BUNNY_UI_APP_PORT=$port ui up
+unset BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID
+is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
+is "$(running)" "$all"
+curl --silent --fail --output /dev/null --cookie-jar "$work/cookies" \
+    --header "Origin: http://127.0.0.1:$port" --header 'Content-Type: application/json' \
+    --data "{\"setup_token\": \"$(<"$BUNNY_UI_STATE_DIR/secrets/setup_token")\", \"username\": \"test-owner\", \"password\": \"fictional password\"}" \
+    "http://127.0.0.1:$port/api/v1/setup"
+signed_in() {
+    curl --silent --output /dev/null --write-out '%{http_code}' --cookie "$work/cookies" "http://127.0.0.1:$port/api/v1/auth/me"
+}
+sign_in() {
+    curl --silent --fail --output /dev/null --cookie-jar "$work/cookies" \
+        --header "Origin: http://127.0.0.1:$port" --header 'Content-Type: application/json' \
+        --data '{"username": "test-owner", "password": "fictional password"}' "http://127.0.0.1:$port/api/v1/auth/login"
+}
+is "$(signed_in)" 200
+
+step 'Restore only the data'
+sql 'UPDATE message_retention SET days = 41; UPDATE runtime_state SET transmissions_paused = false'
+epoch=$(sql 'SELECT epoch FROM runtime_state')
+ui backup
+first=$(saved)
+is "$(stat -c %a "$first")" 700
+cmp "$first/version" "$BUNNY_UI_STATE_DIR/installed"
+# A backup names its version too if the image of that version has to be downloaded first.
+cp "$BUNNY_UI_STATE_DIR/installed" "$work/installed"
+missing=$registry/bunny-ui@$(digest 8)
+sed -i "s|^app=.*|app=$missing|" "$BUNNY_UI_STATE_DIR/installed"
+docker image rm --force "$registry/bunny-ui:8" "$missing" > /dev/null 2>&1 || true
+if docker image inspect "$missing" > /dev/null 2>&1; then echo 'The image is still here' >&2; exit 1; fi
+ui backup
+is "$(sed -n 's/^app=//p' "$(saved)/version")" "$missing"
+cp "$work/installed" "$BUNNY_UI_STATE_DIR/installed"
+sql 'UPDATE message_retention SET days = 55'
+# An older installer did not record the version, and its containers still name it.
+rm "$BUNNY_UI_STATE_DIR/installed"
+ui restore "$first/database.dump"
+says 'Sign in again'
+is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
+is "$(days)" 41
+is "$(sql 'SELECT transmissions_paused FROM runtime_state')" t
+[[ $(sql 'SELECT epoch FROM runtime_state') != "$epoch" ]]
+is "$(signed_in)" 401
+# The dump has no rights, so the migration has to give them again.
+is "$(sql 'SET ROLE bunnyui_app; SELECT count(*) FROM auth_owner')" 1
+if sql 'SET ROLE bunnyui_worker; SELECT * FROM auth_owner' 2>/dev/null; then exit 1; fi
+is "$(running)" "$all"
+# The data from before the restore is safe too, and nothing arrives after it was saved.
+second=$(saved)
+HOME=$work/missing refused 'The backup of the present data failed' restore "$second"
+is "$(running)" "$all"
+is "$(days)" 41
+[[ ! -e $BUNNY_UI_STATE_DIR/restore-pending ]]
+PATH=$work/bin:$PATH ui restore "$second"
+is "$(cat "$work/during-backup")" database
+is "$(days)" 55
+ui restore "$first"
+is "$(days)" 41
+
+step 'An update changes the version, the files, and the schema, and keeps all data'
+release 2
+ui up
+says 'The version has not changed'
+is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
+sign_in
+update() { rm -f "$work/report"; DOCKER_HOST=${engine:-${DOCKER_HOST:-}} BUNNY_UI_REPORT=$work/report ui update < /dev/null; }
+settled() { # VERSION COMMIT
+    is "$(installed app)" "$registry/bunny-ui@$(digest "$1")"
+    is "$(docker inspect --format '{{.Config.Image}}' "$project-worker-1")" "$(installed app)"
+    is "$(running)" "$all"
+    is "$(present)" "$2"
+    is "$(git -C "$work/checkout" status --porcelain)" ''
+    is "$(signed_in)" 200
+    for file in update update.dump restore-pending; do [[ ! -e $BUNNY_UI_STATE_DIR/$file ]]; done
+}
+# Older installers left neither of these files.
+rm "$BUNNY_UI_STATE_DIR/settings" "$BUNNY_UI_STATE_DIR/installed"
+update
+settled 2 2
+is "$(cat "$BUNNY_UI_STATE_DIR/settings")" "BUNNY_UI_APP_PORT=$port"$'\n'BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID=observation-test
+is "$(tail -n 1 "$work/output")" 'BunnyUI now has version v0.9.2.'
+is "$(schema)" 29990101_2
+is "$(days)" 41
+before=$(saved)
+is "$(reported back)" "BUNNY_UI_STATE_DIR=$BUNNY_UI_STATE_DIR ./deploy/compose.sh restore $before"
+update
+says 'already has the newest version, v0.9.2'
+release 1
+update
+says 'stays on version v0.9.2, because v0.9.1 is older'
+settled 2 2
+
+step 'An older version does not touch newer data'
+BUNNY_UI_IMAGE=$registry/bunny-ui:1 refused 'newer version of BunnyUI than the one that you chose' up
+is "$(running)" "$all"
+
+step 'Return to the version and the data from before the update'
+# The old images are still here, so this needs no network.
+docker stop "$name" > /dev/null
+ui restore "$before"
+docker start "$name" > /dev/null
+is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
+is "$(schema)" "$head"
+is "$(days)" 41
+ui up
+is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
+sign_in
+save_data data
+
+step 'Nothing changes when a check fails'
+unchanged() { # MESSAGE
+    local started
+    started=$(docker inspect --format '{{.State.StartedAt}}' "$project-app-1")
+    if update; then echo "Not refused: $1" >&2; exit 1; fi
+    says "$1"
+    is "$(reported reason | grep -cF -- "$1")" 1
+    is "$(docker inspect --format '{{.State.StartedAt}}' "$project-app-1")" "$started"
+    [[ ! -e $BUNNY_UI_STATE_DIR/update ]]
+}
+release 3
+echo mine > "$work/checkout/only-3"
+unchanged 'A file that you changed or added is in the way'
+rm "$work/checkout/only-3"
+echo mine >> "$work/checkout/deploy/compose.yaml"
+unchanged 'A file that you changed or added is in the way'
+git -C "$work/checkout" checkout --quiet -- .
+git -C "$work/checkout" switch --quiet --create other
+unchanged 'This folder does not follow new versions'
+git -C "$work/checkout" switch --quiet main
+git -C "$work/checkout" commit --quiet --allow-empty --message own
+unchanged 'This folder has commits of its own'
+git -C "$work/checkout" reset --quiet --hard HEAD~1
+git -C "$work/checkout" remote set-url origin "file://$work/missing"
+unchanged 'Git could not get the new files'
+git -C "$work/checkout" remote set-url origin "file://$work/origin"
+BUNNY_UI_IMAGE=$registry/bunny-ui:mixed unchanged 'do not belong together'
+BUNNY_UI_IMAGE=$registry/bunny-ui:missing unchanged 'Docker could not get'
+engine=unix:///nonexistent unchanged 'Docker does not answer'
+touch "$work/no-list"
+PATH=$work/bin:$PATH unchanged 'BunnyUI could not be stopped'
+rm "$work/no-list"
+settled 1 2
+
+step 'A failed change of the database returns to the version from before'
+returned() { # VERSION CAUSE
+    local commit
+    commit=$(present)
+    release "$1"
+    if update; then echo "Version $1 was not refused" >&2; exit 1; fi
+    says "$2"
+    is "$(tail -n 1 "$work/output")" 'The update did not work. BunnyUI runs the version from before, with all its data.'
+    is "$(reported reason)" "$(tail -n 1 "$work/output")"
+    settled 1 "$commit"
+    is "$(schema)" "$head"
+    same_data
+}
+returned 3 'The change of the database failed'
+
+step 'An app that does not start returns to the version, the files, and the data from before'
+returned 5 'BunnyUI did not start'
+
+step 'A file of your own stays, also through a return'
+echo mine > "$work/checkout/notes"
+echo mine > "$work/checkout/only-1"
+commit=$(present)
+if update; then exit 1; fi
+is "$(present)" "$commit"
+is "$(cat "$work/checkout/notes" "$work/checkout/only-1")" $'mine\nmine'
+git -C "$work/checkout" checkout --quiet -- .
+rm "$work/checkout/notes"
+settled 1 "$commit"
+
+step 'After the radios started, nothing returns by itself'
+release 6
+if update; then exit 1; fi
+says 'The new version has started, but a part of it does not work'
+is "$(days)" 72
+is "$(sed -n 's/^stage=//p' "$BUNNY_UI_STATE_DIR/update")" 3
+back=$(reported back)
+run_named "$back"
+is "$(days)" 41
+is "$(running)" "$all"
+[[ ! -e $BUNNY_UI_STATE_DIR/update ]]
+sign_in
+settled 1 6
+save_data data
+
+step 'New evidence without a new schema is a change too'
+release 7
+# The network can end as soon as something has stopped.
+soon() { for _ in {1..6000}; do if at_stage 0 2>/dev/null; then break; fi; sleep 0.05; done; "$@"; }
+soon docker stop "$name" > /dev/null &
+stopping=$!
+# A start that waits for the update continues with the new version and the new settings.
+mv "$BUNNY_UI_STATE_DIR/settings" "$work/settings"
+soon "$work/checkout/deploy/compose.sh" up > "$work/waiting" 2>&1 &
+waiting=$!
+update
+wait "$stopping"
+wait "$waiting" || { cat "$work/waiting" >&2; exit 1; }
+grep -Fq 'The version has not changed' "$work/waiting"
+cmp "$work/settings" "$BUNNY_UI_STATE_DIR/settings"
+docker start "$name" > /dev/null
+settled 7 7
+is "$(docker inspect --format '{{.Config.Image}}' "$project-database-1" | cut -d : -f 2 | cut -c 1-8)" d455254c
+is "$(sql 'SELECT version, ready FROM evidence_state')" '99|t'
+ui restore "$(saved)"
+is "$(sql 'SELECT version, ready FROM evidence_state')" '2|t'
+sign_in
+settled 1 7
+save_data data
+
+step 'An update that is killed is finished by the next start'
+git -C "$work/checkout" fetch --quiet --unshallow
+# Kill everything as soon as a condition holds, as a power failure does.
+killed_when() { # CONDITION...
+    git -C "$work/checkout" reset --quiet --hard "$(commit_of 1)"
+    release 8
+    "$work/checkout/deploy/compose.sh" update > "$work/output" 2>&1 < /dev/null &
+    for _ in {1..3000}; do
+        if "$@" 2>/dev/null; then break; fi
+        sleep 0.05
+    done
+    "$@"
+    kill_update
+    wait "$!" 2>/dev/null || true
+    # Some may be stopping already.
+    while [[ -n $(running) ]]; do
+        docker ps --quiet --filter "label=com.docker.compose.project=$project" | xargs -r docker kill > /dev/null 2>&1 || true
+    done
+    for command in ps setup-token; do
+        ui "$command"
+        says 'An update was interrupted. To finish it, run:'
+    done
+}
+is_migrating() {
+    grep -q migrate <<< "$(docker ps --no-trunc --filter "label=com.docker.compose.project=$project" \
+        --filter label=com.docker.compose.oneoff=True --format '{{.Command}}')"
+}
+again_from_old() {
+    settled 8 8
+    is "$(days)" 41
+    ui restore "$(<"$BUNNY_UI_STATE_DIR/last-backup")"
+    sign_in
+    is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
+}
+killed_when at_stage 0
+ui up
+settled 1 1
+same_data
+killed_when at_stage 0
+ui update
+settled 8 8
+ui restore "$(<"$BUNNY_UI_STATE_DIR/last-backup")"
+sign_in
+killed_when at_stage 1
+backups=$(find "$HOME" -name database.dump | wc -l)
+ui up
+is "$(find "$HOME" -name database.dump | wc -l)" "$backups"
+again_from_old
+killed_when is_migrating
+ui update
+again_from_old
+killed_when at_stage 3
+ui up
+again_from_old
+# After that stage, BunnyUI can have received data, so another change needs a new backup.
+killed_when at_stage 3
+older=$(<"$BUNNY_UI_STATE_DIR/last-backup")
+docker start "$project-database-1" > /dev/null
+for _ in {1..60}; do if sql 'UPDATE evidence_state SET ready = false' 2>/dev/null; then break; fi; sleep 1; done
+is "$(sql 'SELECT ready FROM evidence_state')" f
+ui up
+says 'BunnyUI makes a backup first'
+[[ $(<"$BUNNY_UI_STATE_DIR/last-backup") != "$older" ]]
+echo "$older" > "$BUNNY_UI_STATE_DIR/last-backup"
+again_from_old
+
+step 'The button on the page runs the same update, and its helper finishes an interrupted one'
+# Stand-ins for systemd: this account gets no units.
+mkdir -p "$work/bin"
+for program in systemctl loginctl systemd-run; do
+    printf '#!/bin/sh\necho yes\n' > "$work/bin/$program"
+    chmod +x "$work/bin/$program"
+done
+old_path=$PATH
+# The button refuses a variable that an update could not know.
+export -n BUNNY_UI_TEST_PORT BUNNY_UI_TEST_REGISTRY_PORT
+export PATH=$work/bin:$PATH
+ui up --update-button
+# Ask from inside the app, which sees the directory of the button without the right to write.
+button() { # PYTHON
+    docker exec "$project-app-1" python -c "
+from pathlib import Path
+from bunnyui.runtime.updater_link import HostUpdater
+button = HostUpdater(Path('/run/bunnyui-updater'))
+$1"
+}
+has_button() { docker exec "$project-app-1" test -S /run/bunnyui-updater/socket; }
+press() {
+    has_button
+    rm -f "$BUNNY_UI_STATE_DIR/updater.last"
+    button 'button.start(); print(button.run().state)' > "$work/output"
+    says running
+    flock "$BUNNY_UI_STATE_DIR/updater.lock" true
+}
+if docker exec "$project-app-1" touch /run/bunnyui-updater/new 2>/dev/null; then exit 1; fi
+systemd-socket-activate --accept --inetd --listen="$BUNNY_UI_STATE_DIR/updater/socket" \
+    -E HOME -E PATH -E BUNNY_UI_STATE_DIR -E DOCKER_CONFIG -E GIT_CONFIG_GLOBAL \
+    "$work/checkout/deploy/compose.sh" update-helper 2> "$work/helper" &
+listener=$!
+until [[ -S $BUNNY_UI_STATE_DIR/updater/socket ]]; do sleep 0.1; done
+save_data data
+commit=$(present)
+release 5
+press
+is "$(button 'run = button.run(); print(run.state, run.returned, run.back)')" 'failed True None'
+settled 1 "$commit"
+same_data
+release 8
+press
+is "$(button 'print(button.run())')" None
+settled 8 8
+has_button
+is "$(days)" 41
+grep -Fq 'BunnyUI now has version v0.9.8.' "$work/helper"
+ui restore "$(<"$BUNNY_UI_STATE_DIR/last-backup")"
+sign_in
+killed_when at_stage 1
+ui update-helper finish
+is "$(button 'print(button.run())')" None
+again_from_old
+kill "$listener"; wait "$listener" 2>/dev/null || true; listener=
+# After a start that failed, the old containers still need the directory of the button.
+BUNNY_UI_IMAGE=$registry/bunny-ui:missing refused 'Docker could not get' up --update-button off
+docker restart "$project-app-1" > /dev/null
+ui up
+is "$(find "$HOME/.config" "$BUNNY_UI_STATE_DIR" -name 'bunny-ui-*' -o -name 'updater*')" ''
+if button 'button.start()' 2>/dev/null; then exit 1; fi
+settled 1 8
+PATH=$old_path
+
+step 'Files that are only partly new never start'
+killed_when at_stage 1
+git -C "$work/checkout" reset --quiet --hard "$(commit_of 1)"
+git -C "$work/source" show "$(commit_of 8):deploy/compose.yaml" > "$work/checkout/deploy/compose.yaml"
+echo 8 > "$work/checkout/only-8"
+touch "$work/checkout/.git/index.lock"
+refused 'To repair them, run: ' up
+is "$(running)" ''
+repair=$(sed -n 's/^.*To repair them, run: \(.*\)   Then repeat.*$/\1/p' "$work/output")
+run_named "$repair"
+ui up
+again_from_old
+git -C "$work/checkout" stash clear
+
+step 'A restore comes before an interrupted update, and replaces it'
+killed_when at_stage 1
+printf 'source=%s\n' "$first" > "$BUNNY_UI_STATE_DIR/restore-pending"
+for command in up update backup; do refused 'A restore did not finish' "$command"; done
+ui restore "$first"
+[[ ! -e $BUNNY_UI_STATE_DIR/update ]]
+sign_in
+is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
+
+step 'The first contract between an old installer and this one'
+# This is what an old installer does. Never change it, because installed copies cannot change.
+contract() { # FORMAT
+    docker stop "$project-app-1" "$project-worker-1" "$project-connectors-1" > /dev/null
+    docker pull --quiet "$registry/bunny-ui:2" > /dev/null
+    docker pull --quiet "$registry/bunny-ui-publisher:2" > /dev/null
+    cat > "$BUNNY_UI_STATE_DIR/update" <<EOT
+app=$registry/bunny-ui@$(digest 2)
+backup=$1
+commit=$(commit_of 2)
+format=$2
+from=$(commit_of 1)
+publisher=$(docker buildx imagetools inspect "$registry/bunny-ui-publisher:2" --format "$registry/bunny-ui-publisher@{{.Manifest.Digest}}")
+stage=1
+EOT
+    (
+        exec 9>"$BUNNY_UI_STATE_DIR/install.lock"
+        flock 9
+        ui up
+    )
+}
+ui backup
+newest=$(saved)
+git -C "$work/checkout" reset --quiet --hard "$(commit_of 2)"
+if contract "$newest" 2; then exit 1; fi
+says 'An installer of another version began an update'
+is "$(schema)" "$head"
+contract "$newest" 1
+is "$(schema)" 29990101_2
+[[ ! -e $BUNNY_UI_STATE_DIR/update ]]
+ui restore "$newest"
+
+step 'A start that another version fails names the way back'
+BUNNY_UI_IMAGE=$registry/bunny-ui:3 BUNNY_UI_REPORT=$work/report refused 'The change of the database failed, and BunnyUI is stopped' up
+is "$(schema)" "$head"
+is "$(running)" database
+go_back
+is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
+is "$(running)" "$all"
+docker stop "$project-app-1" > /dev/null
+python3 -c "
+import socket, time
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', $port)); s.listen(); time.sleep(900)" &
+listener=$!
+BUNNY_UI_IMAGE=$registry/bunny-ui:2 refused 'BunnyUI did not start' up
+is "$(schema)" 29990101_2
+is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
+cp "$work/output" "$work/failed-start"
+refused 'To continue with the newest version' up
+says 'To return to the version and the data from before'
+# Returning while the port is still taken restores the data, and settles the version.
+cp "$work/failed-start" "$work/output"
+if go_back; then exit 1; fi
+says 'The data is restored, but BunnyUI did not start'
+is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
+is "$(schema)" "$head"
+kill "$listener"; wait "$listener" 2>/dev/null || true; listener=
+ui up
+is "$(running)" "$all"
+
+step 'A file that is not a complete backup stops nothing'
+size=$(stat -c %s "$first/database.dump")
+head -c $((size - 5)) "$first/database.dump" > "$work/cut.dump"
+echo 'not a backup' > "$work/text"
+for file in cut.dump text; do refused 'cannot be read as a backup' restore "$work/$file"; done
+is "$(running)" "$all"
+
+step 'A restore that fails in the middle changes nothing'
+# The setting is one that the script of a backup changes, so this index works only here.
+sql "CREATE FUNCTION public.broken(a integer) RETURNS integer LANGUAGE plpgsql IMMUTABLE AS \$\$ BEGIN
+    IF current_setting('client_min_messages') = 'warning' THEN RAISE 'broken'; END IF; RETURN a; END \$\$;
+    CREATE TABLE public.broken (a integer); INSERT INTO public.broken VALUES (1);
+    CREATE INDEX broken_index ON public.broken (public.broken(a))"
+ui backup
+broken=$(saved)/database.dump
+sql 'DROP TABLE public.broken; DROP FUNCTION public.broken; UPDATE message_retention SET days = 62'
+refused 'A restore did not finish' restore "$broken"
+is "$(days)" 62
+is "$(running)" database
+for command in up update backup; do refused 'A restore did not finish' "$command"; done
+says "restore $broken"
+safety=$(sed -n 's/^backup=//p' "$BUNNY_UI_STATE_DIR/restore-pending")
+says "restore $safety"
+ui restore "$safety"
+is "$(days)" 62
+[[ ! -e $BUNNY_UI_STATE_DIR/restore-pending ]]
+
+step 'A failure after the new data is in place can be repeated'
+BUNNY_UI_IMAGE=$registry/bunny-ui:4 refused 'A restore did not finish' restore "$first/database.dump"
+is "$(days)" 41
+refused 'A restore did not finish' up
+safety=$(sed -n 's/^backup=//p' "$BUNNY_UI_STATE_DIR/restore-pending")
+ui restore "$first/database.dump"
+is "$(days)" 41
+is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
+ui restore "$safety"
+is "$(days)" 62
+
+step 'A local build returns as an image, or from its commit'
+ui up --build
+build=$(installed app)
+[[ $build == sha256:* ]]
+is "$(installed commit)" "$(git -C "$work/checkout" rev-parse HEAD)"
+ui backup
+local_backup=$(saved)
+refused 'This version was built on this computer' update
+git -C "$work/checkout" config user.name Test
+echo 'LABEL test=three' >> "$work/checkout/deploy/Dockerfile"
+git -C "$work/checkout" commit --quiet --all --message build
+ui up --build
+newer=$(installed app)
+[[ $newer == sha256:* && $newer != "$build" ]]
+ui restore "$local_backup"
+is "$(installed app)" "$build"
+BUNNY_UI_IMAGE=$newer BUNNY_UI_PUBLISHER_IMAGE=$(installed publisher) ui up
+is "$(installed app)" "$newer"
+docker image rm --force "bunny-ui-app-kept:$project" "$build" > /dev/null
+refused 'Check out that commit' restore "$local_backup"
+git -C "$work/checkout" reset --quiet --hard "$(sed -n 's/^commit=//p' "$local_backup/version")"
+ui restore "$local_backup"
+is "$(running)" "$all"
+# A chosen release replaces a local build, with the same checks.
+BUNNY_UI_IMAGE=$registry/bunny-ui:8 ui update
+is "$(installed app)" "$registry/bunny-ui@$(digest 8)"
+
+step 'After a stop, the version stays, and lost data is not replaced by an empty database'
+ui down
+ui up
+is "$(days)" 62
+ui down --volumes
+refused 'The database of this installation is missing' up
+printf '\nAll checks passed.\n'

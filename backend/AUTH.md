@@ -60,7 +60,7 @@ The recovery transaction either replaces the password and revokes credentials to
 
 Never put a password in a command argument or an environment variable. For unattended use, write the password on two lines to the standard input of the command.
 
-Restoring a backup is a separate operation. Its finalization step also revokes all sessions and API credentials, but it keeps the password from the backup.
+Restoring a backup, with `./deploy/compose.sh restore` or the fixture, is a separate operation. Its finalization step also revokes all sessions and API credentials, but it keeps the password from the backup.
 
 ## Request diagnostics
 
