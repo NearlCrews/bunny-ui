@@ -22,11 +22,13 @@ from bunnyui.storage.command_codec import decode_request, encode_request
 from bunnyui.storage.command_submission import MAX_WAITING_CLIENT
 from bunnyui.storage.command_tables import CommandTextRow
 from bunnyui.storage.virtual_node_tables import VirtualNodeRow
+from bunnyui_meshtastic.client_messages import sent_message
 from bunnyui_meshtastic.command_wire import encode_command
 from bunnyui_meshtastic.generated.meshtastic import mesh_pb2, portnums_pb2, telemetry_pb2
 from sqlalchemy import func, select, text
 
 from backend.tests.commands.test_command_domain import (
+    NOW,
     TARGET_ID,
     evidence,
     pacing,
@@ -149,6 +151,16 @@ def test_the_packet_keeps_what_the_app_asked_for() -> None:
     assert packet.decoded.payload.decode() == SECRET
     assert (packet.decoded.reply_id, packet.decoded.emoji) == (91, 0)
     assert not packet.decoded.want_response
+
+
+def test_apps_never_see_the_recipients_key_as_the_key_of_their_own_radio() -> None:
+    command, _ = send(
+        queued(direct_text(client=client(pki_encrypted=True, target_key="ab" * 32))),
+        packet_id=4001,
+    )
+    shown = mesh_pb2.FromRadio.FromString(sent_message(encode_command(command), 0x1234, NOW))
+    assert getattr(shown.packet, "from") == 0x1234
+    assert (shown.packet.pki_encrypted, shown.packet.public_key) == (True, b"")
 
 
 def test_the_longest_message_still_fits_one_frame() -> None:

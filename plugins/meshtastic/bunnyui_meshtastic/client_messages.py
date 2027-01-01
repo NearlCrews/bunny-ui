@@ -81,6 +81,9 @@ def sent_message(payload: bytes, own_node: int, at: datetime) -> bytes:
     """Show a message that BunnyUI just sent, as a packet from the radio's own node."""
     result = mesh_pb2.FromRadio(packet=mesh_pb2.ToRadio.FromString(payload).packet)
     setattr(result.packet, "from", own_node)
+    # Toward the radio this is the key of the recipient. An app reads it as the key of the
+    # sender, and would report a key mismatch for the person's own radio.
+    result.packet.ClearField("public_key")
     result.packet.rx_time = int(at.timestamp())
     result.packet.hop_start = result.packet.hop_limit
     result.packet.transport_mechanism = mesh_pb2.MeshPacket.TRANSPORT_INTERNAL

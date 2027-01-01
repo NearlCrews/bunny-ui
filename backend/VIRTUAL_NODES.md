@@ -52,6 +52,7 @@ A full cache of 250 messages holds at most 66 KB of packet data. A new app recei
 
 - The radio's configuration, channels, and nodes, without the [redacted fields](../docs/architecture/virtual-node.md#secrets-in-the-configuration-replay). The snapshot comes from the last complete configuration of the radio and from later packets. A new app never causes a new configuration request to the radio.
 - Each packet that the radio receives, and each message that another app sends, exactly once.
+- A message that BunnyUI or another app sends, as a packet from the radio's own node and without the public key of its recipient. An app would take that key for the radio's own key and report a mismatch.
 - A notice when the radio disconnects and when it returns, when a message is refused, and when BunnyUI cannot tell whether a message left the radio.
 
 An app receives queue and routing results on the connection that sent the message. If that connection ends, a later connection can still see the usual message history. It starts with its own queue and routing results.
