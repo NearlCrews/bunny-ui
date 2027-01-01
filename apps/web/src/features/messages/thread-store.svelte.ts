@@ -26,6 +26,7 @@ import { newAttempt, type SendAttempt } from "./draft";
 import { conversationTitle } from "./labels";
 import {
   covers,
+  type DeletedCopyTarget,
   fromPages,
   indexById,
   isNew,
@@ -55,7 +56,7 @@ export interface CreateThreadStoreOptions {
   reactions: () => Record<string, SendAttempt>;
   scrollTops?: () => Record<string, number>;
   onchanged: (conversation: Conversation) => void;
-  ondeleted: () => void;
+  ondeleted: (target: DeletedCopyTarget) => void;
   onexpired: () => void;
 }
 
@@ -98,7 +99,8 @@ export function createThreadStore(
   let reactionErrors = $state.raw<Record<string, string>>({});
   let highlightedId = $state<string | null>(null);
 
-  let replacing = false;
+  let replaceController: AbortController | null = null;
+  let jumpSerial = 0;
   let depth = 1;
   let loadedEarlier = false;
   let reading = 0;
@@ -211,11 +213,12 @@ export function createThreadStore(
 
   /** Show another part of the conversation. Messages between two parts are never missing. */
   async function replaceWith(part?: MessagePageOptions): Promise<boolean> {
-    if (replacing) return false;
-    replacing = true;
+    replaceController?.abort();
+    const controller = new AbortController();
+    replaceController = controller;
     try {
-      const page = await messagesApi.page(own, part);
-      if (disposed) return false;
+      const page = await messagesApi.page(own, part, controller.signal);
+      if (disposed || controller.signal.aborted) return false;
       state = fromPages(page.messages, page.next_before, null, page.next_after);
       conversation = withRead(
         page.conversation,
@@ -228,10 +231,10 @@ export function createThreadStore(
       options.onchanged(conversation);
       return true;
     } catch (failure) {
-      if (!disposed) error = fail(failure);
+      if (!disposed && !controller.signal.aborted) error = fail(failure);
       return false;
     } finally {
-      replacing = false;
+      if (replaceController === controller) replaceController = null;
     }
   }
 
@@ -670,15 +673,27 @@ export function createThreadStore(
     await messagesApi.deleteMessage(target.id, key);
     if (state) state = withoutText(state, target.id);
     status = "Message text deleted.";
-    options.ondeleted();
+    options.ondeleted({
+      kind: "message",
+      id: target.id,
+      textState: "deleted",
+      conversationId: own,
+      sequence: target.sequence,
+    });
     refresh.requestPriority("all");
     return true;
   }
 
   async function jumpTo(messageId: string): Promise<boolean> {
-    const available = byId.has(messageId) || (await loadAround(messageId));
-    if (!available) return false;
+    const token = ++jumpSerial;
+    if (byId.has(messageId)) {
+      replaceController?.abort();
+    } else if (!(await loadAround(messageId))) {
+      return false;
+    }
+    if (disposed || token !== jumpSerial) return false;
     await tick();
+    if (disposed || token !== jumpSerial) return false;
     const element = document.getElementById(`msg-${messageId}`);
     if (!element) return false;
     const reduced = window.matchMedia(
@@ -713,6 +728,8 @@ export function createThreadStore(
   function dispose(): void {
     saveScrollPosition();
     disposed = true;
+    replaceController?.abort();
+    replaceController = null;
     stopRefreshRequests();
     refresh.dispose();
     sendersRefresh.dispose();

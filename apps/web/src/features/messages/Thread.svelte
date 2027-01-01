@@ -34,6 +34,7 @@
     textLabel,
   } from "./labels";
   import MessageList from "./MessageList.svelte";
+  import type { DeletedCopyTarget } from "./thread";
   import { createThreadStore } from "./thread-store.svelte";
   import type { SearchBridge } from "./thread-store-types";
   import { provideThreadView } from "./thread-view.svelte";
@@ -43,6 +44,7 @@
     conversationId,
     snapshot,
     messageRevision = 0,
+    deletedRevision = 0,
     canSend,
     isAdmin,
     canTurnOn,
@@ -52,12 +54,14 @@
     drafts = $bindable(),
     reactions = $bindable(),
     onchanged,
+    onclear,
     ondeleted,
     onexpired,
   }: {
     conversationId: string;
     snapshot: Snapshot | null;
     messageRevision?: number;
+    deletedRevision?: number;
     canSend: boolean;
     isAdmin: boolean;
     /** This person can end the pause of all sending. */
@@ -69,8 +73,9 @@
     drafts: MessageDrafts;
     reactions: Record<string, SendAttempt>;
     onchanged: (conversation: Conversation) => void;
+    onclear?: (target: DeletedCopyTarget) => void;
     /** The list shows the newest text, so it has to be read again. */
-    ondeleted: () => void;
+    ondeleted: (target: DeletedCopyTarget) => void;
     onexpired: () => void;
   } = $props();
 
@@ -84,7 +89,7 @@
     reactions: () => reactions,
     scrollTops: () => scrollTops ?? {},
     onchanged: (next) => onchanged(next),
-    ondeleted: () => ondeleted(),
+    ondeleted: (target) => ondeleted(target),
     onexpired: () => onexpired(),
   });
 
@@ -115,6 +120,29 @@
   const messageChanges = createMessageChangeTracker(
     untrack(() => messageRevision),
   );
+  let seenDeleted = untrack(() => deletedRevision);
+  $effect(() => {
+    if (deletedRevision !== seenDeleted) {
+      seenDeleted = deletedRevision;
+      untrack(() => store.reload(true));
+    }
+  });
+  $effect(() => {
+    const shown = store.shown;
+    untrack(() => {
+      for (const item of shown) {
+        if (item.text === null && item.text_state !== "stored") {
+          onclear?.({
+            kind: "message",
+            id: item.id,
+            textState: item.text_state,
+            conversationId: own,
+            sequence: item.sequence,
+          });
+        }
+      }
+    });
+  });
   $effect(() => {
     if (messageChanges.check(snapshot?.messages_cursor, messageRevision))
       untrack(() => store.refreshBackground());
@@ -456,7 +484,7 @@
             if (next) {
               store.setConversation(next);
               onchanged(next);
-            } else ondeleted();
+            } else ondeleted({ kind: "conversation", conversationId: own });
             store.reload(next === null);
           }}
           onfailed={store.fail}

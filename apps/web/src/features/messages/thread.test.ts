@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type {
   Conversation,
+  ConversationList,
   Message,
   MessagePage,
 } from "../../shared/messages-api";
+import type { MessageSearchHit } from "../../shared/messages-search-api";
+import { emptyDraft, type MessageDrafts } from "./draft";
 import {
+  applyMarkAllRead,
+  clearDeletedCopies,
   covers,
   fromPages,
   isNew,
@@ -294,5 +299,199 @@ describe("a conversation's messages", () => {
       conv("e", null),
     ]);
     expect(sorted.map((item) => item.id)).toEqual(["c", "d", "b", "e", "a"]);
+  });
+
+  it("clears all copies of a deleted or expired message across thread, drafts, conversation list, and search hits", () => {
+    const parent = message(1, { text: "Secret ridge note" });
+    const reply = message(2, {
+      answers_packet: true,
+      reply_to: "message-1",
+      text: "Noted your message",
+      reply_preview: {
+        id: "message-1",
+        sender: parent.sender,
+        outgoing: false,
+        at: parent.at,
+        text: "Secret ridge note",
+        text_state: "stored",
+      },
+    });
+    const thread = fromPages([reply, parent], null);
+    const drafts: MessageDrafts = {
+      "conv-1": {
+        ...emptyDraft(),
+        text: "My reply",
+        replyTo: {
+          id: "message-1",
+          name: "Fictional Ridge",
+          snippet: "Secret ridge note",
+          textState: "stored",
+        },
+      },
+      "conv-2": {
+        ...emptyDraft(),
+        text: "Other draft",
+        replyTo: {
+          id: "message-9",
+          name: "Other",
+          snippet: "Keep this snippet",
+          textState: "stored",
+        },
+      },
+    };
+    const conversations: Conversation[] = [
+      {
+        id: "conv-1",
+        latest_sequence: 1,
+        latest: {
+          sender: parent.sender,
+          outgoing: false,
+          origin: "radio",
+          text: "Secret ridge note",
+          text_state: "stored",
+        },
+      } as Conversation,
+      {
+        id: "conv-2",
+        latest_sequence: 9,
+        latest: {
+          sender: parent.sender,
+          outgoing: false,
+          origin: "radio",
+          text: "Keep this preview",
+          text_state: "stored",
+        },
+      } as Conversation,
+    ];
+    const hits: MessageSearchHit[] = [
+      {
+        conversation_id: "conv-1",
+        conversation_kind: "channel",
+        conversation_channel: "Trail",
+        conversation_everyone: false,
+        conversation_nodes: [],
+        message: parent,
+      },
+      {
+        conversation_id: "conv-1",
+        conversation_kind: "channel",
+        conversation_channel: "Trail",
+        conversation_everyone: false,
+        conversation_nodes: [],
+        message: reply,
+      },
+    ];
+
+    const single = clearDeletedCopies(
+      { thread, drafts, conversations, hits },
+      {
+        kind: "message",
+        id: "message-1",
+        textState: "expired",
+        conversationId: "conv-1",
+        sequence: 1,
+      },
+    );
+
+    expect(single.thread?.messages[0]).toMatchObject({
+      text: null,
+      text_state: "expired",
+    });
+    expect(single.thread?.messages[1]?.reply_preview).toMatchObject({
+      id: "message-1",
+      text: null,
+      text_state: "expired",
+    });
+    // Draft keeps replyTo.id so replying stays possible, while snippet is cleared.
+    expect(single.drafts?.["conv-1"]?.replyTo).toEqual({
+      id: "message-1",
+      name: "Fictional Ridge",
+      snippet: "",
+      textState: "expired",
+    });
+    expect(single.drafts?.["conv-2"]?.replyTo?.snippet).toBe(
+      "Keep this snippet",
+    );
+    expect(single.conversations?.[0]?.latest).toMatchObject({
+      text: null,
+      text_state: "expired",
+    });
+    expect(single.conversations?.[1]?.latest?.text).toBe("Keep this preview");
+    expect(single.hits).toHaveLength(1);
+    expect(single.hits?.[0]?.message.id).toBe("message-2");
+    expect(single.hits?.[0]?.message.reply_preview).toMatchObject({
+      id: "message-1",
+      text: null,
+      text_state: "expired",
+    });
+
+    // Clearing one conversation clears its drafts, list preview, and hits, leaving others intact.
+    const oneConv = clearDeletedCopies(
+      { thread, drafts, conversations, hits },
+      { kind: "conversation", conversationId: "conv-1" },
+    );
+    expect(oneConv.drafts?.["conv-1"]?.replyTo?.snippet).toBe("");
+    expect(oneConv.drafts?.["conv-1"]?.replyTo?.id).toBe("message-1");
+    expect(oneConv.drafts?.["conv-2"]?.replyTo?.snippet).toBe(
+      "Keep this snippet",
+    );
+    expect(oneConv.conversations?.[0]?.latest?.text).toBeNull();
+    expect(oneConv.conversations?.[1]?.latest?.text).toBe("Keep this preview");
+    expect(oneConv.hits).toHaveLength(0);
+
+    // Clearing all conversations clears drafts for closed conversations too.
+    const all = clearDeletedCopies(
+      { thread, drafts, conversations, hits },
+      { kind: "all" },
+    );
+    expect(all.drafts?.["conv-1"]?.replyTo?.snippet).toBe("");
+    expect(all.drafts?.["conv-2"]?.replyTo?.snippet).toBe("");
+    expect(all.drafts?.["conv-2"]?.replyTo?.id).toBe("message-9");
+    expect(all.conversations?.[0]?.latest?.text).toBeNull();
+    expect(all.conversations?.[1]?.latest?.text).toBeNull();
+    expect(all.hits).toHaveLength(0);
+  });
+
+  it("subtracts only actually cleared unread counts when marking all read", () => {
+    const list = {
+      unread_total: 5,
+      max_sequence: 50,
+      conversations: [
+        {
+          id: "c1",
+          latest_sequence: 40,
+          read_sequence: 38,
+          unread: 2,
+          peer_wrote_last: true,
+          unread_replies_to_own: 1,
+        },
+        {
+          id: "c2",
+          latest_sequence: 55,
+          read_sequence: 47,
+          unread: 3,
+          peer_wrote_last: true,
+          unread_replies_to_own: 0,
+        },
+      ],
+    } as unknown as ConversationList;
+
+    const partial = applyMarkAllRead(list, 50);
+    expect(partial.remaining).toBe(3);
+    expect(partial.list.unread_total).toBe(3);
+    expect(partial.list.conversations[0]).toMatchObject({
+      read_sequence: 40,
+      unread: 0,
+      peer_wrote_last: false,
+      unread_replies_to_own: 0,
+    });
+    expect(partial.list.conversations[1]).toMatchObject({
+      read_sequence: 47,
+      unread: 3,
+    });
+
+    const complete = applyMarkAllRead(list, 55);
+    expect(complete.remaining).toBe(0);
+    expect(complete.list.unread_total).toBe(0);
   });
 });

@@ -29,7 +29,6 @@ export interface SearchBridge {
   stepPrev(): void;
   stepNext(): void;
   clearJump?(nonce: number): void;
-  pruneDeleted?(messages: readonly Message[]): void;
 }
 
 /** Per-thread permissions, sending info, and row actions shared by every row in a conversation. */
