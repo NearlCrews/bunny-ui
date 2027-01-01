@@ -479,6 +479,8 @@ if not sent or os.waitpid(pid, 0)[1] == 0:
     sys.exit("The command was not interrupted")
 EOT
     }
+    # From here on, the containers name their image by its digest.
+    ui up
     touch "$work/slow"
     for how in key window TERM; do
         for command in restore up; do
@@ -748,6 +750,7 @@ part_repair() {
     # The moment before: the copy exists, and the new journal does not.
     cp "$work/first-journal" "$BUNNY_UI_STATE_DIR/update.first"
     refused "$way" up
+    if grep -q 'just before this update' "$work/output"; then exit 1; fi
     still_open
     kill_when at_stage 1
     is "$(<"$BUNNY_UI_STATE_DIR/last-backup")" "$oldest"

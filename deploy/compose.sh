@@ -1003,6 +1003,9 @@ load_journal() {
     if [[ -e $state/update.first ]] && grep -Fxq stage=0 "$state/update"; then
         put_back_journal
         drop_copy
+    elif cmp --silent -- "$state/update.first" "$state/update"; then
+        # That update was cut off before it began.
+        rm -f -- "$state/update.first"
     fi
     [[ ! -e $state/update ]] || read_values "$state/update" journal
 }
