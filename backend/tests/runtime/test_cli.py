@@ -136,6 +136,7 @@ def server_options(monkeypatch: pytest.MonkeyPatch, config: Config) -> dict[str,
             movements=None,
             radio_setup=None,
             updates=None,
+            web_name=None,
         )
 
     def application(*_services: object, **_options: object) -> object:

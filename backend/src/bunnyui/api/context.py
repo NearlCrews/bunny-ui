@@ -28,6 +28,7 @@ from bunnyui.services.sources import SourceService
 from bunnyui.services.updates import UpdateService
 from bunnyui.services.virtual_nodes import VirtualNodeService
 from bunnyui.services.weather import WeatherService
+from bunnyui.services.web_name import WebNameService
 from bunnyui.services.workspace_pages import WorkspacePageService
 from fastapi import Depends, Request, Security
 from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
@@ -67,6 +68,7 @@ class Context:
     fleet: FleetService | None = None
     owner_management: OwnerService | None = None
     updates: UpdateService | None = None
+    web_name: WebNameService | None = None
 
     def principal(
         self,

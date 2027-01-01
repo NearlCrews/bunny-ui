@@ -4,7 +4,7 @@ Status: engineering defaults, December 23, 2026. These rules make the [architect
 
 ## Processes and the path between them
 
-PostgreSQL is the only channel between the app, worker, and connectors. Each of them has its own [database account](access-model.md#database-accounts). The publisher has none, and speaks only to the connectors over a private socket. The optional finder has none either, and answers only the app over a private socket of its own. `NOTIFY` is a wakeup, and every consumer also polls, by default once per second.
+PostgreSQL is the only channel between the app, worker, and connectors. Each of them has its own [database account](access-model.md#database-accounts). The publisher has none. It speaks to the connectors over a private socket, and passes browsers to the app over another one. The optional finder has none either, and answers only the app over a private socket of its own. `NOTIFY` is a wakeup, and every consumer also polls, by default once per second.
 
 | Role | Instances | Owns |
 | --- | --- | --- |
@@ -15,12 +15,12 @@ PostgreSQL is the only channel between the app, worker, and connectors. Each of 
 | Connector supervisor | One local connector service currently | Starting, stopping, and fencing admitted direct and MQTT processes, plus saved MQTT checks |
 | Source process | One per admitted source | The observation connection, safe local radio verification where applicable, bounded metadata collection, and source-scoped access to the shared private spool; the command queue of its radio, and the redacted snapshot for virtual nodes |
 | Virtual-node session service (started by the connector supervisor) | One, only while a virtual node is on | Every app port and app session, including apps that connect through a name. See the [virtual node guide](../../backend/VIRTUAL_NODES.md) |
-| Publication keeper (in the connectors) | One, fenced by a file lock | The stored Tailscale token, the calls to the Tailscale API, and the plan for the publisher. See the [publication guide](../../backend/PUBLICATIONS.md) |
+| Publication keeper (in the connectors) | One, fenced by a file lock | The stored Tailscale token, the calls to the Tailscale API, and the plan for the publisher, also for the [web name](../../backend/WEB_NAME.md). See the [publication guide](../../backend/PUBLICATIONS.md) |
 | Model sender (in the connectors) | Two threads that send, and one that checks the key and ends lost requests | The provider key and the stored requests to a model. See the [analysis guide](../../backend/ANALYSIS.md) |
 | Weather keeper (in the connectors) | One thread | The requests for weather |
 | Radio check (in the connectors) | Two processes at most, started by the connector supervisor | Reading the name and the ID of one radio that a person picked, and pairing it over Bluetooth. See [adding a radio](../design/features/adding-a-radio.md) |
 | Finder (optional, in its own container on the host network) | One | The names of the radios that are present, only when an administrator asks. It opens none and has no database access |
-| Publisher (optional, a Go program in its own container) | One | One Tailscale device for each published name, with its private key. No database access |
+| Publisher (optional, a Go program in its own container) | One | One Tailscale device for each published name and for the [web page](../../backend/WEB_NAME.md), with its private key and certificate. No database access |
 
 For [scheduled summaries](../design/features/scheduled-summaries.md) in milestone 6b, the app
 claims due schedules with a row lock and prepares the permitted evidence. The model sender
@@ -148,7 +148,7 @@ Deleting rows makes space reusable after vacuum; it does not directly return the
 ## Configuration, upgrades, and rollback
 
 - Environment variables and mounted secret files hold bootstrap values only: database connection, master key pair, independent retry and observation fingerprint keys, listen address,
-  trusted proxy addresses, device mappings, and the directory that is shared with the publisher.
+  trusted proxy addresses, device mappings, and the directories that are shared with the publisher.
 - Everything editable through the API lives in PostgreSQL with revisions. No setting has two writable homes.
 - A one-shot `migrate` service runs Alembic under an advisory lock before the other services start. It then gives each database account its password and exactly the rights in the list, also on an existing installation.
 - Each process checks the schema revision at startup and before claiming work. It stays not ready on a mismatch.

@@ -8,7 +8,7 @@ Start with the [user guide](user-guide/README.md) or the [quick start for your o
 - [Meshtastic MQTT](../backend/MQTT.md), [direct radios](../backend/DIRECT.md), and [MeshCore sources](../backend/MESHCORE.md)
 - [Radio management user guide](user-guide/radio-management.md) and [feature design](design/features/radio-management.md)
 - [Radio commands](../backend/COMMANDS.md), [rules](../backend/RULES.md), and [messages](../backend/MESSAGES.md)
-- [Meshtastic virtual nodes](../backend/VIRTUAL_NODES.md) and [Tailscale publication](../backend/PUBLICATIONS.md)
+- [Meshtastic virtual nodes](../backend/VIRTUAL_NODES.md) [Tailscale publication](../backend/PUBLICATIONS.md), and [the web page in Tailscale](../backend/WEB_NAME.md)
 - [Mesh analysis and weather](../backend/ANALYSIS.md) and [history and retention](../backend/HISTORY.md)
 
 ## Integrate and contribute

@@ -17,6 +17,7 @@ from bunnyui.domain.setting_forms import REASONS
 from bunnyui.domain.sources import SourceError
 from bunnyui.domain.updates import UpdateError
 from bunnyui.domain.virtual_nodes import VirtualNodeError
+from bunnyui.domain.web_name import WebNameError
 from bunnyui.domain.workspace import (
     DetailHistoryExpired,
     InvalidWorkspaceFilter,
@@ -484,6 +485,11 @@ DETAILS = {
     ),
     "update_running": "An update is running already.",
     "update_wait": "The last update started less than 10 minutes ago. Wait, and then try again.",
+    # The name of the web page on the tailnet.
+    "web_name_not_ready": "The address in your Tailscale network is not ready yet.",
+    "web_name_removing": "BunnyUI is still leaving Tailscale. Wait a moment, and try again.",
+    "web_name_unavailable": "This BunnyUI was started without its Tailscale part.",
+    "web_name_used": "A radio already uses this name. Choose a different name.",
     "search_timed_out": "Search took too long. Narrow your words or choose a shorter time range.",
 }
 
@@ -586,6 +592,10 @@ def install_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(UpdateError)
     async def update_error(request: Request, error: UpdateError) -> JSONResponse:
+        return problem(request, error.status, error.code)
+
+    @app.exception_handler(WebNameError)
+    async def web_name_error(request: Request, error: WebNameError) -> JSONResponse:
         return problem(request, error.status, error.code)
 
     @app.exception_handler(IdentityError)

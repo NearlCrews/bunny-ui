@@ -122,6 +122,7 @@ def run_role(role: str, config: Config, *, password_file: str | None = None) -> 
                 movement_service=services.movements,
                 radio_setup_service=services.radio_setup,
                 update_service=services.updates,
+                web_name_service=services.web_name,
                 workspace_page_service=services.workspace_pages,
                 fleet_service=services.fleet,
                 owner_management_service=services.owner_management,

@@ -9,6 +9,7 @@ from bunnyui.runtime.config import Config, ConfigError, read_secret_file
 from bunnyui.runtime.finder_link import SocketFinder
 from bunnyui.runtime.github_releases import GitHubReleases
 from bunnyui.runtime.open_meteo import OpenMeteoTowns
+from bunnyui.runtime.qr_code import draw_qr_code
 from bunnyui.runtime.source_providers import SourceProviderRegistry, default_source_providers
 from bunnyui.runtime.text_patterns import Re2Patterns
 from bunnyui.runtime.updater_link import HostUpdater
@@ -36,6 +37,7 @@ from bunnyui.services.sources import SourceService
 from bunnyui.services.updates import UpdateService
 from bunnyui.services.virtual_nodes import VirtualNodeService
 from bunnyui.services.weather import WeatherService
+from bunnyui.services.web_name import WebNameService
 from bunnyui.services.workspace_pages import WorkspacePageService
 from bunnyui.storage.analysis_runs import PostgresAnalysisRepository
 from bunnyui.storage.analytics import PostgresAnalyticsRepository
@@ -58,6 +60,7 @@ from bunnyui.storage.sources import PostgresSourceRepository
 from bunnyui.storage.updates import PostgresUpdateRepository
 from bunnyui.storage.virtual_nodes import PostgresVirtualNodeRepository
 from bunnyui.storage.weather import PostgresWeatherRepository
+from bunnyui.storage.web_name import PostgresWebNameRepository
 from bunnyui.storage.workspace_pages import PostgresWorkspacePageRepository
 from bunnyui_fixture import FixtureAdapter
 from bunnyui_fixture.weather import AuthoredTowns
@@ -91,6 +94,7 @@ class Services:
     movements: MovementService
     radio_setup: RadioSetupService
     updates: UpdateService
+    web_name: WebNameService
     source_providers: SourceProviderRegistry = field(default_factory=default_source_providers)
 
 
@@ -170,6 +174,11 @@ def compose(config: Config, database: Database) -> Services:
             command=config.update_command,
             updater=HostUpdater(config.updater_dir) if config.updater_dir is not None else None,
             log=config.update_log,
+        ),
+        web_name=WebNameService(
+            PostgresWebNameRepository(database),
+            draw_qr_code,
+            available=config.web_dir is not None,
         ),
         source_providers=source_providers,
     )

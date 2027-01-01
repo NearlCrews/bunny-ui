@@ -29,9 +29,11 @@ from bunnyui.runtime.config import Config, ConfigError
 from bunnyui.runtime.source_supervisor import secret_opener, source_process_lock
 from bunnyui.runtime.tailscale_api import TailscaleApi, TailscaleError
 from bunnyui.runtime.virtual_node_link import control_path, same_user
+from bunnyui.runtime.web_name_keeper import WebNameKeeper
 from bunnyui.services.publications import ACCESS_KEY_BINDING
 from bunnyui.storage.database import Database
 from bunnyui.storage.publications import PostgresPublicationRepository
+from bunnyui.storage.web_name import PostgresWebNameRepository
 from sqlalchemy.exc import SQLAlchemyError
 
 LOCK_NAME = "publications"
@@ -94,9 +96,10 @@ class Keeper:
         open_key: Callable[[SealedAccessKey], str],
         api: Callable[[str], TailscaleApi] = TailscaleApi,
         clock: Callable[[], datetime] = utc_now,
+        web: WebNameKeeper | None = None,
     ) -> None:
         self._runtime, self._open_key, self._api = runtime, open_key, api
-        self._clock = clock
+        self._clock, self._web = clock, web
         self._publisher: asyncio.StreamWriter | None = None
         self._reports: dict[str, NameReport] = {}
         self._told: object = None
@@ -130,11 +133,14 @@ class Keeper:
                     line = await reader.readline()
                 if not line or self._publisher is not writer:
                     return
-                names = cast(list[dict[str, Any]], json.loads(line)["names"])
+                message = cast(dict[str, Any], json.loads(line))
+                names = cast(list[dict[str, Any]], message["names"])
                 self._reports = {item.id: item for item in map(NameReport.read, names)}
                 for report in self._reports.values():
                     if report.key_received == self._plan.epoch:
                         self._keyed[report.id] = report.revision
+                if self._web is not None:
+                    self._web.read(message.get("web"))
                 self.changed.set()
         except OSError, ValueError, KeyError, TypeError, AttributeError:
             return
@@ -142,6 +148,8 @@ class Keeper:
             writer.close()
             if self._publisher is writer:
                 self._publisher, self._reports = None, {}
+                if self._web is not None:
+                    self._web.lost()
                 self.changed.set()
 
     def _send(self, message: dict[str, object]) -> bool:
@@ -171,18 +179,23 @@ class Keeper:
             self._offered.clear()
             self._tag_refused.clear()
         self._plan, self._access = plan, access
-        self._tell()
+        web = await self._web.plan(plan.epoch) if self._web is not None else None
+        self._tell(web)
         await self._record_devices()
         if idle:
             self._work = asyncio.create_task(self._next())
         await self._report()
+        if self._web is not None:
+            await self._web.store(self._publisher is not None)
 
-    def _tell(self) -> None:
+    def _tell(self, web: dict[str, object] | None) -> None:
         names: list[dict[str, object]] = [
             {"id": item.id, "revision": item.revision, "label": item.label, "state": _wanted(item)}
             for item in self._plan.publications
         ]
         message: dict[str, object] = {"epoch": self._plan.epoch, "names": names}
+        if web is not None:
+            message["web"] = web
         if message != self._told and self._send({"plan": message}):
             self._told = message
 
@@ -437,7 +450,12 @@ class PublicationKeeper:
         return secret_opener(self._config).open(access.secret, ACCESS_KEY_BINDING).decode("ascii")
 
     async def _follow(self, stop: Event) -> None:
-        keeper = Keeper(PostgresPublicationRepository(self._database), self._open, self._api)
+        keeper = Keeper(
+            PostgresPublicationRepository(self._database),
+            self._open,
+            self._api,
+            web=WebNameKeeper(PostgresWebNameRepository(self._database)),
+        )
         if self._config.publisher_dir is None:
             try:
                 return await follow(keeper, stop)

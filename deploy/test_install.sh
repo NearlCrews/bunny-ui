@@ -21,10 +21,10 @@ publisher = services["publisher"]
 assert publisher["image"] == "registry.example:5000/mesh/app-publisher:candidate"
 assert publisher["restart"] == "unless-stopped" and "build" not in publisher
 assert not any(publisher.get(key) for key in ("ports", "devices", "secrets"))
-assert publisher["read_only"] and set(publisher["networks"]) == {"web"}
+assert publisher["read_only"] and set(publisher["networks"]) == {"tailnet"}
 root = os.environ["BUNNY_UI_STATE_DIR"] + "/publisher/"
 mounts = {name: {v["source"] for v in s.get("volumes", [])} for name, s in services.items()}
-assert mounts["publisher"] == {root + "sockets", root + "state"}
+assert mounts["publisher"] == {root + "sockets", root + "state", root + "web"}
 assert {name for name, paths in mounts.items() if root + "state" in paths} == {"publisher"}
 assert {name for name, paths in mounts.items() if root + "sockets" in paths} == {"publisher", "connectors"}
 '

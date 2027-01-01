@@ -36,7 +36,7 @@ The [direct source module](DIRECT.md) adds serial, Bluetooth, and TCP observatio
 
 The [MeshCore module](MESHCORE.md) adds full-public-key identities and distinct companion, packet-logging repeater, and stock status-only capabilities. Its provider uses the shared collector, source supervisor, ingestion port, queries, and observation histories. Protocol-specific projection is confined to `storage/meshcore_ingestion.py`; shared admission, metadata precedence, receipts, and replay stay in their existing modules. The additive observation format preserves the exact legacy Meshtastic encoding. Shared native radio access lives in `plugins/radio_io` without protocol parsing or database dependencies.
 
-The [publication module](PUBLICATIONS.md) gives a virtual node a name in a Tailscale network, through a separate publisher program that holds no other secret.
+The [publication module](PUBLICATIONS.md) gives a virtual node a name in a Tailscale network, through a separate publisher program that holds no other secret. The [web name](WEB_NAME.md) does the same for the page of BunnyUI.
 
 The [virtual node module](VIRTUAL_NODES.md) lets several Meshtastic apps share one direct radio through a TCP endpoint. It removes secrets, and sends app messages through the shared command queue.
 

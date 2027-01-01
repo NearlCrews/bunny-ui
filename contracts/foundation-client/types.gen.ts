@@ -7515,6 +7515,13 @@ export type Statistics = {
 };
 
 /**
+ * Step
+ *
+ * What a person can do next. Everything else is a detail of the message.
+ */
+export type Step = 'off' | 'new' | 'stopped' | 'approve' | 'again' | 'wait' | 'ready';
+
+/**
  * StorageConfiguration
  */
 export type StorageConfiguration = {
@@ -8856,6 +8863,84 @@ export type WeatherState = {
      * Sites
      */
     sites: Array<SiteStatus>;
+};
+
+/**
+ * WebName
+ *
+ * The name as the page shows it, with the sentences that belong to its step.
+ */
+export type WebName = {
+    /**
+     * Account
+     */
+    account?: string | null;
+    /**
+     * Address
+     */
+    address?: string | null;
+    /**
+     * Command
+     */
+    command?: string | null;
+    /**
+     * Expires At
+     */
+    expires_at?: string | null;
+    /**
+     * Expires Soon
+     */
+    expires_soon?: boolean;
+    /**
+     * Label
+     */
+    label?: string;
+    link?: WebNameLink | null;
+    /**
+     * Message
+     */
+    message?: string | null;
+    /**
+     * Revision
+     */
+    revision?: number;
+    /**
+     * Sign In Url
+     */
+    sign_in_url?: string | null;
+    step: Step;
+};
+
+/**
+ * WebNameInput
+ */
+export type WebNameInput = {
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Revision
+     */
+    revision: number;
+    /**
+     * Sign In
+     */
+    sign_in: boolean;
+};
+
+/**
+ * WebNameLink
+ */
+export type WebNameLink = {
+    /**
+     * Text
+     */
+    text: string;
+    /**
+     * Url
+     */
+    url: string;
 };
 
 /**
@@ -19658,6 +19743,251 @@ export type FindTownsApiV1WeatherTownSearchesPostResponses = {
 };
 
 export type FindTownsApiV1WeatherTownSearchesPostResponse = FindTownsApiV1WeatherTownSearchesPostResponses[keyof FindTownsApiV1WeatherTownSearchesPostResponses];
+
+export type RemoveWebNameApiV1WebNameDeleteData = {
+    body?: never;
+    headers: {
+        /**
+         * UUID retained for this credential and operation for 24 hours.
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query: {
+        /**
+         * Revision
+         */
+        revision: number;
+    };
+    url: '/api/v1/web-name';
+};
+
+export type RemoveWebNameApiV1WebNameDeleteErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type RemoveWebNameApiV1WebNameDeleteError = RemoveWebNameApiV1WebNameDeleteErrors[keyof RemoveWebNameApiV1WebNameDeleteErrors];
+
+export type RemoveWebNameApiV1WebNameDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    200: WebName;
+};
+
+export type RemoveWebNameApiV1WebNameDeleteResponse = RemoveWebNameApiV1WebNameDeleteResponses[keyof RemoveWebNameApiV1WebNameDeleteResponses];
+
+export type WebNameApiV1WebNameGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/web-name';
+};
+
+export type WebNameApiV1WebNameGetErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type WebNameApiV1WebNameGetError = WebNameApiV1WebNameGetErrors[keyof WebNameApiV1WebNameGetErrors];
+
+export type WebNameApiV1WebNameGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: WebName;
+};
+
+export type WebNameApiV1WebNameGetResponse = WebNameApiV1WebNameGetResponses[keyof WebNameApiV1WebNameGetResponses];
+
+export type SaveWebNameApiV1WebNamePutData = {
+    body: WebNameInput;
+    headers: {
+        /**
+         * UUID retained for this credential and operation for 24 hours.
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/web-name';
+};
+
+export type SaveWebNameApiV1WebNamePutErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type SaveWebNameApiV1WebNamePutError = SaveWebNameApiV1WebNamePutErrors[keyof SaveWebNameApiV1WebNamePutErrors];
+
+export type SaveWebNameApiV1WebNamePutResponses = {
+    /**
+     * Successful Response
+     */
+    200: WebName;
+};
+
+export type SaveWebNameApiV1WebNamePutResponse = SaveWebNameApiV1WebNamePutResponses[keyof SaveWebNameApiV1WebNamePutResponses];
+
+export type QrCodeApiV1WebNameQrGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/web-name/qr';
+};
+
+export type QrCodeApiV1WebNameQrGetErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type QrCodeApiV1WebNameQrGetError = QrCodeApiV1WebNameQrGetErrors[keyof QrCodeApiV1WebNameQrGetErrors];
+
+export type QrCodeApiV1WebNameQrGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: Blob | File;
+};
+
+export type QrCodeApiV1WebNameQrGetResponse = QrCodeApiV1WebNameQrGetResponses[keyof QrCodeApiV1WebNameQrGetResponses];
 
 export type WorkspaceApiV1WorkspaceGetData = {
     body?: never;

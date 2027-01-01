@@ -28,9 +28,12 @@ from bunnyui.runtime.publication_keeper import Keeper, follow
 from bunnyui.runtime.virtual_node_link import Hello, apps_path, control_path, socket_path
 from bunnyui.runtime.virtual_node_process import serve
 from bunnyui.runtime.virtual_node_server import VirtualNodeServer
+from bunnyui.runtime.web_listeners import web_path
+from bunnyui.runtime.web_name_keeper import WebNameKeeper
 from bunnyui.services.publications import ACCESS_KEY_BINDING
 from bunnyui.storage.publications import PostgresPublicationRepository
 from bunnyui.storage.virtual_nodes import PostgresVirtualNodeRepository
+from bunnyui.storage.web_name import PostgresWebNameRepository
 
 from backend.tests.commands.test_command_repository import NETWORK, SOURCE
 from backend.tests.virtual_node.app_client import App, eventually
@@ -116,6 +119,7 @@ class World:
             "BUNNY_UI_PUBLISHER_DIR": str(self.sockets),
             "BUNNY_UI_PUBLISHER_STATE_DIR": str(state or self.state),
             "BUNNY_UI_PUBLISHER_CONTROL_URL": self.tailnet.url,
+            "BUNNY_UI_PUBLISHER_PAGE": str(web_path(self.sockets)),
         }
 
     async def radio(self) -> None:
@@ -203,7 +207,8 @@ async def world(names: Names, programs: Programs) -> AsyncGenerator[World]:
             patch.setattr(tailscale_api, "API", url + "/api/v2")
             patch.setattr(publication_keeper, "PLAN_SECONDS", 0.2)
             path = control_path(sockets)
-            keeper = Keeper(names.repository, open_key)
+            web = WebNameKeeper(PostgresWebNameRepository(names.bench.database))
+            keeper = Keeper(names.repository, open_key, web=web)
             control = await asyncio.start_unix_server(keeper.serve, str(path))
             server = VirtualNodeServer(socket_path(sockets), published=apps_path(sockets))
             work = [

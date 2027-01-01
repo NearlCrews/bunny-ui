@@ -213,6 +213,8 @@ RIGHTS: Mapping[str, Mapping[Account, Right]] = {
     "weather_batch": _rights("S", "SD", "SI"),
     "weather_settings": _rights("SIU", "", "S +quiet_until"),
     "weather_site": _rights("SIUD", "", "S +checked_at +code"),
+    "web_name": _rights("SIU", "", "SD +revision"),
+    "web_name_status": _rights("S", "", "SIU"),
     "work_quarantine": _rights("S", "SID", ""),
 }
 

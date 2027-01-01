@@ -183,7 +183,7 @@ case "$command" in
             else
                 docker build --tag "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE" "$root/publisher"
             fi
-            mkdir -p -- "$BUNNY_UI_PUBLISHER_DIR"/{sockets,state}
+            mkdir -p -- "$BUNNY_UI_PUBLISHER_DIR"/{sockets,state,web}
         fi
         if [[ ! -e $BUNNY_UI_SECRET_DIR ]]; then
             provision=(docker run --rm --interactive --network none --read-only
@@ -215,6 +215,7 @@ case "$command" in
             --exclude-table-data=public.radio_command_text \
             --exclude-table-data=public.virtual_node_status \
             --exclude-table-data=public.publication_status \
+            --exclude-table-data=public.web_name_status \
             --exclude-table-data=public.radio_check \
             > "$backup/database.dump.partial" || {
                 rm -rf -- "$backup"

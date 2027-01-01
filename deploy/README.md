@@ -253,10 +253,12 @@ fixture_state=$(uv run --locked python deploy/fixture.py --empty --publisher ini
 
 | Variable | Service | Directory |
 | --- | --- | --- |
-| `BUNNY_UI_PUBLISHER_DIR` | Connectors and publisher | The sockets that both share. On the host, it is the parent of `sockets/` and `state/` |
+| `BUNNY_UI_PUBLISHER_DIR` | Connectors and publisher | The sockets that both share. On the host, it is the parent of `sockets/`, `state/`, and `web/` |
 | `BUNNY_UI_PUBLISHER_STATE_DIR` | Publisher | The private keys of the devices. No other service mounts it |
+| `BUNNY_UI_WEB_DIR` | App | The socket for browsers that use the [name of the web page](../backend/WEB_NAME.md) |
+| `BUNNY_UI_PUBLISHER_PAGE` | Publisher | The same socket, which it can use and not replace |
 
-Both directories are private to the user that runs the containers. The publisher has an outbound network, 512 MB of memory, and no published port, secret, or database. It sends no logs to Tailscale.
+These directories are private to the user that runs the containers. The publisher has an outbound network of its own, 512 MB of memory, and no published port, secret, or database. It sends no logs to Tailscale.
 
 Before adding the first name, define `tag:bunnyui` in the tailnet policy, allow the intended clients to reach that tag on TCP port 4403, and save a Tailscale API access token under **Settings → Phone app**. Each allowed client can use the radio connection without a separate password. Published names keep working if you remove the saved token. Adding a new name requires a valid token.
 

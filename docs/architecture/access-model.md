@@ -47,7 +47,7 @@ Every operation in the OpenAPI document declares its permission. A test fails on
 
 ## Transport
 
-- The supported browser path is HTTPS, through Tailscale Serve or an existing reverse proxy. HTTPS also enables HTTP/2 for the [event stream](runtime-and-operations.md#snapshot-and-event-stream) and lets copy buttons use the clipboard.
+- The supported browser path is HTTPS, through the [name of the web page](../../backend/WEB_NAME.md) in Tailscale, Tailscale Serve, or an existing reverse proxy. HTTPS also enables HTTP/2 for the [event stream](runtime-and-operations.md#snapshot-and-event-stream) and lets copy buttons use the clipboard.
 - The Docker installation publishes the app on loopback. Plain HTTP is available for a loopback origin. Use [HTTPS through a trusted proxy](../../deploy/README.md#https-through-a-trusted-proxy) to reach it from another device.
 - There are two ways into the app, and the app tells them apart by the socket that a request arrives on. Neither way accepts the host or origin of the other one.
   - The TCP port accepts only the configured public origin.
@@ -76,6 +76,7 @@ Every operation in the OpenAPI document declares its permission. A test fails on
 | Tailscale API access token | Database | Sealed to the master public key. Write only in the API. [Four calls](../../backend/PUBLICATIONS.md#the-stored-token) use it | Replace on the page `Phone app` before it expires, after at most 90 days |
 | One-time Tailscale key | Not stored | Valid for one device and five minutes. It passes from the connectors to the publisher over a private socket | Not applicable |
 | Tailscale state | The state directory of the publisher | Readable only by that service, and not part of a backup | Delete the device in Tailscale, then try the name again |
+| Tailscale sign-in link for the [web page](../../backend/WEB_NAME.md) | Database, until the next report | Only for the browser session of an administrator. Not in a log or a backup. It adds BunnyUI to the network of whoever opens it | Ends after 30 minutes |
 
 - The app holds only the master public key. It can seal a new secret (binding `(secret_kind, owner_type, owner_id)` as authenticated associated data so ciphertexts cannot be swapped across rows) but cannot read one back. Only the connectors hold the private key, and they open only the secrets they use.
 - Separately, the app holds a random secret retry fingerprint key. Submitted credential objects are canonically encoded, and channel keys are normalized before a keyed HMAC covers their bytes and owning context. Persistence receives only that opaque digest for idempotency comparison. An exact retry succeeds; a changed secret with the same request key returns `409 idempotency_conflict`. No unkeyed password hash or reusable decryption capability is added. Secret writes fail closed when the fingerprint key is unavailable; source writes without secrets remain available.
@@ -88,7 +89,7 @@ Every operation in the OpenAPI document declares its permission. A test fails on
   [collector key operations](../../backend/MQTT.md#evidence-and-privacy).
 - A backup contains only ciphertext for these values. The master private key is backed up separately. A restore without it lists the credentials to enter again.
 - A documented command re-encrypts stored secrets under a new master key.
-- The app, the worker, and the connectors have no access to Tailscale state. The publisher has no database account, master key, or stored token. The [finder](../design/features/adding-a-radio.md#finder) has no database account, key, or secret of any kind.
+- The app, the worker, and the connectors have no access to Tailscale state. The publisher has no database account, master key, or stored token. But it ends the encryption of the Tailscale address, so it [sees the passwords and sessions](../../backend/WEB_NAME.md#what-a-stolen-publisher-could-do) of people who use that address. The [finder](../design/features/adding-a-radio.md#finder) has no database account, key, or secret of any kind.
 - The observation subscription uses its own broker account, limited to subscribing where the broker supports that. A [command radio](radio-commands.md#commands-to-nodes-reachable-only-through-mqtt) uses the account in its own settings.
 - Raw frame storage excludes administration and configuration payloads.
 

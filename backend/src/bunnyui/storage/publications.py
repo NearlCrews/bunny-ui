@@ -31,6 +31,7 @@ from bunnyui.storage.publication_tables import (
 )
 from bunnyui.storage.source_tables import SourceConfigurationRow
 from bunnyui.storage.virtual_node_tables import VirtualNodeRow
+from bunnyui.storage.web_name_tables import WebNameRow
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, undefer
@@ -197,7 +198,8 @@ class PostgresPublicationRepository:
             count = session.scalar(select(func.count()).select_from(PublicationRow)) or 0
             if count >= MAX_PUBLICATIONS:
                 raise PublicationError("publication_limit", 409)
-            if session.scalar(select(PublicationRow.id).where(PublicationRow.label == label)):
+            names = select(PublicationRow.label).union_all(select(WebNameRow.label))
+            if label in session.scalars(names).all():
                 raise PublicationError("publication_label_used", 409)
             present = list(
                 session.scalars(

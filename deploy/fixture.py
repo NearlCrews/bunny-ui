@@ -43,8 +43,8 @@ IMAGE_FIXTURE_LABEL = "org.bunnyui.fixture"
 IMAGE_FIXTURE_VALUE = "app-v1"
 SHUTDOWN_SECONDS = "35"
 MAINTENANCE_SECONDS = 1800
-# These tables hold message text only until it is processed, the addresses of connected apps, or
-# the check of a radio that has no source yet.
+# These tables hold message text only until it is processed, the addresses of connected apps, a
+# link that signs in to Tailscale, or the check of a radio that has no source yet.
 # A backup keeps their shape, not their rows.
 TRANSIENT_TABLES = (
     "rule_message_input",
@@ -52,6 +52,7 @@ TRANSIENT_TABLES = (
     "radio_command_text",
     "virtual_node_status",
     "publication_status",
+    "web_name_status",
     "radio_check",
 )
 
@@ -657,7 +658,7 @@ def initialize(
     initialize_secrets(directory / "secrets")
     (directory / "runtime").mkdir(mode=0o700)
     if publisher:
-        for name in ("sockets", "state"):
+        for name in ("sockets", "state", "web"):
             (directory / "publisher" / name).mkdir(mode=0o700, parents=True)
     if radios:
         (directory / "finder").mkdir(mode=0o700)
@@ -782,12 +783,12 @@ def check_publisher(stack: Stack) -> None:
         networks[service] = {
             name.rsplit("_", 1)[1] for name in record["NetworkSettings"]["Networks"]
         }
-    if mounts["publisher"] != {"publisher/sockets", "publisher/state"}:
+    if mounts["publisher"] != {"publisher/sockets", "publisher/state", "publisher/web"}:
         raise HarnessError("The publisher has more than its own directories")
-    if networks["publisher"] != {"web"}:
-        raise HarnessError("The publisher shares a network with the database")
+    if networks["publisher"] != {"tailnet"}:
+        raise HarnessError("The publisher shares a network with another service")
     for service, expected in (
-        ("app", set[str]()),
+        ("app", {"publisher/web"}),
         ("worker", set[str]()),
         ("connectors", {"publisher/sockets"}),
     ):
@@ -797,14 +798,19 @@ def check_publisher(stack: Stack) -> None:
             raise HarnessError("Only the connectors service may open a sealed secret")
     # The publisher image has no shell, so another program tries from inside its network.
     container = stack.compose("ps", "--quiet", "publisher").strip()
-    database = stack.compose("ps", "--quiet", "database").strip()
-    listed = json.loads(stack.docker("container", "inspect", database).stdout)[0]
-    address = next(iter(listed["NetworkSettings"]["Networks"].values()))["IPAddress"]
+    targets = ["database:5432", "app:4180"]
+    for service, port in (("database", 5432), ("app", 4180), ("connectors", 4403)):
+        other = stack.compose("ps", "--quiet", service).strip()
+        listed = json.loads(stack.docker("container", "inspect", other).stdout)[0]
+        addresses = [item["IPAddress"] for item in listed["NetworkSettings"]["Networks"].values()]
+        if not all(addresses):
+            raise HarnessError(f"The {service} service has no address")
+        targets += [f"{address}:{port}" for address in addresses]
     attempt = (
         "import socket, sys\n"
-        "for host in sys.argv[1:]:\n"
+        "for target in sys.argv[1:]:\n"
         "    try:\n"
-        "        socket.create_connection((host, 5432), 3)\n"
+        "        socket.create_connection(target.split(':'), 3)\n"
         "    except OSError:\n"
         "        continue\n"
         "    raise SystemExit(42)\n"
@@ -817,11 +823,39 @@ def check_publisher(stack: Stack) -> None:
         stack.image_tags[0],
         "-c",
         attempt,
-        "database",
-        address,
+        *targets,
+        timeout=90,
     )
-    if not address or tried.returncode:
-        raise HarnessError("The publisher can reach the database")
+    if tried.returncode:
+        raise HarnessError("The publisher can reach another service through the network")
+    # Its one way to the page is the socket, which it cannot replace.
+    visit = (
+        "import os, socket\n"
+        "path = '/run/bunnyui-web/web.sock'\n"
+        "page = socket.socket(socket.AF_UNIX)\n"
+        "page.connect(path)\n"
+        "page.sendall(b'GET /healthz HTTP/1.1\\r\\nHost: bunnyui.fictional.ts.net\\r\\n'\n"
+        "    b'X-Forwarded-For: 100.64.0.9\\r\\nConnection: close\\r\\n\\r\\n')\n"
+        "assert b' 200 ' in page.recv(64)\n"
+        "try:\n"
+        "    os.unlink(path)\n"
+        "except OSError:\n"
+        "    raise SystemExit(0)\n"
+        "raise SystemExit(42)\n"
+    )
+    visited = stack.docker(
+        "run",
+        "--rm",
+        "--network=none",
+        f"--volumes-from={container}",
+        f"--user={stack.uid}:{stack.gid}",
+        "--entrypoint=python",
+        stack.image_tags[0],
+        "-c",
+        visit,
+    )
+    if visited.returncode:
+        raise HarnessError("The publisher has no way to the page, or too much of one")
 
 
 # One device of each kind that a host can have, by its Linux number. No

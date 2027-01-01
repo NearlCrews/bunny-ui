@@ -1,8 +1,14 @@
-# Give enabled virtual nodes their own names on a Tailscale network.
-# The publisher is the only service with these private keys. It has an outbound network, and no
-# database, secret, radio, or published port. The connectors service shares one directory of
-# sockets with it, and cannot read its state.
+# Give the web page and enabled virtual nodes their own names on a Tailscale network.
+# The publisher is the only service with these private keys. It has an outbound network of its
+# own, and no database, secret, radio, or published port. The connectors service shares one
+# directory of sockets with it, and the app another one. Neither can read its state.
 services:
+  app:
+    environment:
+      BUNNY_UI_WEB_DIR: /run/bunnyui-web
+    volumes:
+      - "${BUNNY_UI_PUBLISHER_DIR:?Select a private directory for the publisher}/web:/run/bunnyui-web"
+
   connectors:
     environment:
       BUNNY_UI_PUBLISHER_DIR: /run/bunnyui-publisher
@@ -27,13 +33,16 @@ services:
     cpus: 1
     pids_limit: 128
     restart: "no"
-    networks: [web]
+    networks: [tailnet]
     environment:
       BUNNY_UI_PUBLISHER_DIR: /run/bunnyui-publisher
       BUNNY_UI_PUBLISHER_STATE_DIR: /var/lib/publisher
+      BUNNY_UI_PUBLISHER_PAGE: /run/bunnyui-web/web.sock
     volumes:
       - "${BUNNY_UI_PUBLISHER_DIR:?Select a private directory for the publisher}/sockets:/run/bunnyui-publisher"
       - "${BUNNY_UI_PUBLISHER_DIR:?Select a private directory for the publisher}/state:/var/lib/publisher"
+      # It may connect to the socket of the app, and not replace it.
+      - "${BUNNY_UI_PUBLISHER_DIR:?Select a private directory for the publisher}/web:/run/bunnyui-web:ro"
     healthcheck:
       test: [CMD, /publisher, health]
       interval: 5s
@@ -43,3 +52,6 @@ services:
     logging:
       driver: json-file
       options: {max-size: 2m, max-file: "2"}
+
+networks:
+  tailnet: {}

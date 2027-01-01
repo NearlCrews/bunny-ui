@@ -27,6 +27,7 @@ from bunnyui.api import (
     updates,
     virtual_nodes,
     weather,
+    web_name,
     workspace_pages,
 )
 from bunnyui.api.context import PUBLIC, Context, policy
@@ -56,6 +57,7 @@ from bunnyui.services.sources import SourceService
 from bunnyui.services.updates import UpdateService
 from bunnyui.services.virtual_nodes import VirtualNodeService
 from bunnyui.services.weather import WeatherService
+from bunnyui.services.web_name import WebNameService
 from bunnyui.services.workspace_pages import WorkspacePageService
 from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse, JSONResponse
@@ -91,6 +93,7 @@ def create_app(
     movement_service: MovementService | None = None,
     radio_setup_service: RadioSetupService | None = None,
     update_service: UpdateService | None = None,
+    web_name_service: WebNameService | None = None,
 ) -> FastAPI:
     origin = urlsplit(public_origin)
     if origin.scheme != "https" and not (
@@ -125,6 +128,7 @@ def create_app(
         movements=movement_service,
         radio_setup=radio_setup_service,
         updates=update_service,
+        web_name=web_name_service,
     )
     app = FastAPI(
         title="BunnyUI foundation API",
@@ -161,6 +165,7 @@ def create_app(
     app.include_router(weather.router(context))
     app.include_router(radio_setup.router(context))
     app.include_router(updates.router(context))
+    app.include_router(web_name.router(context))
 
     @app.get("/healthz", response_model=Health, openapi_extra=PUBLIC)
     def health() -> Health:

@@ -60,6 +60,7 @@ from bunnyui.storage.sources import PostgresSourceRepository
 from bunnyui.storage.updates import PostgresUpdateRepository
 from bunnyui.storage.virtual_nodes import PostgresVirtualNodeRepository
 from bunnyui.storage.weather import PostgresWeatherFeed, PostgresWeatherRepository
+from bunnyui.storage.web_name import PostgresWebNameRepository
 from bunnyui.storage.workspace_pages import PostgresWorkspacePageRepository
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
@@ -94,6 +95,7 @@ COMPONENTS: dict[Account, tuple[type, ...]] = {
         PostgresUpdateRepository,
         PostgresVirtualNodeRepository,
         PostgresWeatherRepository,
+        PostgresWebNameRepository,
         PostgresWorkspacePageRepository,
     ),
     Account.WORKER: (Projector, CommandMaintenance, StorageMaintenance),
@@ -143,6 +145,11 @@ METHODS: dict[type, dict[str, Account]] = {
         "report": Account.CONNECTORS,
         "route": Account.CONNECTORS,
         "authorize_write": Account.CONNECTORS,
+    },
+    PostgresWebNameRepository: {
+        "wanted": Account.CONNECTORS,
+        "report": Account.CONNECTORS,
+        "finish": Account.CONNECTORS,
     },
 }
 # The process beside each module runs the storage functions that the module imports. Many tests

@@ -554,6 +554,7 @@ def test_all_protected_routes_enforce_declared_scope(harness: Harness) -> None:
             "skipped_version": None,
         },
         ("POST", "/api/v1/updates/start"): {"version": "0.1.8"},
+        ("PUT", "/api/v1/web-name"): {"revision": 0, "label": "bunnyui", "sign_in": True},
         ("POST", "/api/v1/weather/sites"): {"name": "Hill", "latitude": 1.5, "longitude": 2.5},
         ("PUT", "/api/v1/weather/sites/{site_id}"): {"name": "Hill", "revision": 1},
         ("POST", "/api/v1/weather/town-searches"): {"words": "Berlin"},

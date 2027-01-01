@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from bunnyui.domain.outbound import Aliases, AliasKind, KnownName
+from bunnyui.domain.web_name import DEFAULT_LABEL
 from bunnyui.storage.auth_tables import CredentialRow, OwnerRow
 from bunnyui.storage.identity_tables import NodeNameRow
 from bunnyui.storage.message_tables import ConversationRow
@@ -20,6 +21,7 @@ from bunnyui.storage.source_tables import (
 )
 from bunnyui.storage.virtual_node_tables import VirtualNodeRow
 from bunnyui.storage.weather_tables import WeatherSiteRow
+from bunnyui.storage.web_name_tables import WebNameRow, WebNameStatusRow
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -79,6 +81,18 @@ def _names(session: Session) -> Iterator[KnownName]:
     for status in session.scalars(select(PublicationStatusRow.tailnet)):
         if status and status.get("full_name"):
             yield KnownName(str(status["full_name"]))
+    yield from _web_name(session)
+
+
+def _web_name(session: Session) -> Iterator[KnownName]:
+    """The label of most installations is the name of this program, which hides nothing."""
+    label = session.scalar(select(WebNameRow.label))
+    if label is not None and label != DEFAULT_LABEL:
+        yield KnownName(label)
+    report = session.scalar(select(WebNameStatusRow.report)) or {}
+    for field in "full_name", "account":
+        if report.get(field):
+            yield KnownName(str(report[field]))
 
 
 def _node_names(session: Session) -> Iterator[KnownName]:

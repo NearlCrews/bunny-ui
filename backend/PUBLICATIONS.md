@@ -2,7 +2,7 @@
 
 Status: M5c behavior. This guide describes implemented behavior, not a deployed service. The [Tailscale integration](../docs/architecture/tailscale-integration.md) owns the publication contract, and the M5c brief records the engineering choices and the acceptance matrix.
 
-A publication gives one [virtual node](VIRTUAL_NODES.md) a name of its own in a Tailscale network, such as `ht-ridge`. A Meshtastic app connects to the full name on port 4403 from every network that Tailscale reaches.
+A publication gives one [virtual node](VIRTUAL_NODES.md) a name of its own in a Tailscale network, such as `ht-ridge`. A Meshtastic app connects to the full name on port 4403 from every network that Tailscale reaches. The [name of the web page](WEB_NAME.md) is a separate one.
 
 ## Processes
 
@@ -93,6 +93,8 @@ docker compose run --rm --no-deps -T publisher unpack < names.tar
 ```
 
 `pack` refuses to run while a publisher is active or when it has no names. It marks the original first so only the destination can run after the move. A reported write failure clears that mark when the archive is incomplete. If the complete archive reached its writer before the error, the original stays marked to prevent both copies from running. `unpack` requires a complete archive and checks the file list in newly packed archives. Keep the archive private while transferring it, and delete it after verifying the move.
+
+The [name of the web page](WEB_NAME.md#state) has its own directory in the same state.
 
 After a database restore, a name whose device still exists in the state directory continues. A name without its device says `Removed in Tailscale`, and returns when a person tries again. A name that the restored database does not have stays closed. Its device stays in the list of Tailscale with the tag `tag:bunnyui`, and an administrator has to delete it there.
 

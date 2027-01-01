@@ -266,15 +266,16 @@ class FixtureSafetyTests(unittest.TestCase):
 
     def test_the_publisher_holds_nothing_of_the_other_services(self) -> None:
         document = (DEPLOY / "compose.publisher.yaml").read_text()
-        connectors, publisher = document.split("\n  publisher:\n")
+        others, publisher = document.split("\n  publisher:\n")
         for word in ("secrets", "ports:", "devices:", "network_mode", "docker.sock", "DATABASE"):
             self.assertNotIn(word, publisher)
-        self.assertIn("networks: [web]", publisher)
+        self.assertIn("networks: [tailnet]", publisher)
+        self.assertIn("/web:/run/bunnyui-web:ro", publisher)
         for hardening in ("read_only: true", "cap_drop: [ALL]", "no-new-privileges:true"):
             self.assertIn(hardening, publisher)
         # The state holds the private key of each device, so no other service may see it.
         self.assertIn("/state:", publisher)
-        self.assertNotIn("/state:", connectors)
+        self.assertNotIn("/state:", others)
         for path in (DEPLOY / "compose.yaml", *DEPLOY.glob("compose.*.yaml")):
             if path.name == "compose.install-publisher.yaml":
                 self.assertNotIn("volumes:", path.read_text())

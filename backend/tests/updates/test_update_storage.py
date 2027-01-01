@@ -65,7 +65,7 @@ def test_the_migration_adds_one_row_and_goes_back(database: Database) -> None:
         earlier = schema_tables(candidate, schema)
         migrate(candidate)
         assert candidate.schema_ready()
-        assert schema_tables(candidate, schema) - earlier == {"update_settings"}
+        assert "update_settings" in schema_tables(candidate, schema) - earlier
         assert PostgresUpdateRepository(candidate).settings() == UpdateSettings()
         with pytest.raises(IntegrityError), candidate.session() as session:
             session.execute(
