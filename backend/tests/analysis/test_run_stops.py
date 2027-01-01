@@ -9,7 +9,7 @@ from bunnyui.domain.analysis_runs import MICRO, Budgets, Run, RunState
 from bunnyui.storage import analysis_runs as run_storage
 from bunnyui.storage.model_requests import LOST_AFTER
 
-from backend.tests.analysis.desk import Desk
+from backend.tests.analysis.desk import Desk, past_october
 
 pytestmark = pytest.mark.integration
 COST = 1_000
@@ -58,7 +58,7 @@ def test_a_stop_neither_repeats_a_request_nor_loses_its_cost(
     desk: Desk, monkeypatch: pytest.MonkeyPatch, point: str, canceled: bool, time: str
 ) -> None:
     day, hour, minute = TIMES[time]
-    desk.clock.now = desk.clock.now.replace(month=10, day=day, hour=hour, minute=minute, second=0)
+    desk.clock.now = past_october(desk.clock.now, day=day, hour=hour, minute=minute)
     desk.limit(Budgets(MICRO, MICRO + MICRO // 2, MICRO + MICRO // 2))
     desk.finish(desk.start())
     # What was settled before belongs to its own day and month.
