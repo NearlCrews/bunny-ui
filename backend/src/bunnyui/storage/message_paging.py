@@ -71,11 +71,11 @@ def _parse_utc(value: object) -> datetime:
         raise MessageError("invalid_page_cursor")
     try:
         parsed = datetime.fromisoformat(value)
-    except ValueError as error:
+        if parsed.tzinfo is None:
+            raise MessageError("invalid_page_cursor")
+        return parsed.astimezone(UTC)
+    except (ValueError, OverflowError) as error:
         raise MessageError("invalid_page_cursor") from error
-    if parsed.tzinfo is None:
-        raise MessageError("invalid_page_cursor")
-    return parsed.astimezone(UTC)
 
 
 def _parse_id(value: object) -> str:

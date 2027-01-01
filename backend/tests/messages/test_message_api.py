@@ -1,5 +1,7 @@
 """Who may read, count, and delete messages through the HTTP API."""
 
+import base64
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from itertools import combinations, pairwise
@@ -661,6 +663,21 @@ def test_mutually_exclusive_paging_parameters_return_422(api: Api) -> None:
         assert (res.status_code, res.json()["code"]) == (422, "invalid_page_cursor"), query
 
 
+@pytest.mark.parametrize("at", ["0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-12:00"])
+def test_a_cursor_outside_the_calendar_is_refused(api: Api, at: str) -> None:
+    store_channel(api.bench)
+    hear(api.bench, packet_id=9901, body="solo")
+    (row,) = messages(api.bench)
+    token = base64.urlsafe_b64encode(json.dumps([1, at, row.id]).encode()).decode().rstrip("=")
+    for path in (
+        f"/conversations?before={token}",
+        f"/conversations/{CHANNEL_ID}/messages?before={token}",
+        f"/conversations/{CHANNEL_ID}/messages?after={token}",
+    ):
+        res = api.call("GET", path)
+        assert (res.status_code, res.json()["code"]) == (422, "invalid_page_cursor"), path
+
+
 def test_empty_conversations_sort_after_active_and_list_paginates_without_gaps(api: Api) -> None:
     keys = [ConversationKey.for_channel(NETWORK, name) for name in ("Alpha", "Beta", "Gamma")]
     for idx, key in enumerate(keys):
@@ -912,6 +929,8 @@ def test_search_matches_terms_filters_paginates_and_reports_unsearchable_coverag
             {"since": t_end.isoformat(), "until": t0.isoformat()},
             "invalid_search_range",
         ),
+        ({"since": "0001-01-01T00:00:00+14:00"}, "invalid_search_range"),
+        ({"until": "9999-12-31T23:59:59-12:00"}, "invalid_search_range"),
     ):
         res = api.call("POST", "/messages/search", bad_body)
         assert (res.status_code, res.json()["code"]) == (422, code), bad_body

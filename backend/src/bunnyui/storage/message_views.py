@@ -1,7 +1,7 @@
 """Read conversations and messages, with the text and delivery that belong to each."""
 
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -318,7 +318,7 @@ class _ParentCandidate:
     at: datetime
     outgoing: bool
     text_state: str
-    body: str | None
+    body: str | None = field(repr=False)
 
 
 def resolve_parent_id(

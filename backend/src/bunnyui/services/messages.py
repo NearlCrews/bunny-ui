@@ -174,8 +174,11 @@ class MessageService:
             identifier(conversation_id)
         if sender_id is not None:
             identifier(sender_id)
-        since_utc = since.astimezone(UTC) if since is not None else None
-        until_utc = until.astimezone(UTC) if until is not None else None
+        try:
+            since_utc = since.astimezone(UTC) if since is not None else None
+            until_utc = until.astimezone(UTC) if until is not None else None
+        except OverflowError as error:
+            raise MessageError("invalid_search_range") from error
         if since_utc is not None and until_utc is not None and since_utc > until_utc:
             raise MessageError("invalid_search_range")
         if before is not None and not 1 <= len(before) <= MAX_CURSOR_LENGTH:
