@@ -20,7 +20,9 @@ What changed for people who run BunnyUI. Each version has container images on th
 
 ### Installing
 
-- `./deploy/compose.sh up` now gets the newest release. Setting `BUNNY_UI_IMAGE` is no longer necessary. To build the checkout as before, use `up --build`.
+- The first `./deploy/compose.sh up` gets the newest release. Setting `BUNNY_UI_IMAGE` is no longer necessary. To build the checkout as before, use `up --build`.
+- Later starts keep the installed version, and also work without internet. `./deploy/compose.sh update` gets the newest one.
+- The installer remembers the port, the address, and the trusted proxies that you gave it. `BUNNY_UI_TRUSTED_PROXY_IPS=host` means a proxy on this computer.
 - `up --usb` and `up --bluetooth` let BunnyUI find the radios of your computer. The installer remembers the choice.
 - There are now images for 64-bit ARM, next to those for x86-64. BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory, but it has not been tested on one yet.
 - `up` shows the setup token until there is an owner account, and `backup` saves the database with one command.
@@ -46,7 +48,12 @@ What changed for people who run BunnyUI. Each version has container images on th
 
 ### Updating
 
-The first start updates the database. Make a backup before you update, because an earlier version cannot use the updated database.
+Run `git pull && ./deploy/compose.sh update` this time. After that, `./deploy/compose.sh update` is enough.
+
+- An update changes the database only after it has made a backup in your home directory and has read it again.
+- If the new version does not start, the version from before comes back with all its data.
+- After a power failure in the middle of an update, `./deploy/compose.sh up` finishes it.
+- `./deploy/compose.sh restore` returns to the data and the version of a backup. A backup is now a directory that also names its version.
 
 ## 0.1.6 (2026-12-31)
 

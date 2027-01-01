@@ -72,6 +72,10 @@ jobs:
           ./deploy/compose.sh config --quiet
           ./deploy/test_install.sh
 
+      # This makes its own registry, releases, and installation, and removes them.
+      - name: Update, interrupt, and restore a real installation
+        run: ./deploy/test_restore.sh
+
       - name: Install Chromium and its system libraries
         run: npx playwright install --with-deps chromium
 

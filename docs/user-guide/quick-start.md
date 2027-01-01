@@ -48,15 +48,17 @@ Run these in the `bunny-ui` folder:
 | To | Run |
 | --- | --- |
 | Stop, and keep your data | `./deploy/compose.sh down` |
-| Start again, or update | `git pull && ./deploy/compose.sh up` |
+| Start again | `./deploy/compose.sh up` |
+| Update | `./deploy/compose.sh update` |
 | Back up the database | `./deploy/compose.sh backup` |
+| Return to a backup | `./deploy/compose.sh restore BACKUP`, with the directory that the backup named |
 | See the logs | `./deploy/compose.sh logs -f` |
 
-Make a backup before you update. BunnyUI also starts again by itself after a restart of the computer, when Docker does.
+An update makes a backup when it changes the database. If the new version does not start, the one from before comes back with its data. BunnyUI also starts again by itself after a restart of the computer, when Docker does.
 
 ## If something does not work
 
-- **The port is already taken.** Choose another one: `BUNNY_UI_APP_PORT=4190 ./deploy/compose.sh up`. Use the same setting each time.
+- **The port is already taken.** Choose another one: `BUNNY_UI_APP_PORT=4190 ./deploy/compose.sh up`. BunnyUI remembers it.
 - **Permission denied for the Docker socket.** Your account cannot use Docker yet. See [Docker's steps after the installation](https://docs.docker.com/engine/install/linux-postinstall/).
 - **You lost the setup token.** `./deploy/compose.sh setup-token` shows it again.
 - **No radio found on USB.** Close other programs that use the radio. A cable that only charges does not work.
