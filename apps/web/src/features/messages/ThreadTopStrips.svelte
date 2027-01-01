@@ -103,10 +103,20 @@
 
   function showAll(focusToggle = false): void {
     if (!threadView) return;
+    const lastMessageId = activeChain?.messages.at(-1)?.id ?? null;
     threadView.setChain(null);
     menuOpen = false;
     store.setStatus("Showing all messages.");
-    if (focusToggle) void tick().then(() => toggleBtn?.focus());
+    void tick().then(() => {
+      if (lastMessageId) {
+        const element = document.getElementById(`msg-${lastMessageId}`);
+        if (element) {
+          store.noteMoved();
+          element.scrollIntoView({ behavior: "auto", block: "center" });
+        }
+      }
+      if (focusToggle) toggleBtn?.focus({ preventScroll: true });
+    });
   }
 
   async function returnToReply(): Promise<void> {
@@ -129,7 +139,7 @@
         {/if}
         <Button variant="quiet" onclick={() => searchBridge.openInThread()}>
           <MessageIcon name="search" size="small" />
-          In this thread
+          Search this conversation
         </Button>
       </div>
 

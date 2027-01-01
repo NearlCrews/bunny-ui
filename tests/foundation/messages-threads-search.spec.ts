@@ -477,11 +477,94 @@ test("searches via POST body privately, filters, pages, highlights safely, and s
     page.getByRole("button", { name: "Jump to newest" }),
   ).toBeVisible();
 
-  // In this thread opens SearchPane scoped to Fictional trail.
-  await page.getByRole("button", { name: "In this thread" }).click();
+  // Search this conversation opens SearchPane scoped to Fictional trail.
+  await page.getByRole("button", { name: "Search this conversation" }).click();
   await expect(
     page.getByRole("button", { name: "In Fictional trail" }),
   ).toHaveAttribute("aria-pressed", "true");
+});
+
+test("keeps hidden messages unread while a reply chain is focused and returns to the chain's last message on Show all", async ({
+  page,
+}) => {
+  await controlEvents(page);
+  const { service } = await setupService(page);
+  const items = Array.from({ length: 50 }, (_, index) => {
+    const seq = index + 1;
+    if (seq === 20) {
+      return message(seq, {
+        sender: ridge,
+        text: "Mid-history chain root at report twenty.",
+      });
+    }
+    if (seq === 22) {
+      return message(seq, {
+        sender: valley,
+        answers_packet: true,
+        reply_to: "message-20",
+        text: "Mid-history chain last reply at report twenty-two.",
+      });
+    }
+    return message(seq);
+  });
+  service.messages[CHANNEL] = items;
+  service.list.conversations[0] = {
+    ...firstConversation(service),
+    unread: 0,
+    read_sequence: 50,
+  };
+
+  await openChannel(page);
+  service.writes.length = 0;
+
+  // Focus the mid-history chain (only 2 messages visible, so filtered bottom is on screen).
+  const chainsToggle = page.getByRole("button", { name: "Reply chains (1)" });
+  await chainsToggle.click();
+  await page
+    .locator(".chain-menu-item", {
+      hasText: "Fictional Ridge: Mid-history chain root…",
+    })
+    .click();
+  await expect(page.locator("#msg-message-20")).toBeVisible();
+  await expect(page.locator("#msg-message-22")).toBeVisible();
+  await expect(page.locator("#msg-message-50")).toHaveCount(0);
+
+  // A new unread message arrives while hidden by chain focus.
+  service.receive(CHANNEL);
+  const pageRefresh = page.waitForResponse(
+    "**/api/v1/conversations/*/messages*",
+  );
+  await emitEvent(page);
+  await pageRefresh;
+
+  // Nothing may be marked as read while the chain is focused.
+  expect(service.writes.filter((entry) => entry.call === "read")).toHaveLength(
+    0,
+  );
+
+  // Show all restores the full list positioned at the chain's last message (message-22), not at the top.
+  await page.getByRole("button", { name: "Show all", exact: true }).click();
+  await expect(chainsToggle).toBeFocused();
+  await expect(page.locator("#msg-message-51")).toBeAttached();
+
+  const positions = await page.evaluate(() => {
+    const scroll = document.querySelector<HTMLElement>(".messages-scroll");
+    const last = document.getElementById("msg-message-22");
+    if (!scroll || !last) return null;
+    const sRect = scroll.getBoundingClientRect();
+    const lRect = last.getBoundingClientRect();
+    return {
+      scrollTop: scroll.scrollTop,
+      lastVisible: lRect.bottom > sRect.top && lRect.top < sRect.bottom,
+    };
+  });
+  expect(positions).not.toBeNull();
+  expect(positions?.scrollTop).toBeGreaterThan(100);
+  expect(positions?.lastVisible).toBe(true);
+  // Newest message-51 is still below the viewport, so it remains unread.
+  expect(service.writes.filter((entry) => entry.call === "read")).toHaveLength(
+    0,
+  );
 });
 
 test("clears search results when messages:read is withdrawn and removes deleted results", async ({

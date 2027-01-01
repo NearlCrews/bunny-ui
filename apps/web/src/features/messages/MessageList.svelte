@@ -29,12 +29,13 @@
 
   let endMarker = $state<HTMLSpanElement>();
   const threadView = useThreadView();
+  const chainFocused = $derived(threadView?.chainFocused ?? false);
   const rows = $derived(
     buildThreadRows(
       threadView ? threadView.visible(store.shown) : store.shown,
       {
         firstUnreadId: store.firstNew,
-        chainFocused: threadView?.chainFocused ?? false,
+        chainFocused,
       },
     ),
   );
@@ -45,6 +46,11 @@
   });
 
   $effect(() => {
+    if (chainFocused) {
+      store.setAtEnd(false);
+      store.setEndMarker(undefined);
+      return;
+    }
     store.setEndMarker(endMarker);
     return () => store.setEndMarker(undefined);
   });
@@ -70,8 +76,9 @@
   function scrolled(): void {
     if (!region) return;
     store.setAtEnd(
-      region.scrollHeight - region.scrollTop - region.clientHeight <
-        END_DISTANCE,
+      !chainFocused &&
+        region.scrollHeight - region.scrollTop - region.clientHeight <
+          END_DISTANCE,
     );
   }
 </script>
