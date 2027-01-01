@@ -4,9 +4,11 @@ import type {
   ConversationList,
   DecodingJob,
   Message,
+  MessageDelivery,
   MessageNode,
   MessagePage,
   MessageSenders,
+  ReplyPreview,
 } from "../../contracts/foundation-client/types.gen";
 import { problem } from "./rules-mock";
 
@@ -28,6 +30,23 @@ export const ridge = node("aaaa0001", "Fictional Ridge");
 export const valley = node("aaaa0002", "Fictional Valley");
 export const radio = node("bbbb0001", "Fictional radio", true);
 
+export const delivery = (
+  changes: Partial<MessageDelivery> = {},
+): MessageDelivery => ({
+  command_id: "command-1",
+  source_id: "fictional-radio",
+  state: "waiting",
+  reason: null,
+  changed_at: at(0),
+  queued_at: at(0),
+  earliest_send_at: null,
+  dispatched_at: null,
+  response_deadline: null,
+  can_cancel: changes.state === undefined || changes.state === "waiting",
+  evidence: [],
+  ...changes,
+});
+
 export const message = (
   sequence: number,
   changes: Partial<Message> = {},
@@ -45,6 +64,9 @@ export const message = (
   tapback: false,
   answers_packet: false,
   reply_to: null,
+  packet_id: 1_000 + sequence,
+  reply_preview: null,
+  reactions: [],
   delivery: null,
   decoding: null,
   receptions: [
@@ -75,6 +97,9 @@ const conversation = (changes: Partial<Conversation>): Conversation => ({
   revision: 1,
   stores_text: true,
   unread: 0,
+  latest_sequence: 0,
+  peer_wrote_last: false,
+  unread_replies_to_own: 0,
   ...changes,
 });
 
@@ -124,6 +149,9 @@ export class MessageService {
       }),
     ],
     truncated: false,
+    unread_total: 0,
+    max_sequence: 0,
+    next_before: null,
   };
   messages: Record<string, Message[]> = {
     [CHANNEL]: Array.from({ length: 60 }, (_, index) => message(index + 1)),
@@ -160,10 +188,12 @@ export class MessageService {
   holdRead: Promise<void> | null = null;
 
   async install(page: Page): Promise<void> {
-    await page.route("**/api/v1/conversations", (route) =>
-      route.request().method() === "POST"
-        ? this.open(route)
-        : route.fulfill({ json: this.list }),
+    await page.route(
+      (url) => url.pathname === "/api/v1/conversations",
+      (route) =>
+        route.request().method() === "POST"
+          ? this.open(route)
+          : route.fulfill({ json: this.listed(route) }),
     );
     await page.route("**/api/v1/conversations/*/messages*", (route) =>
       route.request().method() === "POST" ? this.send(route) : this.page(route),
@@ -219,7 +249,11 @@ export class MessageService {
       for (const items of Object.values(this.messages))
         for (const item of items)
           if (item.delivery?.state === "waiting")
-            item.delivery = { ...item.delivery, state: "canceled" };
+            item.delivery = {
+              ...item.delivery,
+              state: "canceled",
+              can_cancel: false,
+            };
       return route.fulfill({ json: {} });
     });
     await page.route("**/api/v1/decoding-jobs", (route) => {
@@ -287,8 +321,55 @@ export class MessageService {
 
   private after(id: string, position: number): number {
     return (this.messages[id] ?? []).filter(
-      (item) => !item.outgoing && item.sequence > position,
+      (item) => !item.outgoing && !item.tapback && item.sequence > position,
     ).length;
+  }
+
+  /** A conversation with what the service derives from its messages. */
+  private derived(entry: Conversation): Conversation {
+    const sequences = (this.messages[entry.id] ?? [])
+      .filter((item) => !item.tapback)
+      .map((item) => item.sequence);
+    return { ...entry, latest_sequence: Math.max(0, ...sequences) };
+  }
+
+  private listed(route: Route): ConversationList {
+    const limit = Number(
+      new URL(route.request().url()).searchParams.get("limit") ?? 500,
+    );
+    const all = this.list.conversations.map((entry) => this.derived(entry));
+    const sequences = Object.values(this.messages)
+      .flat()
+      .map((item) => item.sequence);
+    return {
+      ...this.list,
+      conversations: all.slice(0, limit),
+      truncated: this.list.truncated || all.length > limit,
+      unread_total: all.reduce((total, entry) => total + entry.unread, 0),
+      max_sequence: Math.max(0, ...sequences),
+    };
+  }
+
+  /** A message as a page gives it, with its reactions and the message that it answers. */
+  private attached(all: readonly Message[], item: Message): Message {
+    const parent = all.find((other) => other.id === item.reply_to);
+    const preview: ReplyPreview | null = parent
+      ? {
+          id: parent.id,
+          sender: parent.sender,
+          outgoing: parent.outgoing,
+          at: parent.at,
+          text: parent.text,
+          text_state: parent.text_state,
+        }
+      : null;
+    return {
+      ...item,
+      reply_preview: item.reply_preview ?? preview,
+      reactions: all.filter(
+        (other) => other.tapback && other.reply_to === item.id,
+      ),
+    };
   }
 
   /** A position never moves back, whatever a session that lags behind reports. */
@@ -321,22 +402,58 @@ export class MessageService {
         "conversation_not_found",
         "This conversation does not exist.",
       );
-    const before = new URL(route.request().url()).searchParams.get("before");
-    const all = this.messages[id] ?? [];
-    const items = before
-      ? all.slice(
-          0,
-          Math.max(
-            all.findIndex((item) => item.id === before),
-            0,
-          ),
+    const query = new URL(route.request().url()).searchParams;
+    if (query.get("reactions") !== "attached")
+      throw new Error("A page of messages needs its reactions.");
+    const stored = this.messages[id] ?? [];
+    const all = stored.filter((item) => !item.tapback);
+    const indexOf = (message: string | null): number =>
+      all.findIndex((item) => item.id === message);
+    const limit = Number(query.get("limit"));
+    const [before, after, around] = ["before", "after", "around"].map((name) =>
+      query.get(name),
+    );
+    const unread = found.unread
+      ? all.findIndex(
+          (item) => !item.outgoing && item.sequence > found.read_sequence,
         )
-      : all;
-    const messages = items.slice(-50).reverse();
+      : -1;
+    if (around && indexOf(around) < 0)
+      return problem(
+        route,
+        404,
+        "message_not_found",
+        "This message does not exist.",
+      );
+    const target = around
+      ? indexOf(around)
+      : query.get("anchor") === "unread"
+        ? unread
+        : -1;
+    let from: number;
+    let to = all.length;
+    if (after) {
+      from = indexOf(after) + 1;
+      to = Math.min(to, from + limit);
+    } else if (target >= 0) {
+      const older = around ? (limit - 1) >> 1 : 5;
+      from = Math.max(0, Math.min(target - older, to - limit));
+      to = Math.min(to, from + limit);
+    } else {
+      if (before) to = Math.max(indexOf(before), 0);
+      from = Math.max(0, to - limit);
+    }
+    const messages = all
+      .slice(from, to)
+      .reverse()
+      .map((item) => this.attached(stored, item));
     const json: MessagePage = {
-      conversation: found,
+      conversation: this.derived(found),
       messages,
-      next_before: items.length > 50 ? (messages.at(-1)?.id ?? null) : null,
+      next_before: from > 0 ? (messages.at(-1)?.id ?? null) : null,
+      next_after: to < all.length ? (messages[0]?.id ?? null) : null,
+      anchor_id: all[target]?.id ?? null,
+      first_unread_id: all[unread]?.id ?? null,
     };
     // The answer has what was stored when the request arrived.
     const body = JSON.stringify(json);
@@ -372,13 +489,12 @@ export class MessageService {
       reply_to,
       answers_packet: reply_to !== null,
       receptions: [],
-      delivery: {
+      packet_id: null,
+      delivery: delivery({
         command_id: `command-${sequence}`,
-        source_id: "fictional-radio",
-        state: "waiting",
-        reason: null,
         changed_at: at(sequence),
-      },
+        queued_at: at(sequence),
+      }),
     });
     items.push(next);
     return route.fulfill({ status: 202, json: next });

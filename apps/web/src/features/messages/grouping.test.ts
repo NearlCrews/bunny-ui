@@ -29,6 +29,9 @@ function makeMessage(
     delivery: null,
     decoding: null,
     receptions: [],
+    packet_id: null,
+    reply_preview: null,
+    reactions: [],
     ...changes,
   };
 }

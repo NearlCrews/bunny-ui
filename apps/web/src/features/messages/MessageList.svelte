@@ -2,7 +2,6 @@
   import { untrack } from "svelte";
   import { dayLabel } from "../../shared/format";
   import { keepFocus } from "../../shared/focus";
-  import type { Message } from "../../shared/messages-api";
   import Button from "../../ui/Button.svelte";
   import { buildThreadRows } from "./grouping";
   import MessageItem from "./MessageItem.svelte";
@@ -33,11 +32,6 @@
       firstUnreadId: store.firstNew,
     }),
   );
-
-  function reactionsFor(message: Message): readonly Message[] {
-    const attached = (message as Message & { reactions?: Message[] }).reactions;
-    return attached?.length ? attached : (store.tapbacks.get(message.id) ?? []);
-  }
 
   $effect(() => {
     store.setRegion(region);
@@ -108,7 +102,6 @@
           answered={row.message.reply_to
             ? store.byId.get(row.message.reply_to)
             : undefined}
-          tapbacks={reactionsFor(row.message)}
           grouped={row.grouped}
           highlighted={store.highlightedId === row.message.id ||
             selectedMatchId === row.message.id}

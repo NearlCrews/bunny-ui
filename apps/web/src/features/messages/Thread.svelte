@@ -3,7 +3,11 @@
   import { isPermissionDenied } from "../../shared/api";
   import { elementById, keepFocus } from "../../shared/focus";
   import { pluralize } from "../../shared/format";
-  import type { Conversation, Message } from "../../shared/messages-api";
+  import type {
+    Conversation,
+    Message,
+    MessageReaction,
+  } from "../../shared/messages-api";
   import { turnOnSending } from "../../shared/sending";
   import type { Snapshot } from "../../shared/types";
   import Button from "../../ui/Button.svelte";
@@ -73,7 +77,7 @@
 
   let sending = $state(false);
   let asking = $state<"store" | "delete" | null>(null);
-  let removing = $state.raw<Message | null>(null);
+  let removing = $state.raw<MessageReaction | null>(null);
   let removePending = $state(false);
   let removeError = $state("");
   let removeKey = "";

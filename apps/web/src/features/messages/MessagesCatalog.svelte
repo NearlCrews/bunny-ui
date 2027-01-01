@@ -1,5 +1,10 @@
 <script lang="ts">
-  import type { Conversation, Message } from "../../shared/messages-api";
+  import type {
+    Conversation,
+    DeliveryState,
+    Message,
+    MessageDelivery,
+  } from "../../shared/messages-api";
   import Composer from "./Composer.svelte";
   import { emptyDraft } from "./draft";
   import MessageItem from "./MessageItem.svelte";
@@ -24,6 +29,22 @@
     native_id: "!00000002",
     own: true,
   };
+  const delivery = (
+    state: DeliveryState,
+    reason: string | null = null,
+  ): MessageDelivery => ({
+    command_id: "fictional-command",
+    source_id: "fictional-radio",
+    state,
+    reason,
+    changed_at: at,
+    queued_at: at,
+    earliest_send_at: null,
+    dispatched_at: null,
+    response_deadline: null,
+    can_cancel: state === "waiting",
+    evidence: [],
+  });
   const received: Message = {
     id: "reference",
     sequence: 1,
@@ -52,6 +73,9 @@
         ingest_class: "live",
       },
     ],
+    packet_id: 305_419_896,
+    reply_preview: null,
+    reactions: [],
   };
   const sampleReactions: Message[] = [
     {
@@ -67,13 +91,7 @@
       answers_packet: true,
       reply_to: "reference",
       receptions: [],
-      delivery: {
-        command_id: "cmd-rx-1",
-        source_id: "fictional-radio",
-        state: "sent",
-        reason: null,
-        changed_at: at,
-      },
+      delivery: delivery("sent"),
     },
     {
       ...received,
@@ -88,7 +106,7 @@
     },
   ];
   const sent = (
-    state: NonNullable<Message["delivery"]>["state"],
+    state: DeliveryState,
     reason: string | null = null,
   ): Message => ({
     ...received,
@@ -98,29 +116,22 @@
     text: "Thank you. We start at noon.",
     verified: false,
     receptions: [],
-    delivery: {
-      command_id: "fictional-command",
-      source_id: "fictional-radio",
-      state,
-      reason,
-      changed_at: at,
-    },
+    delivery: delivery(state, reason),
   });
   const stories: Array<{
     name: string;
     message: Message;
-    tapbacks?: Message[];
   }> = [
     {
       name: "Received with grouped reactions",
-      message: received,
-      tapbacks: sampleReactions,
+      message: { ...received, reactions: sampleReactions },
     },
     {
       name: "Received, text not stored",
       message: { ...received, text: null, text_state: "not_stored" },
     },
     { name: "Waiting", message: sent("waiting") },
+    { name: "Handed to radio", message: sent("dispatched") },
     { name: "Delivered", message: sent("delivered") },
     { name: "Not confirmed", message: sent("no_confirmation") },
     { name: "Not sent", message: sent("refused", "no_verified_radio_session") },
@@ -139,6 +150,9 @@
     revision: 1,
     stores_text: true,
     unread: 0,
+    latest_sequence: 1,
+    peer_wrote_last: false,
+    unread_replies_to_own: 0,
   };
   let selected = $state(0);
   let draft = $state({
@@ -169,7 +183,6 @@
     <MessageItem
       message={story.message}
       answered={undefined}
-      tapbacks={story.tapbacks ?? []}
       context={{
         canAct: true,
         canCancel: false,

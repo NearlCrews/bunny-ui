@@ -50,6 +50,7 @@ export const readersLine = (
 
 const deliveryLabels: Record<DeliveryState, string> = {
   waiting: "Waiting to be sent",
+  dispatched: "Handed to radio",
   sent: "Sent",
   delivered: "Delivered",
   no_confirmation: "Sent, not confirmed",
@@ -114,8 +115,9 @@ const missingText: Labels = {
   expired: "Text expired after 30 days",
 };
 
-export const textLabel = (message: Message | MessagePreview): string =>
-  missingText[message.text_state] ?? "Text not available";
+export const textLabel = (
+  message: Pick<MessagePreview, "text_state">,
+): string => missingText[message.text_state] ?? "Text not available";
 
 export const jobStates: Record<DecodingJob["state"], string> = {
   running: "Running",

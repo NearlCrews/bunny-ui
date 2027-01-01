@@ -22,6 +22,7 @@ import {
 import {
   CHANNEL,
   DIRECT,
+  delivery,
   job,
   MessageService,
   message,
@@ -380,13 +381,11 @@ test("explains a tapback that may not have left", async ({ page }) => {
       answers_packet: true,
       reply_to: "message-1",
       receptions: [],
-      delivery: {
+      delivery: delivery({
         command_id: "command-2",
-        source_id: "fictional-radio",
         state: "unknown",
-        reason: null,
         changed_at: "2026-12-24T12:30:00Z",
-      },
+      }),
     }),
   ];
   await openConversation(page, service, DIRECT);
@@ -781,6 +780,7 @@ test("names every state of a sent message and of a missing text", async ({
   const service = new MessageService();
   const states: Record<DeliveryState, string> = {
     waiting: "Waiting to be sent",
+    dispatched: "Handed to radio",
     sent: "Sent",
     delivered: "Delivered",
     no_confirmation: "It may still have arrived",
@@ -796,18 +796,17 @@ test("names every state of a sent message and of a missing text", async ({
         outgoing: true,
         origin: index ? "web" : "app",
         receptions: [],
-        delivery: {
+        delivery: delivery({
           command_id: `command-${index}`,
-          source_id: "fictional-radio",
           state: state as DeliveryState,
           reason: state === "refused" ? "no_verified_radio_session" : null,
           changed_at: "2026-12-24T12:30:00Z",
-        },
+        }),
       }),
     ),
-    message(9, { text: null, text_state: "expired" }),
-    message(10, { conflicting: true }),
-    message(11, { text: "<b>bold</b>\nsecond line" }),
+    message(10, { text: null, text_state: "expired" }),
+    message(11, { conflicting: true }),
+    message(12, { text: "<b>bold</b>\nsecond line" }),
   ];
   service.messages[CHANNEL] = [
     message(1, {
@@ -832,8 +831,15 @@ test("names every state of a sent message and of a missing text", async ({
     await expect(sent).toContainText(text);
     await expect(sent).toBeInViewport({ ratio: 1 });
   }
+  // A radio that has the message gave it a number, so it can be answered.
+  await expect(
+    item(page, "Fictional report 2").getByRole("button", { name: "Reply" }),
+  ).toHaveCount(1);
+  await expect(
+    item(page, "Fictional report 1").getByRole("button", { name: "Reply" }),
+  ).toHaveCount(0);
   await expect(history(page)).toContainText("Text expired after 30 days");
-  await expect(item(page, "Fictional report 10")).toContainText(
+  await expect(item(page, "Fictional report 11")).toContainText(
     "This is the first one that arrived",
   );
   await expect(history(page).locator(".message-text").last()).toHaveText(

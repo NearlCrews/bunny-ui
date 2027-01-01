@@ -20,7 +20,6 @@
   let {
     message,
     answered,
-    tapbacks,
     grouped = false,
     highlighted = false,
     selectedMatch = false,
@@ -31,7 +30,6 @@
     message: Message;
     /** The message that this one answers, when it is loaded. */
     answered: Message | undefined;
-    tapbacks: readonly Message[];
     grouped?: boolean;
     highlighted?: boolean;
     selectedMatch?: boolean;
@@ -64,7 +62,9 @@
   const answerable = $derived(
     context.canAct &&
       (!delivery ||
-        ["sent", "delivered", "no_confirmation"].includes(delivery.state)),
+        ["dispatched", "sent", "delivered", "no_confirmation"].includes(
+          delivery.state,
+        )),
   );
   interface ToolItem {
     kind: "react" | "reply" | "copy" | "details";
@@ -333,7 +333,7 @@
 
   <MessageReactions
     {message}
-    reactions={tapbacks}
+    reactions={message.reactions}
     bind:trayOpen
     {context}
     {store}

@@ -11,6 +11,8 @@ import {
   type Conversation,
   type Message,
   type MessagePage,
+  type MessagePageOptions,
+  type MessageReaction,
   type MessageSenders,
   messagesApi,
 } from "../../shared/messages-api";
@@ -21,7 +23,7 @@ import {
 } from "../../shared/pending-refresh";
 import { newAttempt, type SendAttempt } from "./draft";
 import {
-  arrange,
+  covers,
   fromPages,
   indexById,
   isNew,
@@ -30,6 +32,8 @@ import {
   type ThreadState,
   withEarlier,
   withMessage,
+  withNewer,
+  withoutText,
   withRead,
 } from "./thread";
 import type { ThreadStore } from "./thread-store-types";
@@ -40,6 +44,8 @@ export const END_DISTANCE = 96;
 const MOVING_MS = 500;
 const HIGHLIGHT_MS = 1600;
 const MAX_REFRESH_PAGES = 10;
+/** The largest page that the service gives. */
+const WINDOW_LIMIT = 100;
 
 export interface CreateThreadStoreOptions {
   conversationId: string;
@@ -82,7 +88,7 @@ export function createThreadStore(
   let reactionErrors = $state.raw<Record<string, string>>({});
   let highlightedId = $state<string | null>(null);
 
-  let loadingAround = false;
+  let replacing = false;
   let depth = 1;
   let reading = 0;
   let movedAt = -MOVING_MS;
@@ -92,20 +98,20 @@ export function createThreadStore(
   let endObserver: IntersectionObserver | null = null;
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const view = $derived(arrange(state?.messages ?? []));
+  const shown = $derived(state?.messages ?? []);
   const firstNew = $derived(
     readBefore === null
       ? undefined
-      : view.shown.find((message) => isNew(message, readBefore ?? 0))?.id,
+      : shown.find((message) => isNew(message, readBefore ?? 0))?.id,
   );
   const waiting = $derived(
     atEnd
       ? 0
-      : view.shown.filter((message) =>
+      : shown.filter((message) =>
           isNew(message, conversation?.read_sequence ?? 0),
         ).length,
   );
-  const byId = $derived(indexById(state?.messages ?? []));
+  const byId = $derived(indexById(shown));
 
   function fail(failure: unknown): string {
     if (isUnauthorized(failure)) options.onexpired();
@@ -114,11 +120,17 @@ export function createThreadStore(
       : errorMessage(failure);
   }
 
+  /** The end of the list is the end of the conversation only when nothing newer is left to load. */
+  function setAtEnd(value: boolean): void {
+    atEnd = value && !state?.after;
+  }
+
   function scrolled(): void {
     if (region)
-      atEnd =
+      setAtEnd(
         region.scrollHeight - region.scrollTop - region.clientHeight <
-        END_DISTANCE;
+          END_DISTANCE,
+      );
   }
 
   function stay(): void {
@@ -127,20 +139,110 @@ export function createThreadStore(
     else region.scrollTop = region.scrollHeight;
   }
 
+  /** Show another part of the conversation. Messages between two parts are never missing. */
+  async function replaceWith(part?: MessagePageOptions): Promise<boolean> {
+    if (replacing) return false;
+    replacing = true;
+    try {
+      const page = await messagesApi.page(own, part);
+      if (disposed) return false;
+      state = fromPages(page.messages, page.next_before, null, page.next_after);
+      conversation = withRead(
+        page.conversation,
+        conversation?.read_sequence ?? 0,
+        state.messages,
+      );
+      depth = 1;
+      error = "";
+      options.onchanged(conversation);
+      return true;
+    } catch (failure) {
+      if (!disposed) error = fail(failure);
+      return false;
+    } finally {
+      replacing = false;
+    }
+  }
+
   async function follow(): Promise<void> {
+    if (state?.after && !(await replaceWith())) return;
     await tick();
     atEnd = true;
     depth = 1;
     if (region) region.scrollTop = region.scrollHeight;
   }
 
+  interface ReadAgain {
+    conversation: Conversation;
+    state: ThreadState;
+  }
+
+  async function readEnd(signal: AbortSignal): Promise<ReadAgain> {
+    let page = await messagesApi.page(own, null, signal);
+    const newest = page.conversation;
+    const messages = [...page.messages];
+    for (
+      let pages = 1;
+      page.next_before &&
+      pages < MAX_REFRESH_PAGES &&
+      (atEnd ? pages < depth : !reaches(messages, state));
+      pages += 1
+    ) {
+      page = await messagesApi.page(own, page.next_before, signal);
+      messages.push(...page.messages);
+    }
+    return {
+      conversation: newest,
+      state: fromPages(messages, page.next_before, atEnd ? null : state),
+    };
+  }
+
+  /** Read the messages on the screen again while newer ones are not loaded. */
+  async function readWindow(
+    window: ThreadState,
+    signal: AbortSignal,
+  ): Promise<ReadAgain> {
+    const middle = window.messages[window.messages.length >> 1]?.id;
+    const first = await messagesApi.page(
+      own,
+      { around: middle, limit: WINDOW_LIMIT },
+      signal,
+    );
+    const messages = [...first.messages];
+    let before = first.next_before;
+    let after = first.next_after;
+    for (
+      let pages = 1;
+      before && pages < MAX_REFRESH_PAGES && !reaches(messages, window);
+      pages += 1
+    ) {
+      const page = await messagesApi.page(own, before, signal);
+      messages.push(...page.messages);
+      before = page.next_before;
+    }
+    for (
+      let pages = 1;
+      after && pages < MAX_REFRESH_PAGES && !covers(messages, window);
+      pages += 1
+    ) {
+      const page = await messagesApi.page(own, { after }, signal);
+      messages.unshift(...page.messages);
+      after = page.next_after;
+    }
+    return {
+      conversation: first.conversation,
+      state: fromPages(messages, before, window, after),
+    };
+  }
+
   const refresh = new CoalescedRefresh<"all">({
     backgroundDelay: LIVE_BACKGROUND_DELAY,
     priorityConflict: "abort",
     execute: async ({ signal }) => {
+      const before = state;
       try {
-        let [page, radios] = await Promise.all([
-          messagesApi.page(own, null, signal),
+        const [read, radios] = await Promise.all([
+          before?.after ? readWindow(before, signal) : readEnd(signal),
           options.canSend()
             ? messagesApi.senders(own, signal).catch((failure) => {
                 if (isPermissionDenied(failure)) return null;
@@ -148,24 +250,13 @@ export function createThreadStore(
               })
             : null,
         ]);
-        const newest = page.conversation;
-        const messages = [...page.messages];
-        for (
-          let pages = 1;
-          page.next_before &&
-          pages < MAX_REFRESH_PAGES &&
-          (atEnd ? pages < depth : !reaches(messages, state));
-          pages += 1
-        ) {
-          page = await messagesApi.page(own, page.next_before, signal);
-          messages.push(...page.messages);
-        }
         if (signal.aborted) return;
-        const next = fromPages(
-          messages,
-          page.next_before,
-          atEnd ? null : state,
-        );
+        if (state !== before && (state?.after || before?.after)) {
+          // The reader went to another part meanwhile, so this answer is for the wrong one.
+          reload();
+          return;
+        }
+        const { conversation: newest, state: next } = read;
         const first = state === null;
         if (first && newest.unread) readBefore = newest.read_sequence;
         const known = withRead(
@@ -189,7 +280,13 @@ export function createThreadStore(
         else if (atEnd && (arrived || region?.scrollHeight !== height)) stay();
       } catch (failure) {
         if (signal.aborted) return;
-        if (failure instanceof ApiError && failure.status === 404) {
+        if (
+          failure instanceof ApiError &&
+          failure.code === "message_not_found"
+        ) {
+          // The message in the middle expired. The newest part always exists.
+          if (state === before) void follow();
+        } else if (failure instanceof ApiError && failure.status === 404) {
           missing = true;
           state = null;
         } else error = fail(failure);
@@ -200,7 +297,7 @@ export function createThreadStore(
   const stopRefreshRequests = onRefreshRequested(() => reload());
 
   function reload(deleted = false): void {
-    if (deleted && state) state = { messages: [], before: null, after: null };
+    if (deleted && state) state = fromPages([], null);
     if (!options.canSend()) senders = null;
     refresh.requestPriority("all");
   }
@@ -269,13 +366,18 @@ export function createThreadStore(
     if (newer || !state?.after) return;
     newer = true;
     try {
-      const page = await messagesApi.page(own, { after: state.after });
-      if (disposed || !state) return;
-      state = {
-        ...fromPages([...state.messages, ...page.messages], state.before),
-        after: null,
-      };
+      let shown: ThreadState | null;
+      let page: MessagePage;
+      do {
+        shown = state;
+        if (!shown?.after) return;
+        page = await messagesApi.page(own, { after: shown.after });
+        if (disposed) return;
+      } while (state !== shown);
+      state = withNewer(shown, page);
       error = "";
+      await tick();
+      scrolled();
     } catch (failure) {
       if (!disposed) error = fail(failure);
     } finally {
@@ -284,34 +386,18 @@ export function createThreadStore(
   }
 
   async function loadAround(messageId: string): Promise<boolean> {
-    if (loadingAround) return false;
     if (byId.has(messageId)) return true;
-    loadingAround = true;
-    try {
-      const page = await messagesApi.page(own, { around: messageId });
-      if (disposed) return false;
-      state = fromPages(page.messages, page.next_before);
-      conversation = withRead(
-        page.conversation,
-        conversation?.read_sequence ?? 0,
-        state.messages,
-      );
-      options.onchanged(conversation);
-      error = "";
-      return state.messages.some((item) => item.id === messageId);
-    } catch (failure) {
-      if (!disposed) error = fail(failure);
-      return false;
-    } finally {
-      loadingAround = false;
-    }
+    if (!(await replaceWith({ around: messageId }))) return false;
+    atEnd = false;
+    return byId.has(messageId);
   }
 
   function sent(message: Message): void {
     if (disposed || !state) return;
-    state = withMessage(state, message);
-    void follow();
-    refresh.requestPriority("all");
+    // A message cannot join a part that does not reach the end, so follow() loads the end.
+    if (message.tapback || !state.after) state = withMessage(state, message);
+    if (message.tapback) refresh.requestPriority("all");
+    else void follow().then(() => refresh.requestPriority("all"));
   }
 
   async function send(
@@ -384,14 +470,12 @@ export function createThreadStore(
     return ok;
   }
 
-  async function deleteMessage(target: Message, key: string): Promise<boolean> {
+  async function deleteMessage(
+    target: MessageReaction,
+    key: string,
+  ): Promise<boolean> {
     await messagesApi.deleteMessage(target.id, key);
-    if (state)
-      state = withMessage(state, {
-        ...target,
-        text: null,
-        text_state: "deleted",
-      });
+    if (state) state = withoutText(state, target.id);
     status = "Message text deleted.";
     options.ondeleted();
     refresh.requestPriority("all");
@@ -407,11 +491,13 @@ export function createThreadStore(
     const reduced = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
+    movedAt = performance.now();
     element.scrollIntoView({
       behavior: reduced ? "auto" : "smooth",
       block: "center",
     });
     element.focus({ preventScroll: true });
+    scrolled();
     highlightedId = messageId;
     if (highlightTimer !== undefined) clearTimeout(highlightTimer);
     highlightTimer = setTimeout(() => {
@@ -481,10 +567,7 @@ export function createThreadStore(
       return waiting;
     },
     get shown() {
-      return view.shown;
-    },
-    get tapbacks() {
-      return view.tapbacks;
+      return shown;
     },
     get byId() {
       return byId;
@@ -496,9 +579,7 @@ export function createThreadStore(
       region = element;
     },
     setEndMarker,
-    setAtEnd(value) {
-      atEnd = value;
-    },
+    setAtEnd,
     noteMoved() {
       movedAt = performance.now();
     },

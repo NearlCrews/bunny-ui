@@ -1,4 +1,4 @@
-import type { Message } from "../../shared/messages-api";
+import type { MessageReaction } from "../../shared/messages-api";
 import { byteLength } from "../../shared/text-limit";
 import { textLabel } from "./labels";
 
@@ -16,17 +16,19 @@ export const QUICK_REACTIONS = [
 export interface ReactionGroup {
   key: string;
   label: string;
-  items: Message[];
+  items: MessageReaction[];
   mine: boolean;
   failed: boolean;
 }
 
-const isFailedReaction = (item: Message): boolean =>
+const isFailedReaction = (item: MessageReaction): boolean =>
   item.outgoing &&
   (item.delivery?.state === "refused" || item.delivery?.state === "expired");
 
 /** Group non-canceled reactions by text, separating own failed attempts. */
-export function groupReactions(reactions: readonly Message[]): ReactionGroup[] {
+export function groupReactions(
+  reactions: readonly MessageReaction[],
+): ReactionGroup[] {
   const groups = new Map<string, ReactionGroup>();
   for (const item of reactions) {
     if (item.delivery?.state === "canceled") continue;
@@ -47,7 +49,7 @@ export function groupReactions(reactions: readonly Message[]): ReactionGroup[] {
 }
 
 export function hasOwnReaction(
-  reactions: readonly Message[],
+  reactions: readonly MessageReaction[],
   emoji: string,
 ): boolean {
   return reactions.some(

@@ -34,6 +34,9 @@ const conversation = (changes: Partial<Conversation>): Conversation => ({
   revision: 1,
   stores_text: true,
   unread: 0,
+  latest_sequence: 0,
+  peer_wrote_last: false,
+  unread_replies_to_own: 0,
   ...changes,
 });
 const delivery = (changes: Partial<MessageDelivery>): MessageDelivery => ({
@@ -42,6 +45,12 @@ const delivery = (changes: Partial<MessageDelivery>): MessageDelivery => ({
   state: "waiting",
   reason: null,
   changed_at: "2026-12-25T12:00:00Z",
+  queued_at: "2026-12-25T12:00:00Z",
+  earliest_send_at: null,
+  dispatched_at: null,
+  response_deadline: null,
+  can_cancel: false,
+  evidence: [],
   ...changes,
 });
 const job = (changes: Partial<DecodingJob>): DecodingJob => ({

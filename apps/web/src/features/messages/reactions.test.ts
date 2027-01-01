@@ -1,11 +1,31 @@
 import { describe, expect, it } from "vitest";
-import type { Message } from "../../shared/messages-api";
+import type { Message, MessageDelivery } from "../../shared/messages-api";
 import {
   cleanReactionInput,
   groupReactions,
   hasOwnReaction,
   validateReactionInput,
 } from "./reactions";
+
+const AT = "2026-12-31T19:45:00Z";
+
+const delivery = (
+  command_id: string,
+  state: MessageDelivery["state"],
+  reason: string | null = null,
+): MessageDelivery => ({
+  command_id,
+  source_id: "s1",
+  state,
+  reason,
+  changed_at: AT,
+  queued_at: AT,
+  earliest_send_at: null,
+  dispatched_at: null,
+  response_deadline: null,
+  can_cancel: false,
+  evidence: [],
+});
 
 function makeReaction(id: string, changes: Partial<Message> = {}): Message {
   return {
@@ -30,6 +50,9 @@ function makeReaction(id: string, changes: Partial<Message> = {}): Message {
     delivery: null,
     decoding: null,
     receptions: [],
+    packet_id: null,
+    reply_preview: null,
+    reactions: [],
     ...changes,
   };
 }
@@ -43,13 +66,7 @@ describe("grouped message reactions", () => {
       makeReaction("r4", {
         text: "😂",
         outgoing: true,
-        delivery: {
-          command_id: "cmd-4",
-          source_id: "s1",
-          state: "canceled",
-          reason: null,
-          changed_at: "2026-12-31T19:45:00Z",
-        },
+        delivery: delivery("cmd-4", "canceled"),
       }),
       makeReaction("r5", { text: null, text_state: "deleted" }),
     ];
@@ -95,35 +112,17 @@ describe("grouped message reactions", () => {
       makeReaction("r-refused", {
         text: "👍",
         outgoing: true,
-        delivery: {
-          command_id: "cmd-refused",
-          source_id: "s1",
-          state: "refused",
-          reason: "radio_busy",
-          changed_at: "2026-12-31T19:45:00Z",
-        },
+        delivery: delivery("cmd-refused", "refused", "radio_busy"),
       }),
       makeReaction("r-expired", {
         text: "❤️",
         outgoing: true,
-        delivery: {
-          command_id: "cmd-expired",
-          source_id: "s1",
-          state: "expired",
-          reason: null,
-          changed_at: "2026-12-31T19:45:00Z",
-        },
+        delivery: delivery("cmd-expired", "expired"),
       }),
       makeReaction("r-unknown", {
         text: "😂",
         outgoing: true,
-        delivery: {
-          command_id: "cmd-unknown",
-          source_id: "s1",
-          state: "unknown",
-          reason: null,
-          changed_at: "2026-12-31T19:45:00Z",
-        },
+        delivery: delivery("cmd-unknown", "unknown"),
       }),
     ];
 

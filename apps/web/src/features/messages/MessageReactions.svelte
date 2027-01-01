@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { dateTime } from "../../shared/format";
-  import type { Message } from "../../shared/messages-api";
+  import type { Message, MessageReaction } from "../../shared/messages-api";
   import Button from "../../ui/Button.svelte";
   import Icon from "../../ui/Icon.svelte";
   import {
@@ -30,7 +30,7 @@
     onclosereact,
   }: {
     message: Message;
-    reactions: readonly Message[];
+    reactions: readonly MessageReaction[];
     trayOpen?: boolean;
     context: MessageContext;
     store?: ThreadStore;
@@ -64,7 +64,7 @@
     }
   });
 
-  function receptionSummary(item: Message): string {
+  function receptionSummary(item: MessageReaction): string {
     const parts: string[] = [];
     if (item.delivery) {
       parts.push(deliveryLabel(item.delivery));

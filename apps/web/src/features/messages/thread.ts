@@ -2,6 +2,7 @@ import type {
   Conversation,
   Message,
   MessagePage,
+  MessageReaction,
 } from "../../shared/messages-api";
 
 export interface ThreadState {
@@ -10,7 +11,7 @@ export interface ThreadState {
   /** Where the next earlier page starts, or null when nothing is earlier. */
   before: string | null;
   /** Where the next newer page starts when viewing history, or null at live end. */
-  after?: string | null;
+  after: string | null;
 }
 
 const order = (first: Message, second: Message): number =>
@@ -26,7 +27,7 @@ function merge(
   return [...byId.values()].sort(order);
 }
 
-/** Whether pages that were read again go back to the oldest message on the screen. */
+/** Whether pages that were read again, newest first, go back to the oldest message on the screen. */
 export function reaches(
   read: readonly Message[],
   shown: ThreadState | null,
@@ -34,6 +35,12 @@ export function reaches(
   const oldest = shown?.messages[0];
   const last = read.at(-1);
   return !oldest || !last || order(last, oldest) <= 0;
+}
+
+/** Whether pages that were read again, newest first, go on to the newest message on the screen. */
+export function covers(read: readonly Message[], shown: ThreadState): boolean {
+  const newest = shown.messages.at(-1);
+  return !newest || !read[0] || order(read[0], newest) >= 0;
 }
 
 /**
@@ -45,6 +52,7 @@ export function fromPages(
   read: readonly Message[],
   before: string | null,
   shown: ThreadState | null = null,
+  after: string | null = null,
 ): ThreadState {
   const messages = merge([], read);
   const oldest = shown?.messages[0];
@@ -52,8 +60,8 @@ export function fromPages(
     ? messages.filter((message) => order(message, oldest) >= 0)
     : messages;
   return kept[0] && kept.length < messages.length
-    ? { messages: kept, before: kept[0].id, after: null }
-    : { messages, before, after: null };
+    ? { messages: kept, before: kept[0].id, after }
+    : { messages, before, after };
 }
 
 export const withEarlier = (
@@ -65,30 +73,47 @@ export const withEarlier = (
   before: page.next_before,
 });
 
+export const withNewer = (
+  state: ThreadState,
+  page: MessagePage,
+): ThreadState => ({
+  ...state,
+  messages: merge(state.messages, page.messages),
+  after: page.next_after,
+});
+
+/** Add a message that was just sent. A reaction goes to the message that it answers. */
 export const withMessage = (
   state: ThreadState,
   message: Message,
 ): ThreadState => ({
   ...state,
-  messages: merge(state.messages, [message]),
+  messages: message.tapback
+    ? state.messages.map((item) =>
+        item.id === message.reply_to
+          ? {
+              ...item,
+              reactions: [
+                ...item.reactions.filter(({ id }) => id !== message.id),
+                message,
+              ],
+            }
+          : item,
+      )
+    : merge(state.messages, [message]),
 });
 
-/** Group each tapback under the message that it answers, when that one is loaded. */
-export function arrange(messages: readonly Message[]): {
-  shown: Message[];
-  tapbacks: Map<string, Message[]>;
-} {
-  const known = new Set(messages.map((message) => message.id));
-  const tapbacks = new Map<string, Message[]>();
-  const shown = messages.filter((message) => {
-    if (!message.tapback || !message.reply_to || !known.has(message.reply_to))
-      return true;
-    const group = tapbacks.get(message.reply_to);
-    if (group) group.push(message);
-    else tapbacks.set(message.reply_to, [message]);
-    return false;
-  });
-  return { shown, tapbacks };
+/** Remove the text of one message or reaction. */
+export function withoutText(state: ThreadState, id: string): ThreadState {
+  const clear = <T extends MessageReaction>(item: T): T =>
+    item.id === id ? { ...item, text: null, text_state: "deleted" } : item;
+  return {
+    ...state,
+    messages: state.messages.map((item) => ({
+      ...clear(item),
+      reactions: item.reactions.map(clear),
+    })),
+  };
 }
 
 export const lastSequence = (messages: readonly Message[]): number =>

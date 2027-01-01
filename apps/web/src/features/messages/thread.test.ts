@@ -5,7 +5,7 @@ import type {
   MessagePage,
 } from "../../shared/messages-api";
 import {
-  arrange,
+  covers,
   fromPages,
   isNew,
   lastSequence,
@@ -13,6 +13,8 @@ import {
   reaches,
   withEarlier,
   withMessage,
+  withNewer,
+  withoutText,
   withRead,
 } from "./thread";
 
@@ -52,15 +54,22 @@ const message = (
   delivery: null,
   decoding: null,
   receptions: [reception("live")],
+  packet_id: null,
+  reply_preview: null,
+  reactions: [],
   ...changes,
 });
 const page = (
   messages: Message[],
   next_before: string | null = null,
+  next_after: string | null = null,
 ): MessagePage => ({
   conversation: {} as Conversation,
   messages,
   next_before,
+  next_after,
+  anchor_id: null,
+  first_unread_id: null,
 });
 const ids = (messages: readonly Message[]): string[] =>
   messages.map((item) => item.id);
@@ -169,20 +178,56 @@ describe("a conversation's messages", () => {
     expect(preserveRead(stale)).toBe(stale);
   });
 
-  it("groups tapbacks under a loaded message and shows the others", () => {
-    const tapback = { tapback: true, answers_packet: true } as const;
-    const view = arrange([
-      message(1),
-      message(2, { ...tapback, reply_to: "message-1" }),
-      message(3, { ...tapback, reply_to: "message-1" }),
-      message(4, { ...tapback, reply_to: "message-0" }),
-      message(5, { ...tapback, reply_to: null }),
-    ]);
-    expect(ids(view.shown)).toEqual(["message-1", "message-4", "message-5"]);
-    expect(ids(view.tapbacks.get("message-1") ?? [])).toEqual([
-      "message-2",
+  it("keeps the newer cursor until the newest page is loaded", () => {
+    const window = fromPages([message(4), message(3)], "older", null, "newer");
+    expect(window).toMatchObject({ before: "older", after: "newer" });
+    const more = withNewer(window, page([message(6), message(5)], "x", "y"));
+    expect(ids(more.messages)).toEqual([
       "message-3",
+      "message-4",
+      "message-5",
+      "message-6",
     ]);
+    expect(more).toMatchObject({ before: "older", after: "y" });
+    expect(withNewer(more, page([message(7)])).after).toBeNull();
+  });
+
+  it("knows when a new read goes on to the newest message on the screen", () => {
+    const window = fromPages([message(4), message(3)], "older", null, "newer");
+    expect(covers([message(3), message(2)], window)).toBe(false);
+    expect(covers([message(4), message(3)], window)).toBe(true);
+    expect(covers([message(5)], window)).toBe(true);
+    expect(covers([], window)).toBe(true);
+  });
+
+  it("puts a sent reaction on its message and removes the text of only one", () => {
+    const reaction = (sequence: number, reply_to: string): Message =>
+      message(sequence, { tapback: true, reply_to });
+    let state = fromPages([message(2), message(1)], null);
+    for (const item of [
+      reaction(3, "message-1"),
+      reaction(4, "message-1"),
+      reaction(3, "message-1"),
+      reaction(5, "message-0"),
+    ])
+      state = withMessage(state, item);
+    expect(ids(state.messages)).toEqual(["message-1", "message-2"]);
+    const reactions = () =>
+      state.messages[0]?.reactions.map(({ id, text }) => [id, text]);
+    expect(reactions()).toEqual([
+      ["message-4", "Text 4"],
+      ["message-3", "Text 3"],
+    ]);
+    state = withoutText(state, "message-4");
+    expect(reactions()).toEqual([
+      ["message-4", null],
+      ["message-3", "Text 3"],
+    ]);
+    expect(state.messages[0]?.text).toBe("Text 1");
+    expect(withoutText(state, "message-1").messages[0]).toMatchObject({
+      text: null,
+      text_state: "deleted",
+    });
   });
 
   it("reads to the highest sequence, not to the latest time", () => {

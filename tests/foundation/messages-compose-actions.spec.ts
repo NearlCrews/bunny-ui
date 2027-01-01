@@ -3,6 +3,7 @@ import { fixtureMetadata, renewedSignIn } from "./fixture-auth";
 import {
   CHANNEL,
   DIRECT,
+  delivery,
   MessageService,
   message,
   radio,
@@ -363,13 +364,11 @@ test("groups reactions with counts, prevents duplicate own reaction, sends custo
       answers_packet: true,
       reply_to: "message-1",
       receptions: [],
-      delivery: {
+      delivery: delivery({
         command_id: "cmd-rx-1",
-        source_id: "fictional-radio",
         state: "sent",
-        reason: null,
         changed_at: "2026-12-24T12:30:00Z",
-      },
+      }),
     }),
     message(3, {
       sender: valley,
@@ -568,13 +567,11 @@ test("keeps message boxes and scrollTop still on desktop hover and focus, ignore
       },
       text: "Own message confirming bridge status.",
       receptions: [],
-      delivery: {
+      delivery: delivery({
         command_id: "cmd-own-3",
-        source_id: "fictional-radio",
         state: "delivered",
-        reason: null,
         changed_at: "2026-12-24T12:03:05Z",
-      },
+      }),
     }),
     message(4, {
       at: "2026-12-24T12:10:00Z",
@@ -593,13 +590,11 @@ test("keeps message boxes and scrollTop still on desktop hover and focus, ignore
       origin: "web",
       text: "OK",
       receptions: [],
-      delivery: {
+      delivery: delivery({
         command_id: "cmd-own-6",
-        source_id: "fictional-radio",
         state: "sent",
-        reason: null,
         changed_at: "2026-12-24T12:20:05Z",
-      },
+      }),
     }),
     message(7, {
       at: "2026-12-24T12:21:00Z",
@@ -767,13 +762,12 @@ test("separates failed own reactions as Not sent so they can be retried, and cap
       answers_packet: true,
       reply_to: "message-1",
       receptions: [],
-      delivery: {
+      delivery: delivery({
         command_id: "cmd-rx-refused",
-        source_id: "fictional-radio",
         state: "refused",
         reason: "radio_busy",
         changed_at: "2026-12-24T12:30:00Z",
-      },
+      }),
     }),
     message(4, {
       sender: radio,
@@ -784,13 +778,11 @@ test("separates failed own reactions as Not sent so they can be retried, and cap
       answers_packet: true,
       reply_to: "message-1",
       receptions: [],
-      delivery: {
+      delivery: delivery({
         command_id: "cmd-rx-expired",
-        source_id: "fictional-radio",
         state: "expired",
-        reason: null,
         changed_at: "2026-12-24T12:31:00Z",
-      },
+      }),
     }),
   ];
   // Add 25 extra mesh radios to verify Mention capping while keeping conversation senders first.

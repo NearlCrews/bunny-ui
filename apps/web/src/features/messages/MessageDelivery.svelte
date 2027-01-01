@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Message } from "../../shared/messages-api";
+  import type { MessageReaction } from "../../shared/messages-api";
   import Button from "../../ui/Button.svelte";
   import { deliveryDetail, deliveryFailed } from "./labels";
 
@@ -9,7 +9,7 @@
     canceling = false,
     oncancel,
   }: {
-    message: Message;
+    message: MessageReaction;
     canCancel: boolean;
     canceling?: boolean;
     oncancel: (commandId: string) => void;

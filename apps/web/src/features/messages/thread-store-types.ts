@@ -1,6 +1,7 @@
 import type {
   Conversation,
   Message,
+  MessageReaction,
   MessageSenders,
 } from "../../shared/messages-api";
 import type { SendAttempt } from "./draft";
@@ -32,7 +33,7 @@ export interface MessageContext {
   readonly onreply?: (message: Message) => void;
   readonly onreact?: (message: Message, emoji: string) => Promise<boolean>;
   readonly oncancel?: (commandId: string) => Promise<boolean>;
-  readonly ondelete?: (target: Message) => void;
+  readonly ondelete?: (target: MessageReaction) => void;
 }
 
 /** Stable seam for W1, W2, and W3 to share thread loading, paging, and mutation state. */
@@ -50,7 +51,6 @@ export interface ThreadStore {
   readonly endVisible: boolean;
   readonly waiting: number;
   readonly shown: readonly Message[];
-  readonly tapbacks: ReadonlyMap<string, Message[]>;
   readonly byId: ReadonlyMap<string, Message>;
   readonly highlightedId: string | null;
   setRegion(element: HTMLDivElement | undefined): void;
@@ -73,7 +73,7 @@ export interface ThreadStore {
   ): Promise<void>;
   react(message: Message, emoji: string, sourceId: string): Promise<boolean>;
   cancel(commandId: string): Promise<boolean>;
-  deleteMessage(target: Message, key: string): Promise<boolean>;
+  deleteMessage(target: MessageReaction, key: string): Promise<boolean>;
   jumpTo(messageId: string): Promise<boolean>;
   isReacting(messageId: string, emoji: string): boolean;
   isCanceling(commandId: string): boolean;

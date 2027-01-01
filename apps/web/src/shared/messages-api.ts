@@ -25,6 +25,7 @@ export type {
   MessagePolicy,
   MessagePreview,
   MessageRadio,
+  MessageReaction,
   MessageSender,
   MessageSenders,
 } from "../../../../contracts/foundation-client/types.gen";
@@ -59,6 +60,7 @@ export const messagesApi = {
       typeof options === "string" ? { before: options } : (options ?? {});
     const params = new URLSearchParams({
       limit: String(query.limit ?? 50),
+      reactions: "attached",
       ...(query.before ? { before: query.before } : {}),
       ...(query.after ? { after: query.after } : {}),
       ...(query.around ? { around: query.around } : {}),
