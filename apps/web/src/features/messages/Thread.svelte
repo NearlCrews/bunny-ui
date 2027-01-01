@@ -350,12 +350,8 @@
         {#if store.conversation.kind === "direct"}
           An administrator chose not to save direct messages.
         {:else if isAdmin}
-          <p>
-            Saving is off for this channel.
-          </p>
-          <Button onclick={() => (asking = "store")}>
-            Save new messages
-          </Button>
+          <p>Saving is off for this channel.</p>
+          <Button onclick={() => (asking = "store")}>Save new messages</Button>
         {:else}
           An administrator can choose to save the messages of this channel.
         {/if}

@@ -21,4 +21,6 @@ Status: implemented for Meshtastic messages. Extends [Messages](messages.md) usi
 - Results page forward with `Load more matches` via `next_before` cursors and disclose channels that do not save message text along with the count of messages in scope that have no saved text.
 - Search failures, including `503 search_timed_out`, show a plain explanation and `Try again`.
 - Selecting a result opens its conversation around that message, marks it with `Selected match` (including for own outgoing messages), highlights matched words, and provides `Prev`, `Next`, `Jump to newest`, and `Back to results`.
-- Withdrawing `messages:read` clears search state and results from memory immediately. When message text is deleted locally or detected on refresh, matching hits are removed so deleted text does not remain on screen.
+- Withdrawing `messages:read` clears search state and results from memory immediately. When message text is deleted or expires, every copy in the page goes with it at once: the message, quotes of it, reply drafts that answer it, the conversation list, and search matches.
+- Matches that were kept while another page was open stay hidden until the server confirms them. If that check fails, the page shows the failure and `Try again`, and keeps the search words and the selected match.
+- Closing search during a request stops that request. The search runs again when it is next in use. Selecting `Next` or `Prev` several times quickly lands on the last selected match.
