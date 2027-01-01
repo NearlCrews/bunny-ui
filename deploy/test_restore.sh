@@ -412,7 +412,10 @@ settled 1 7
 save_data data
 
 step 'An update that is killed is finished by the next start'
-git -C "$work/checkout" fetch --quiet --unshallow
+# An update from above has already fetched the history, if it needed it.
+if [[ $(git -C "$work/checkout" rev-parse --is-shallow-repository) == true ]]; then
+    git -C "$work/checkout" fetch --quiet --unshallow
+fi
 # Kill everything as soon as a condition holds, as a power failure does.
 killed_when() { # CONDITION...
     git -C "$work/checkout" reset --quiet --hard "$(commit_of 1)"
