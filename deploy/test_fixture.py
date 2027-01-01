@@ -1198,6 +1198,20 @@ class FixtureSafetyTests(unittest.TestCase):
             ):
                 stack.down(volumes=True)
 
+    def test_image_pins_match_their_record_and_serve_every_platform(self) -> None:
+        record = cast(dict[str, Any], json.loads((ROOT / "deploy/images.json").read_text()))
+        entries = [record[name] for name in ("python", "node", "go", "postgres", "uv")]
+        for entry in entries:
+            self.assertEqual(list(entry["manifests"]), record["platforms"])
+        used: set[str] = set()
+        for name in ("deploy/Dockerfile", "publisher/Dockerfile", "deploy/compose.yaml"):
+            text = (ROOT / name).read_text()
+            used.update(re.findall(r"[\w./-]+@sha256:[0-9a-f]{64}", text))
+        self.assertEqual(used, {entry["image"] for entry in entries})
+        # Docker picks the image for the processor of the computer.
+        for path in (ROOT / "deploy").glob("compose*.yaml"):
+            self.assertNotIn("platform:", path.read_text(), path.name)
+
     def test_dockerignore_allowlist_covers_dockerfile_inputs_without_parent_leaks(self) -> None:
         # Confirm our evaluator models Docker parent-directory matching accurately.
         self.assertFalse(
