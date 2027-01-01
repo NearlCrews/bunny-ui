@@ -303,7 +303,17 @@ def configure(here: Installation, network: str) -> None:
     body = {"limit_bytes": 7 * 1024**3, "minimum_free_bytes": 64 * 1024**2}
     here.call("PATCH", "/storage/policy", body | {"revision": policy["revision"]})
     phone = {"name": "Fictional phone", "source_id": here.note()["source"], "port": 4499}
-    here.call("POST", "/virtual-nodes", phone)
+    virtual = here.call("POST", "/virtual-nodes", phone)["id"]
+    # None of these contacts an outside service. Without an access key, the name only waits. A key
+    # for AI would be checked with its provider, so there is none.
+    here.call("POST", "/publications", {"virtual_node_id": virtual, "label": "fictional-phone"})
+    here.call("PUT", "/weather/settings", {"revision": 0, "enabled": False})
+    here.call("POST", "/weather/sites", {"name": "Fictional hill", **place})
+    limits = {"run_limit": 20_000, "day_limit": 30_000, "month_limit": 40_000}
+    provider = here.call("GET", "/analysis/provider")["settings"]
+    body = {"revision": provider["revision"], "enabled": False, "model": provider["model"]}
+    here.call("PUT", "/analysis/provider", body | limits)
+    here.call("POST", "/identity-links", {"members": nodes[1:3]})
     for conversation in here.call("GET", "/conversations")["conversations"][:2]:
         read = {
             "sequence": int(
@@ -489,14 +499,16 @@ ALONE: dict[str, Allowed] = {
     "rule_run": allowed("a rule ran", more=True),
     "rule_runtime": allowed("the worker keeps the time", "seen_at", "ticked_at"),
     "rule_subject": allowed("a rule ran", "reported", "status", "since", more=True),
-    "runtime_state": allowed("a counter of changes", "sequence", "messages_sequence"),
+    "runtime_state": allowed(
+        "a counter of changes", "sequence", "messages_sequence", "retained_from"
+    ),
     "source_configuration": allowed("each attempt to connect is counted", "generation"),
     "source_coverage": allowed("time without a connection", "until", more=True),
     "source_generation": allowed("each attempt to connect is counted", more=True),
     "source_health_projection": allowed("the state of a connection", anything=True),
     "storage_pressure": allowed("the space is measured", anything=True),
     "storage_sample": allowed("the space is measured", anything=True),
-    "ui_event": allowed("open pages are told about changes", more=True),
+    "ui_event": allowed("open pages are told about changes, for one hour", more=True, fewer=True),
 }
 # Traffic that waited for the worker is read after the start. It adds to these, and removes nothing.
 WAITING: dict[str, Allowed] = {
@@ -551,6 +563,7 @@ RUNNING = ALONE | WAITING
 # What the migrations of 0.1.5 to 0.1.7 change, from backend/migrations/versions.
 MIGRATED: dict[str, Allowed] = {
     "alembic_version": allowed("the number of the schema", anything=True),
+    "evidence_state": allowed("the number of the rules for evidence", "version"),
     "conversation": allowed(
         "33 leaves reactions out of the time, and 34 saves channel text", "store_text", "latest_at"
     ),
