@@ -724,7 +724,7 @@ def test_search_requires_messages_read_and_never_logs_or_audits_query_words(
     assert denied.status_code == 403
     assert SENTINEL not in denied.text and secret_term not in denied.text
 
-    # Browser session POST without valid Origin is refused.
+    # Browser session POST and PUT without valid Origin are refused.
     bad_origin = api.client.post(
         "/api/v1/messages/search",
         headers={"Origin": "https://evil.invalid"},
@@ -732,6 +732,16 @@ def test_search_requires_messages_read_and_never_logs_or_audits_query_words(
     )
     assert bad_origin.status_code == 403 and bad_origin.json()["code"] == "origin_denied"
     assert secret_term not in bad_origin.text
+
+    bad_read_origin = api.client.put(
+        "/api/v1/conversations/read",
+        headers={"Origin": "https://evil.invalid"},
+        json={},
+    )
+    assert bad_read_origin.status_code == 403 and bad_read_origin.json()["code"] == "origin_denied"
+
+    read_denied = api.call("PUT", "/conversations/read", {}, headers=others)
+    assert read_denied.status_code == 403 and SENTINEL not in read_denied.text
 
     # Valid search, invalid-query 422, and unknown-conversation 404 never leak query words.
     ok = api.call("POST", "/messages/search", {"query": f"{secret_term} {SENTINEL}"})

@@ -576,7 +576,8 @@ def test_upgrade_closes_legacy_jobs_and_preserves_uncertainty(candidate: OwnerHa
     downgrade(db, "20261230_30")
     now = utc_now()
     with db.session() as session:
-        epoch = session.get_one(RuntimeState, 1).epoch
+        epoch = session.scalar(select(RuntimeState.epoch).where(RuntimeState.id == 1))
+        assert epoch is not None
         for id, stage, install in [
             ("waiting", "owner_queued", epoch),
             ("sent", "owner_writing", epoch),

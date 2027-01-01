@@ -528,6 +528,8 @@ def test_all_protected_routes_enforce_declared_scope(harness: Harness) -> None:
             "text": "Fictional",
             "epoch": valid_id,
         },
+        ("POST", "/api/v1/messages/search"): {"query": "fictional"},
+        ("PUT", "/api/v1/conversations/read"): {"up_to_sequence": 1},
         ("PUT", "/api/v1/conversations/{conversation_id}/read"): {"sequence": 1},
         ("PUT", "/api/v1/conversations/{conversation_id}/storage"): {
             "revision": 0,

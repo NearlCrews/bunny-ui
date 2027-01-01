@@ -135,9 +135,9 @@ def test_mqtt_configuration_and_pending_checks_survive_direct_source_upgrade(
     with empty_schema(database) as (candidate, _schema):
         migrate(candidate, "20261223_05")
         with candidate.session() as session:
-            epoch = session.get(RuntimeState, 1)
-            assert epoch is not None
-            original_epoch = epoch.epoch
+            original_epoch = session.execute(
+                text("SELECT epoch FROM runtime_state WHERE id = 1")
+            ).scalar_one()
             session.execute(
                 text(
                     "INSERT INTO network_config VALUES "

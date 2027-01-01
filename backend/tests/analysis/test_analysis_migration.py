@@ -1,5 +1,6 @@
 """Revision 20 keeps what was stored before it, and gives each process only its rights."""
 
+import json
 from datetime import datetime
 
 import pytest
@@ -104,9 +105,16 @@ def test_a_populated_database_upgrades_and_downgrades(database: Database) -> Non
         assert candidate.schema_ready()
         added = schema_tables(candidate, schema) - earlier
         assert {"analysis_run", "analysis_thread", "source_settings_history"} <= added
-        # A later migration adds the default alerts, and the downgrade below removes them.
-        kept = before.keys() - {"rule", "rule_runtime"}
+        # Later migrations add default alerts and `runtime_state.messages_sequence`; downgrade
+        # below removes both.
+        kept = before.keys() - {"rule", "rule_runtime", "runtime_state"}
         assert contents(candidate, kept) == {table: before[table] for table in kept}
+        upgraded_state = [
+            json.loads(row) for row in contents(candidate, {"runtime_state"})["runtime_state"]
+        ]
+        assert upgraded_state == [
+            {**json.loads(row), "messages_sequence": 0} for row in before["runtime_state"]
+        ]
         # A preview was never sent, so it does not prevent anything.
         add(candidate, thread("draft"))
         downgrade(candidate, BEFORE)

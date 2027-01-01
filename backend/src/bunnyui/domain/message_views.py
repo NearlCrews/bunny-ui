@@ -153,9 +153,9 @@ class Conversation:
     unread: int
     read_sequence: int
     # Highest sequence of a non-tapback message in this conversation, or 0 when empty.
-    latest_sequence: int = 0
-    peer_wrote_last: bool = False
-    unread_replies_to_own: int = 0
+    latest_sequence: int
+    peer_wrote_last: bool
+    unread_replies_to_own: int
 
 
 @dataclass(frozen=True)
@@ -173,9 +173,9 @@ class ConversationList:
     radios: tuple[MessageRadio, ...]
     conversations: tuple[Conversation, ...]
     truncated: bool
-    unread_total: int = 0
-    max_sequence: int = 0
-    next_before: str | None = None
+    unread_total: int
+    max_sequence: int
+    next_before: str | None
 
 
 @dataclass(frozen=True)
@@ -268,7 +268,7 @@ class Message:
     receptions: tuple[MessageReception, ...]
     delivery: MessageDelivery | None
     decoding: MessageDecoding | None
-    reactions: tuple[MessageReaction, ...] = ()
+    reactions: tuple[MessageReaction, ...]
 
 
 @dataclass(frozen=True)
@@ -278,9 +278,9 @@ class MessagePage:
     conversation: Conversation
     messages: tuple[Message, ...]
     next_before: str | None
-    next_after: str | None = None
-    anchor_id: str | None = None
-    first_unread_id: str | None = None
+    next_after: str | None
+    anchor_id: str | None
+    first_unread_id: str | None
 
 
 @dataclass(frozen=True)
