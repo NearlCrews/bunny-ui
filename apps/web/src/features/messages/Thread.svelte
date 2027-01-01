@@ -16,6 +16,7 @@
   import SendingPaused from "../../ui/SendingPaused.svelte";
   import { createMinuteClock } from "./clock.svelte";
   import Composer from "./Composer.svelte";
+  import type { MentionCandidate } from "./ComposerPopover.svelte";
   import ConversationStorage from "./ConversationStorage.svelte";
   import {
     emptyDraft,
@@ -132,6 +133,36 @@
   const canAct = $derived(
     canSend && Boolean(radio?.ready) && !store.senders?.paused,
   );
+  const mentions = $derived.by<MentionCandidate[]>(() => {
+    const seen: Record<string, true> = {};
+    const list: MentionCandidate[] = [];
+    const add = (id: string, name: string, detail?: string): void => {
+      const trimmed = name.trim();
+      if (!trimmed || seen[id]) return;
+      seen[id] = true;
+      list.push({ id, name: trimmed, detail });
+    };
+    for (const message of store.shown) {
+      if (!message.outgoing) add(message.sender.id, nodeName(message.sender));
+    }
+    for (const node of store.conversation?.nodes ?? []) {
+      if (!node.own) add(node.id, nodeName(node));
+    }
+    const ownIds: Record<string, true> = {};
+    for (const node of store.conversation?.nodes ?? []) {
+      if (node.own) ownIds[node.id] = true;
+    }
+    for (const node of snapshot?.nodes ?? []) {
+      if (
+        node.protocol === "meshtastic" &&
+        node.network_id === store.conversation?.network_id &&
+        !ownIds[node.id]
+      ) {
+        add(node.id, node.name || node.native_id || "");
+      }
+    }
+    return list;
+  });
 
   function startReply(message: Message): void {
     if (sending) return;
@@ -254,6 +285,7 @@
         conversation={store.conversation}
         senders={store.senders}
         {canSend}
+        {mentions}
         bind:pending={sending}
         bind:draft={
           readDraft,
@@ -267,6 +299,7 @@
           store.reload();
           return fail(failure);
         }}
+        onjump={(messageId) => void store.jumpTo(messageId)}
       />
       {#if isAdmin}
         <ConversationStorage

@@ -297,7 +297,7 @@ test("replies and sends a tapback with the keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(composer(page)).toBeFocused();
   await expect(page.locator(".messages-reply")).toContainText(
-    "Reply to Fictional Ridge",
+    "Replying to Fictional Ridge",
   );
   await press(button(page, "Remove reply"));
   await expect(page.locator(".messages-reply")).toHaveCount(0);
@@ -690,7 +690,7 @@ test("explains why a message cannot leave", async ({ page }) => {
   await composer(page).fill("é".repeat(101));
   await expect(composer(page)).toHaveValue("é".repeat(100));
   await expect(composer(page)).toHaveAccessibleDescription(
-    /200 of 200 characters\. No more fits\./,
+    /Message is full\. Emoji and accented letters use more bytes than plain letters\./,
   );
   await expect(button(page, "Send")).toBeEnabled();
   service.nextSend = (route) =>

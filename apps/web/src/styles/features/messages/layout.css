@@ -5,6 +5,35 @@
   inline-size: var(--size-iconSmall);
   block-size: var(--size-iconSmall);
 }
+.messages-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--size-controlTouch);
+  min-block-size: var(--size-controlTouch);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.messages-icon-btn:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+.messages-icon-btn:hover:not(:disabled) {
+  background: var(--color-background-hover);
+  color: var(--color-text-primary);
+}
+.messages-icon-btn[data-tip]::after {
+  inset-inline: auto 0;
+  transform: none;
+}
+.messages-page [aria-expanded="true"][data-tip]::after {
+  display: none;
+}
 .messages-list .link-rows {
   margin: 0;
 }
