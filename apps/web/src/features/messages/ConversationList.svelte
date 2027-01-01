@@ -6,6 +6,7 @@
   import { createMinuteClock } from "./clock.svelte";
   import { conversationTitle, previewLine } from "./labels";
   import MessageIcon from "./MessageIcon.svelte";
+  import MessageText from "./MessageText.svelte";
   import type { ListFilter } from "./session";
 
   let {
@@ -104,9 +105,11 @@
 
 {#each sections as section (section.items[0]?.network_id)}
   {#if section.heading}
-    <svelte:element this={subHeading ? "h3" : "h2"} class="messages-network">
-      <bdi>{section.heading}</bdi>
-    </svelte:element>
+    {#if subHeading}<h3 class="messages-network">
+        <bdi>{section.heading}</bdi>
+      </h3>{:else}<h2 class="messages-network">
+        <bdi>{section.heading}</bdi>
+      </h2>{/if}
   {/if}
   <ul class="link-rows messages-rows">
     {#each section.items as item (item.id)}
@@ -136,7 +139,7 @@
           </span>
           <span class="messages-row-line">
             <span class="metadata messages-row-text" dir="auto">
-              {previewLine(item)}
+              <MessageText text={previewLine(item)} network={item.network_id} />
             </span>
             {#if item.unread}
               <span class="messages-unread">

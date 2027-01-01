@@ -16,6 +16,7 @@
   import MessageIcon, { type MessageIconName } from "./MessageIcon.svelte";
   import MessageQuote from "./MessageQuote.svelte";
   import MessageReactions from "./MessageReactions.svelte";
+  import MessageText from "./MessageText.svelte";
   import type { MessageContext, ThreadStore } from "./thread-store-types";
 
   let {
@@ -127,31 +128,6 @@
   const hasTags = $derived(
     Boolean(message.verified || message.decoding || selectedMatch),
   );
-
-  const textParts = $derived.by(() => {
-    const text = message.text;
-    if (text === null) return [];
-    const terms = highlightTerms
-      .map((term) => term.trim())
-      .filter(Boolean)
-      .sort((a, b) => b.length - a.length);
-    if (!terms.length) return [{ text, hit: false }];
-    const escaped = terms.map((term) =>
-      term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-    );
-    const pattern = new RegExp(`(${escaped.join("|")})`, "gi");
-    const parts: Array<{ text: string; hit: boolean }> = [];
-    let last = 0;
-    for (const match of text.matchAll(pattern)) {
-      const start = match.index ?? 0;
-      if (start > last)
-        parts.push({ text: text.slice(last, start), hit: false });
-      parts.push({ text: match[0], hit: true });
-      last = start + match[0].length;
-    }
-    if (last < text.length) parts.push({ text: text.slice(last), hit: false });
-    return parts.length ? parts : [{ text, hit: false }];
-  });
 
   function toggleSelected(): void {
     if (selected) {
@@ -295,11 +271,7 @@
       <p class="metadata">{textLabel(message)}</p>
     {:else}
       <p class="message-text" dir="auto">
-        {#each textParts as part, index (index)}{#if part.hit}<mark
-              class="messages-hit"
-            >
-              {part.text}
-            </mark>{:else}{part.text}{/if}{/each}
+        <MessageText text={message.text} terms={highlightTerms} />
       </p>
     {/if}
   </div>

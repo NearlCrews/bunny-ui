@@ -8,7 +8,7 @@ Each value is the lowest one over all backgrounds of its pair. The generator ref
 | --- | --- | --- | --- |
 | Primary text | 12.72:1 on `background.active` | 8.99:1 on `background.hover` | 4.5:1 |
 | Secondary text | 6.18:1 on `background.active` | 4.96:1 on `background.hover` | 4.5:1 |
-| Link | 6.62:1 on `background.hover` | 6.01:1 on `background.hover` | 4.5:1 |
+| Link | 6.60:1 on `selection.surface` | 6.01:1 on `background.hover` | 4.5:1 |
 | Danger text | 6.95:1 on `danger.surface` | 6.65:1 on `background.raised` | 4.5:1 |
 | Attention text | 6.65:1 on `attention.surface` | 7.72:1 on `attention.surface` | 4.5:1 |
 | Label on a main action | 8.14:1 on `action.fill` | 6.06:1 on `action.active` | 4.5:1 |

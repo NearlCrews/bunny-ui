@@ -33,6 +33,7 @@
     readersLine,
     textLabel,
   } from "./labels";
+  import { provideNames, useNames, withNodes } from "./mentions";
   import MessageList from "./MessageList.svelte";
   import type { DeletedCopyTarget } from "./thread";
   import { createThreadStore } from "./thread-store.svelte";
@@ -95,6 +96,16 @@
     ondeleted: (target) => ondeleted(target),
     onexpired: () => onexpired(),
   });
+
+  const pageNames = useNames();
+  /** The sender of a loaded message can be missing on the map. */
+  const names = $derived(
+    withNodes(
+      pageNames(store.conversation?.network_id),
+      store.shown.map((message) => message.sender),
+    ),
+  );
+  provideNames(() => names);
 
   let sending = $state(false);
   let asking = $state<"store" | "delete" | null>(null);

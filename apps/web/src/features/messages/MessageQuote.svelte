@@ -2,6 +2,7 @@
   import { shortTime } from "../../shared/format";
   import type { Message } from "../../shared/messages-api";
   import { nodeName, textLabel } from "./labels";
+  import MessageText from "./MessageText.svelte";
   import { useThreadView } from "./thread-view.svelte";
 
   let {
@@ -56,7 +57,7 @@
           { "reply-quote-missing": preview.text === null },
         ]}
       >
-        <bdi>{body}</bdi>
+        <bdi><MessageText text={body} /></bdi>
       </span>
     </button>
   {:else}

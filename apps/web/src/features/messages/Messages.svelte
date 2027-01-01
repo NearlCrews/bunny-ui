@@ -31,6 +31,7 @@
   import { ensureMessageSession, type MessageSessionHolder } from "./session";
   import { createSearchBridge } from "./search-bridge.svelte";
   import { conversationTitle, nodeName } from "./labels";
+  import { namesByNetwork, provideNames } from "./mentions";
   import {
     applyMarkAllRead,
     MAX_UNREAD,
@@ -86,6 +87,8 @@
   const selected = $derived(
     list?.conversations.find((item) => item.id === conversationId),
   );
+  const names = $derived(namesByNetwork(snapshot, list?.conversations ?? []));
+  provideNames((networkId = "") => names.get(networkId));
   const title = $derived(
     selected ? conversationTitle(selected) : "Conversation",
   );

@@ -4,6 +4,7 @@
   import Button from "../../ui/Button.svelte";
   import { findExchanges, openingWords } from "./chains";
   import { nodeName, textLabel } from "./labels";
+  import { namedText, useNames } from "./mentions";
   import type { SearchBridge, ThreadStore } from "./thread-store-types";
   import { useThreadView } from "./thread-view.svelte";
 
@@ -16,6 +17,7 @@
   } = $props();
 
   const threadView = useThreadView();
+  const names = useNames();
   let handledJump = 0;
 
   const exchange = $derived(
@@ -118,7 +120,7 @@
           <p class="chain-banner-title">
             <bdi>
               {nodeName(first.sender)}: {openingWords(
-                first.text ?? textLabel(first),
+                namedText(first.text ?? textLabel(first), names()),
               )}
             </bdi>
             ({pluralize(exchange.length, "message")})

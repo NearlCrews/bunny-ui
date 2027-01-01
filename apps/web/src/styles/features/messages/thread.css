@@ -220,20 +220,12 @@
   /* The history clips what reaches past its edge. */
   outline-offset: calc(-1 * var(--stroke-selected));
 }
-.message-quote {
-  display: -webkit-box;
-  margin-block-end: var(--space-2);
-  padding-inline-start: var(--space-3);
-  border-inline-start: 2px solid var(--color-border-control);
-  color: var(--color-text-secondary);
-  font-size: var(--typography-role-caption-size);
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
 .message-text {
   white-space: pre-wrap;
+}
+.messages-mention {
+  color: var(--color-text-link);
+  font-weight: 600;
 }
 .message-verified {
   font-size: var(--typography-role-caption-size);

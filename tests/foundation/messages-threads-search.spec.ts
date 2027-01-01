@@ -177,6 +177,84 @@ test("jumps from an unloaded reply quote via around, keeps position across live 
   ).toHaveCount(0);
 });
 
+test("shows the name of a mentioned radio everywhere, and keeps the ID in what it copies, sends, and finds", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const copied: string[] = [];
+    Object.assign(window, { copied });
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text: string) => void copied.push(text) },
+      configurable: true,
+    });
+  });
+  const { service } = await setupService(page);
+  const text = "@!AAAA0002 can you ask @!cccc0009 to call @!aaaa0001?";
+  const shown =
+    "@Fictional Valley can you ask @!cccc0009 to call @Fictional Ridge?";
+  service.messages[CHANNEL] = [
+    message(1, { text }),
+    message(2, {
+      sender: valley,
+      answers_packet: true,
+      reply_to: "message-1",
+      text: "I can.",
+    }),
+  ];
+  service.update(CHANNEL, {
+    nodes: [valley],
+    unread: 0,
+    read_sequence: 2,
+    latest: {
+      sender: ridge,
+      outgoing: false,
+      origin: "radio",
+      text,
+      text_state: "stored",
+    },
+  });
+  await openChannel(page);
+
+  const first = page.locator("#msg-message-1");
+  await expect(first.locator(".message-text")).toHaveText(shown);
+  await expect(first.locator(".messages-mention")).toHaveText([
+    "@Fictional Valley",
+    "@Fictional Ridge",
+  ]);
+  await expect(
+    page.getByRole("link", { name: /Fictional trail/ }),
+  ).toContainText(`Fictional Ridge: ${shown}`);
+  await expect(page.locator("#msg-message-2 .reply-quote-btn")).toContainText(
+    shown,
+  );
+
+  await first.hover();
+  await first.getByRole("button", { name: "Copy", exact: true }).click();
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { copied: string[] }).copied,
+    ),
+  ).toEqual([text]);
+  await first.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(page.locator(".messages-reply")).toContainText(shown);
+  await page.getByRole("button", { name: "Remove reply" }).click();
+
+  // The opening words are those of the name and not of the ID.
+  await first.getByRole("button", { name: "1 reply" }).click();
+  await expect(page.locator(".chain-banner-title")).toContainText(
+    "Fictional Ridge: @Fictional Valley can… (2 messages)",
+  );
+  await page.getByRole("button", { name: "Show all" }).click();
+
+  // The server looks at the stored text, so a match in the ID marks the whole name.
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("searchbox").fill("aaaa0001");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".search-results mark.messages-hit")).toHaveText(
+    "@Fictional Ridge",
+  );
+});
+
 test("shows one exchange from the answered message, and returns with Show all or Escape", async ({
   page,
 }) => {

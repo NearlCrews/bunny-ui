@@ -1,7 +1,7 @@
 [
   {"name": "Primary text", "foreground": "text.primary", "backgrounds": ["background.canvas", "background.surface", "background.raised", "background.hover", "background.active", "background.inset", "selection.surface", "notice.surface", "marker.backplate"], "minimum": 4.5},
   {"name": "Secondary text", "foreground": "text.secondary", "backgrounds": ["background.canvas", "background.surface", "background.raised", "background.hover", "background.active", "background.inset", "selection.surface", "notice.surface"], "minimum": 4.5},
-  {"name": "Link", "foreground": "text.link", "backgrounds": ["background.canvas", "background.surface", "background.raised", "background.hover", "background.inset", "notice.surface"], "minimum": 4.5},
+  {"name": "Link", "foreground": "text.link", "backgrounds": ["background.canvas", "background.surface", "background.raised", "background.hover", "background.inset", "notice.surface", "selection.surface"], "minimum": 4.5},
   {"name": "Danger text", "foreground": "text.danger", "backgrounds": ["background.canvas", "background.surface", "background.raised", "danger.surface"], "minimum": 4.5},
   {"name": "Attention text", "foreground": "attention.text", "backgrounds": ["background.canvas", "background.surface", "background.raised", "attention.surface"], "minimum": 4.5},
   {"name": "Label on a main action", "foreground": "action.text", "backgrounds": ["action.fill", "action.hover", "action.active"], "minimum": 4.5},

@@ -25,6 +25,7 @@
   } from "./draft";
   import { conversationTitle, reasonLabel } from "./labels";
   import MessageIcon from "./MessageIcon.svelte";
+  import MessageText from "./MessageText.svelte";
 
   let {
     textId,
@@ -349,7 +350,7 @@
         </span>
         {#if draft.replyTo.snippet}
           <span class="messages-reply-snippet" dir="auto">
-            {draft.replyTo.snippet}
+            <MessageText text={draft.replyTo.snippet} />
           </span>
         {/if}
       </button>
