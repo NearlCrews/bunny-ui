@@ -1055,6 +1055,7 @@ for (const path of [
   "/settings/alerts/new",
   "/settings/phone",
   "/settings/messages",
+  "/settings/updates",
   "/settings/appearance",
   "/settings/account",
   "/settings/storage",

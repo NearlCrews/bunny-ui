@@ -56,6 +56,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "weather.site.add": "Weather place added",
   "weather.site.rename": "Weather place renamed",
   "weather.site.delete": "Weather place deleted",
+  "update.settings": "Choice about updates changed",
   "decoding.start": "Packet decoding started",
   "decoding.stop": "Packet decoding stopped",
   "decoding.continue": "Packet decoding continued",

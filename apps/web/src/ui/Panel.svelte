@@ -17,6 +17,7 @@
     alert = "",
     alertsHref,
     back = null,
+    mark = "",
     wide = false,
     tall = $bindable(false),
     minimized = $bindable(false),
@@ -31,6 +32,8 @@
     alertsHref: string;
     /** A page below a main place shows Back instead of the places. */
     back?: PanelLink | null;
+    /** What waits behind the closed menu. */
+    mark?: string;
     wide?: boolean;
     /** The sheet of a narrow window has its full height. */
     tall?: boolean;
@@ -49,7 +52,9 @@
   let dragged = false;
   let editing = $state(false);
   let menuButton: HTMLButtonElement;
-  const menuLabel = $derived(minimized ? "Show menu" : "Hide menu");
+  const menuLabel = $derived(
+    minimized ? `Show menu${mark && `, ${mark}`}` : "Hide menu",
+  );
 
   async function toggleMenu(): Promise<void> {
     minimized = !minimized;
@@ -89,6 +94,7 @@
     aria-controls="main"
     aria-expanded={open}
     data-tip={menuLabel}
+    data-mark={(!open && mark) || undefined}
     onclick={toggleMenu}
   >
     <Icon name={open ? "left" : "menu"} />

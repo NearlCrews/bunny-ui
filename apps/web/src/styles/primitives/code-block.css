@@ -1,0 +1,12 @@
+/* Exact text, such as a command. It wraps, so that a narrow window shows all of it. */
+.code-block {
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-background-inset);
+  font-family: var(--typography-family-code);
+  font-size: var(--typography-role-code-size);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

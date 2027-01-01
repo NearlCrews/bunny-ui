@@ -1,0 +1,13 @@
+.release-notes,
+.release-notes > ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.release-notes > ul {
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+.release-notes > :not(:first-child):is(h4) {
+  margin-block-start: var(--space-3);
+}

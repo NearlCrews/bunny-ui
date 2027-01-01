@@ -434,7 +434,7 @@ test("loads Traffic and Links only when their views open", async ({ page }) => {
 });
 
 const emptyClaim =
-  /\bno [a-z ]{3,40} (?:yet|configured|available|registered|recorded|returned)\b|nothing needs a look/gi;
+  /\bno [a-z ]{3,40} (?:yet|configured|available|registered|recorded|returned)\b|nothing needs a look|newest version|has no updates/gi;
 
 /** Record every empty or all-clear text that the page shows at any time. */
 async function recordEmptyClaims(page: Page): Promise<() => Promise<string[]>> {
@@ -503,6 +503,7 @@ test("shows no empty or all-clear text in any view while its reads fail", async 
     "/settings/access",
     "/settings/account/browsers",
     "/settings/messages",
+    "/settings/updates",
     "/settings/storage",
     "/settings/plugins",
   ]) {

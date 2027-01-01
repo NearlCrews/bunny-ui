@@ -39,6 +39,7 @@
   } from "./shared/navigation";
   import { withRetry } from "./shared/with-retry";
   import type { Identity, Snapshot } from "./shared/types";
+  import { type UpdateState, updatesApi } from "./shared/updates-api";
   import { createMessageChangeTracker } from "./shared/message-change";
   import { isUnauthorized, onWritten, request } from "./shared/api";
   import {
@@ -80,6 +81,7 @@
     import("./features/messages/SavedMessages.svelte");
   const loadAppearance = () => import("./features/settings/Appearance.svelte");
   const loadAccount = () => import("./features/settings/Account.svelte");
+  const loadUpdates = () => import("./features/settings/Updates.svelte");
   const loadSettings = () => import("./features/settings/Settings.svelte");
 
   let {
@@ -134,6 +136,8 @@
   let ruleDrafts = $state<RuleDrafts>({});
   let messageSession = $state<MessageSessionHolder>({ current: null });
   let unreadMessages = $state(0);
+  /** What an administrator can install. Unknown until the first answer. */
+  let updates = $state.raw<UpdateState | null>(null);
   let wideViewport = $state(matchMedia("(min-width: 48rem)").matches);
   let analysis = $state<AnalysisSession>(newSession());
   /** What an answer suggested as a rule. The rule builder takes it once. */
@@ -200,6 +204,9 @@
   const accessNotice = { text: "" };
 
   const selectionOpen = $derived(isWorkspaceView(route) && mesh.selectionOpen);
+  const newVersion = $derived(
+    isAdmin && updates?.notice ? updates.releases[0]?.version : undefined,
+  );
   const places = $derived<PanelLink[]>(
     PLACES.map((place) => ({
       label: PAGES[place].title,
@@ -210,6 +217,9 @@
             badge: unreadMessages > 99 ? "99+" : String(unreadMessages),
             badgeLabel: "unread",
           }
+        : {}),
+      ...(place === "settings" && newVersion
+        ? { badge: "1", badgeLabel: "update" }
         : {}),
     })),
   );
@@ -283,6 +293,9 @@
   );
 
   const settingsRows = $derived([
+    ...(newVersion
+      ? [row("updates", `BunnyUI ${newVersion} is available`)]
+      : []),
     row("sources", health.label),
     row(
       "alerts",
@@ -300,6 +313,9 @@
       : []),
     row("appearance", "Colors, units, and map"),
     row("account", owner.username),
+    ...(isAdmin && updates && !newVersion
+      ? [row("updates", `BunnyUI ${updates.installed}`)]
+      : []),
   ]);
   const advancedRows = $derived([
     ...(canObserve
@@ -578,6 +594,20 @@
     if (canObserve) untrack(() => attention.update());
   });
 
+  // The service asks GitHub at most every 6 hours, and only while somebody looks.
+  $effect(() => {
+    if (!isAdmin || !active) return;
+    const read = (): void =>
+      void updatesApi.state().then(
+        (next) => (updates = next),
+        // The page with the updates says it.
+        () => undefined,
+      );
+    read();
+    const timer = setInterval(read, 6 * 3_600_000);
+    return () => clearInterval(timer);
+  });
+
   const messageChanges = createMessageChangeTracker(
     untrack(() => messageRevision),
   );
@@ -719,6 +749,7 @@
     alert={panelAlert}
     alertsHref={hrefOf("alerts")}
     {back}
+    mark={newVersion ? "1 update" : ""}
     wide={page.wide && !selectionOpen}
     bind:tall
     bind:minimized
@@ -975,23 +1006,34 @@
             onrecheck={refreshAll}
           />{/snippet}
       </LazyFeature>
+    {:else if (route === "access" || route === "new-key" || route === "updates") && !isAdmin}
+      {@render denied("Only an administrator can see this page.")}
     {:else if route === "access" || route === "new-key"}
-      {#if isAdmin}
-        <LazyFeature
-          id="core.settings.access"
-          load={loadAccess}
-          title={page.title}
-          heading
-        >
-          {#snippet children({ default: Access })}<Access
-              notice={accessNotice}
-              making={route === "new-key"}
-              onnavigate={navigate}
-              onvisit={visit}
-              {onexpired}
-            />{/snippet}
-        </LazyFeature>
-      {:else}{@render denied("Only an administrator can see this page.")}{/if}
+      <LazyFeature
+        id="core.settings.access"
+        load={loadAccess}
+        title={page.title}
+        heading
+      >
+        {#snippet children({ default: Access })}<Access
+            notice={accessNotice}
+            making={route === "new-key"}
+            onnavigate={navigate}
+            onvisit={visit}
+            {onexpired}
+          />{/snippet}
+      </LazyFeature>
+    {:else if route === "updates"}
+      <LazyFeature
+        id="core.settings.updates"
+        load={loadUpdates}
+        title={page.title}
+        heading
+      >
+        {#snippet children({ default: Updates })}<Updates
+            bind:updates
+          />{/snippet}
+      </LazyFeature>
     {:else if route === "storage"}
       {#if canOpenStorage}
         <LazyFeature
