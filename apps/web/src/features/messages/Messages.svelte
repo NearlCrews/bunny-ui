@@ -27,6 +27,7 @@
   import NewConversation from "./NewConversation.svelte";
   import SearchPane from "./SearchPane.svelte";
   import StorageSettings from "./StorageSettings.svelte";
+  import PanelResize from "./PanelResize.svelte";
   import Thread from "./Thread.svelte";
   import { ensureMessageSession, type MessageSessionHolder } from "./session";
   import { createSearchBridge } from "./search-bridge.svelte";
@@ -510,4 +511,5 @@
       </section>
     {/if}
   </div>
+  <PanelResize />
 {/if}

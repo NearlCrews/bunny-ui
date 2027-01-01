@@ -2,6 +2,7 @@
 .app-shell {
   --panel-inset: var(--layout-panelInset);
   --panel-width: var(--layout-panel);
+  --panel-wide: var(--layout-panelWide);
   position: relative;
   block-size: 100dvh;
   min-inline-size: 0;
@@ -25,7 +26,7 @@
   box-shadow: var(--shadow-raised);
 }
 .app-panel-wide {
-  inline-size: min(var(--layout-panelWide), 100% - 2 * var(--panel-inset));
+  inline-size: min(var(--panel-wide), 100% - 2 * var(--panel-inset));
 }
 .app-panel-minimized {
   display: none;

@@ -6,6 +6,7 @@
 @import "./shell/header.css";
 @import "./shell/page-layout.css";
 @import "./shell/panel.css";
+@import "./shell/panel-resize.css";
 @import "./shell/sheet.css";
 @import "./shell/keyboard.css";
 @import "./primitives/button.css";

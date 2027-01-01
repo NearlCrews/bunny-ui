@@ -8,7 +8,7 @@
   --panel-cover: calc(var(--panel-inset) + var(--layout-panel));
 }
 .app-shell:has(.app-panel-wide) {
-  --panel-cover: calc(var(--panel-inset) + var(--layout-panelWide));
+  --panel-cover: calc(var(--panel-inset) + var(--panel-wide));
 }
 .app-shell:has(.app-panel-minimized) {
   --panel-cover: 0px;
