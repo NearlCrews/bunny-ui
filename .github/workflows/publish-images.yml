@@ -76,7 +76,7 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA"
             --label "org.opencontainers.image.version=$GITHUB_REF_NAME"
           )
-          docker build "${labels[@]}" --tag "$APP_IMAGE" --file deploy/Dockerfile .
+          docker build "${labels[@]}" --build-arg "BUNNY_UI_RELEASE=$GITHUB_REF_NAME" --tag "$APP_IMAGE" --file deploy/Dockerfile .
           docker build "${labels[@]}" --tag "$PUBLISHER_IMAGE" publisher
 
       - name: Push the images for this processor, and start them with the installer

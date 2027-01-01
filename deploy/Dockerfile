@@ -34,6 +34,9 @@ COPY plugins/meshtastic_direct /app/plugins/meshtastic_direct
 COPY plugins/radio_io /app/plugins/radio_io
 COPY plugins/meshcore /app/plugins/meshcore
 COPY --from=web /build/apps/web/dist /app/web
+# Only the publishing workflow names a release. Without one, the page says that this is a local build.
+ARG BUNNY_UI_RELEASE=""
+ENV BUNNY_UI_RELEASE=$BUNNY_UI_RELEASE
 USER 10001:10001
 EXPOSE 4180
 ENTRYPOINT ["python", "-m", "bunnyui.runtime.cli"]

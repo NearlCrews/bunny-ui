@@ -6,12 +6,14 @@ It needs only the Python of the runner, and it never contacts GitHub or a regist
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any, cast
 
 # The images for one processor add a suffix of up to 6 characters to the tag.
 IMAGE_TAG = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,121}")
 STABLE_TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+PROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 VERSION_LABEL = "org.opencontainers.image.version"
 
 
@@ -25,8 +27,17 @@ def stable_version(tag: str) -> tuple[int, ...] | None:
     return tuple(int(number) for number in match.groups()) if match else None
 
 
-def check_tag(tag: str, prerelease: bool) -> bool:
-    """Say whether the release may become stable after it passed every check."""
+def project_version() -> str:
+    """Return the version that the program shows. A unit test compares its other copies with it."""
+    return str(tomllib.loads(PROJECT.read_text())["project"]["version"])
+
+
+def check_tag(tag: str, prerelease: bool, version: str) -> bool:
+    """Say whether the release may become stable after it passed every check.
+
+    Its tag must name the version of the program. Otherwise each installation with this release
+    would offer the same release again.
+    """
     if tag == "latest" or not IMAGE_TAG.fullmatch(tag):
         raise ReleaseError("Use a versioned release tag that is valid as a Docker tag.")
     if not prerelease:
@@ -34,7 +45,11 @@ def check_tag(tag: str, prerelease: bool) -> bool:
             "Mark this release as a prerelease, and run the workflow again. "
             "The workflow marks it as stable after it passed every check."
         )
-    return stable_version(tag) is not None
+    if stable_version(tag) is None:
+        return False
+    if tag != f"v{version}":
+        raise ReleaseError(f"This commit is version {version}. Its tag must be v{version}.")
+    return True
 
 
 def _label(image: dict[str, Any]) -> str:
@@ -70,7 +85,7 @@ def may_promote(tag: str, present: list[str]) -> bool:
 def main(arguments: list[str]) -> None:
     match arguments:
         case ["check", tag, "true" | "false" as prerelease]:
-            print(f"stable={str(check_tag(tag, prerelease == 'true')).lower()}")
+            print(f"stable={str(check_tag(tag, prerelease == 'true', project_version())).lower()}")
         case ["compare", tag, *files] if files:
             present = [image_version(Path(name).read_text()) for name in files]
             print(f"promote={str(may_promote(tag, present)).lower()}")
