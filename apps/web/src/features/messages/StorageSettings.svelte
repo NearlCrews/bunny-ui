@@ -8,13 +8,16 @@
   import { type MessagePolicy, messagesApi } from "../../shared/messages-api";
   import Button from "../../ui/Button.svelte";
   import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
+  import RetentionSettings from "./RetentionSettings.svelte";
 
   let {
     policies,
+    allowChanges = true,
     onchanged,
     onexpired,
   }: {
     policies: readonly MessagePolicy[];
+    allowChanges?: boolean;
     /** Runs after every attempt, because a failed one may still have arrived. */
     onchanged: () => void;
     onexpired: () => void;
@@ -26,7 +29,7 @@
   let error = $state("");
   let status = $state("");
   let key = "";
-  let heading: HTMLElement;
+  let heading = $state<HTMLElement>();
   let unanswered: {
     network: string;
     enabled: boolean;
@@ -80,65 +83,74 @@
   }
 </script>
 
-<section class="page-column" aria-labelledby={id}>
-  <h2 {id} tabindex="-1" bind:this={heading}>Direct messages and deletion</h2>
-  <p class="field-hint">
-    BunnyUI can save the text of direct messages for 30 days. Each channel has
-    its own setting, on the page of its messages.
-  </p>
-  {#each policies as policy (policy.network_id)}
-    <label class="messages-check">
-      <input
-        type="checkbox"
-        checked={policy.store_direct}
-        disabled={pending}
-        onchange={(event) => {
-          const enabled = event.currentTarget.checked;
-          // The answer of the service decides what is shown.
-          event.currentTarget.checked = policy.store_direct;
-          const done = enabled
-            ? "New direct messages are saved."
-            : "New direct messages are listed without their text.";
-          void keepFocus(() => change(() => store(policy, enabled), done), []);
-        }}
-      />
-      <span>
-        Save direct messages
-        {#if policies.length > 1}of <bdi>
-            {policy.network_name}
-          </bdi>{/if}
-      </span>
-    </label>
-  {/each}
-  <Button
-    variant="danger"
-    disabled={pending}
-    onclick={() => {
-      key = crypto.randomUUID();
-      error = status = "";
-      asking = true;
+<RetentionSettings {onchanged} {onexpired} />
+{#if allowChanges}
+  <section class="page-column" aria-labelledby={id}>
+    <h2 {id} tabindex="-1" bind:this={heading}>Direct messages and deletion</h2>
+    <p class="field-hint">
+      Choose whether to save direct messages for each network. Each channel has
+      its own saving switch in its conversation.
+    </p>
+    {#each policies as policy (policy.network_id)}
+      <label class="messages-check">
+        <input
+          type="checkbox"
+          checked={policy.store_direct}
+          disabled={pending}
+          onchange={(event) => {
+            const enabled = event.currentTarget.checked;
+            // The answer of the service decides what is shown.
+            event.currentTarget.checked = policy.store_direct;
+            const done = enabled
+              ? "New direct messages are saved."
+              : "New direct messages are listed without their text.";
+            void keepFocus(
+              () => change(() => store(policy, enabled), done),
+              [],
+            );
+          }}
+        />
+        <span>
+          Save direct messages
+          {#if policies.length > 1}of <bdi>
+              {policy.network_name}
+            </bdi>{/if}
+        </span>
+      </label>
+    {/each}
+    <Button
+      variant="danger"
+      disabled={pending}
+      onclick={() => {
+        key = crypto.randomUUID();
+        error = status = "";
+        asking = true;
+      }}
+    >
+      Delete all messages
+    </Button>
+    <p class="field-error" role="alert">{asking ? "" : error}</p>
+    <p class="action-status" role="status">{status}</p>
+  </section>
+  <ConfirmDialog
+    open={asking}
+    title="Delete all messages?"
+    description="What people wrote is deleted in every conversation, and stays deleted if a copy arrives later. Who sent a message, when, and how it was received stay for up to 90 days."
+    action="Delete all messages"
+    pendingLabel="Deleting…"
+    {pending}
+    {error}
+    focusFallback={() => heading}
+    onconfirm={() =>
+      void change(
+        () => messagesApi.deleteAll(key),
+        "All messages were deleted.",
+      )}
+    oncancel={() => {
+      error = "";
+      asking = false;
     }}
   >
-    Delete all messages
-  </Button>
-  <p class="field-error" role="alert">{asking ? "" : error}</p>
-  <p class="action-status" role="status">{status}</p>
-</section>
-<ConfirmDialog
-  open={asking}
-  title="Delete all messages?"
-  description="What people wrote is deleted in every conversation, and stays deleted if a copy arrives later. Who sent a message, when, and how it was received stay for up to 90 days."
-  action="Delete all messages"
-  pendingLabel="Deleting…"
-  {pending}
-  {error}
-  focusFallback={() => heading}
-  onconfirm={() =>
-    void change(() => messagesApi.deleteAll(key), "All messages were deleted.")}
-  oncancel={() => {
-    error = "";
-    asking = false;
-  }}
->
-  <p>Existing backups still contain them until the backups expire.</p>
-</ConfirmDialog>
+    <p>Existing backups still contain them until the backups expire.</p>
+  </ConfirmDialog>
+{/if}

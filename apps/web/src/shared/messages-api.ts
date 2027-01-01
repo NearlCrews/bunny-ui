@@ -7,6 +7,7 @@ import type {
   Message,
   MessagePage,
   MessagePolicy,
+  MessageRetention,
   MessageSenders,
   ReadPosition,
   SendInput,
@@ -23,6 +24,7 @@ export type {
   MessageNode,
   MessagePage,
   MessagePolicy,
+  MessageRetention,
   MessagePreview,
   MessageRadio,
   MessageReaction,
@@ -119,6 +121,13 @@ export const messagesApi = {
     ),
   deleteAll: (key: string) =>
     request<void>("/message-text", write("DELETE", undefined, key)),
+  retention: (signal?: AbortSignal) =>
+    request<MessageRetention>("/message-retention", { signal }),
+  storeRetention: (days: number, revision: number, key: string) =>
+    request<MessageRetention>(
+      "/message-retention",
+      write("PUT", { days, revision }, key),
+    ),
   jobs: (signal?: AbortSignal) =>
     request<DecodingJobs>("/decoding-jobs", { signal }),
   decode: (channel_id: string, since: Date, until: Date, key: string) =>

@@ -65,7 +65,7 @@
       );
       asking = null;
       status = enabled
-        ? "New messages are saved for 30 days."
+        ? "New messages are saved."
         : "New messages are not saved. Earlier ones stay until they expire or are deleted.";
       onchanged(next);
     } catch (failure) {
@@ -98,7 +98,7 @@
     {#if conversation.kind === "direct"}
       The Messages page sets whether BunnyUI saves direct messages.
     {:else if conversation.stores_text}
-      BunnyUI saves the messages of this channel for 30 days.
+      BunnyUI saves the text of new messages on this channel.
     {:else}
       BunnyUI does not save the messages of this channel.
     {/if}
@@ -132,7 +132,7 @@
 <ConfirmDialog
   open={asking === "store"}
   title="Save the messages of this channel?"
-  description="BunnyUI then saves what every person writes on this channel for 30 days. Everyone who can read messages here sees it."
+  description="BunnyUI then saves what every person writes on this channel. Everyone who can read messages here sees it."
   action="Save messages"
   variant="primary"
   {pending}
