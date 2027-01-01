@@ -28,7 +28,8 @@ import {
 
 const evidence = resolve(".cache/bunny-ui/reviews/m5a-ui");
 mkdirSync(evidence, { recursive: true, mode: 0o700 });
-const signIn = renewedSignIn();
+// These tests open many pages each.
+const signIn = renewedSignIn(4);
 
 test.beforeEach(async ({ context, page, request }) => {
   await signIn(context, request);

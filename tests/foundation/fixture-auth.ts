@@ -51,13 +51,13 @@ export async function signInFixture(request: APIRequestContext) {
 
 /**
  * Signs in before a test of a file with many short tests. One session may send 240
- * requests in a minute, and such a file sends more, so every twelfth test gets a new one.
+ * requests in a minute, and such a file sends more, so every few tests get a new one.
  */
-export function renewedSignIn() {
+export function renewedSignIn(tests = 12) {
   let started = 0;
   let session: Awaited<ReturnType<typeof signInFixture>>;
   return async (context: BrowserContext, request: APIRequestContext) => {
-    if (started % 12 === 0) session = await signInFixture(request);
+    if (started % tests === 0) session = await signInFixture(request);
     started += 1;
     await context.addCookies(session.cookies);
   };
