@@ -70,6 +70,8 @@
       },
     );
   const loadFleet = () => import("./features/fleet/Fleet.svelte");
+  const loadSavedMessages = () =>
+    import("./features/messages/SavedMessages.svelte");
   const loadAppearance = () => import("./features/settings/Appearance.svelte");
   const loadAccount = () => import("./features/settings/Account.svelte");
   const loadSettings = () => import("./features/settings/Settings.svelte");
@@ -258,6 +260,9 @@
         : "Radios that need a look",
     ),
     row("phone", "Use the Meshtastic app with your radio"),
+    ...(permissions.includes("messages:read")
+      ? [row("saved-messages", "How long BunnyUI keeps their text")]
+      : []),
     row("appearance", "Colors, units, and map"),
     row("account", owner.username),
   ]);
@@ -842,6 +847,21 @@
             {onexpired}
           />{/snippet}
       </LazyFeature>
+    {:else if route === "saved-messages"}
+      {#if permissions.includes("messages:read")}
+        <LazyFeature
+          id="core.settings.messages"
+          load={loadSavedMessages}
+          title={page.title}
+          heading
+        >
+          {#snippet children({ default: SavedMessages })}<SavedMessages
+              {onexpired}
+            />{/snippet}
+        </LazyFeature>
+      {:else}{@render denied(
+          "This page needs an account that can read messages.",
+        )}{/if}
     {:else if route === "appearance"}
       <LazyFeature
         id="core.appearance"

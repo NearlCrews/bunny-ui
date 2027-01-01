@@ -24,10 +24,10 @@ export type {
   MessageNode,
   MessagePage,
   MessagePolicy,
-  MessageRetention,
   MessagePreview,
   MessageRadio,
   MessageReaction,
+  MessageRetention,
   MessageSender,
   MessageSenders,
 } from "../../../../contracts/foundation-client/types.gen";

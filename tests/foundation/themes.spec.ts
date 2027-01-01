@@ -459,6 +459,7 @@ const screens = [
   ["Phone app", "/settings/phone"],
   ["New phone connection", "/settings/phone/new"],
   ["Tailscale token", "/settings/phone/token"],
+  ["Saved messages", "/settings/messages"],
   ["Appearance", "/settings/appearance"],
   ["Account", "/settings/account"],
   ["Password", "/settings/account/password"],

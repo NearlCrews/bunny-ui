@@ -5,7 +5,7 @@ import json
 import re
 import secrets
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from bunnyui.domain.auth import (
     ALL_PERMISSIONS,
@@ -126,15 +126,6 @@ class AuthService:
             valid = check(principal.id, now)
         if not valid:
             raise AuthError("authentication_required")
-
-    def require_recent_sign_in(self, principal: Principal) -> None:
-        if principal.kind != "session":
-            raise AuthError("browser_session_required", 403)
-        self.revalidate(principal)
-        session = self.repository.session(id=principal.id)
-        now = self._clock()
-        if session is None or not now - timedelta(minutes=15) < session.created_at <= now:
-            raise AuthError("recent_sign_in_required")
 
     def standing(self, actor: str) -> Principal:
         """Return what an earlier caller may do now, for work that continues without them."""

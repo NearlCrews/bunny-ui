@@ -26,6 +26,7 @@ export type Route =
   | "phone-settings"
   | "phone-name"
   | "new-phone-name"
+  | "saved-messages"
   | "appearance"
   | "account"
   | "password"
@@ -161,6 +162,12 @@ export const PAGES: Record<Route, Page> = {
     path: "",
     title: "New Tailscale name",
     parent: "phone-name",
+    tall: true,
+  },
+  "saved-messages": {
+    path: "/settings/messages",
+    title: "Saved messages",
+    parent: "settings",
     tall: true,
   },
   // It stays at half height, so the map shows each choice.

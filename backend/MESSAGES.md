@@ -44,7 +44,7 @@ Text never enters an event, a log, an export, an audit record, or the spool of a
 | `PUT /api/v1/conversations/read` | `messages:read` | Moves the read position forward across unread conversations (optionally filtered by `network_id` and bounded by `up_to_sequence`) |
 | `PUT /api/v1/conversations/{id}/storage` | `admin` and `messages:read` | Turns the text of a channel on or off |
 | `GET /api/v1/message-retention` | `messages:read` | The installation-wide number of days, revision, and edit capability |
-| `PUT /api/v1/message-retention` | `admin` and `messages:read` | Changes the retention with `days`, `revision`, and an `Idempotency-Key` header. Requires an owner browser session created within the past 15 minutes |
+| `PUT /api/v1/message-retention` | `admin` and `messages:read` | Changes the retention with `days`, `revision`, and an `Idempotency-Key` header |
 | `PUT /api/v1/message-policies/{network_id}` | `admin` and `messages:read` | Turns the text of direct messages on or off |
 | `DELETE /api/v1/messages/{id}/text`, `/conversations/{id}/text`, and `/message-text` | `admin` and `messages:read` | Deletes the text of one message, one conversation, or everything |
 | `GET` and `POST /api/v1/decoding-jobs` | `admin` and `messages:read` | Lists jobs, or starts one |

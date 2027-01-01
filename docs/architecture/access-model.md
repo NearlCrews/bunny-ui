@@ -106,7 +106,7 @@ Run one BunnyUI installation per PostgreSQL cluster. Migrations use fixed cluste
 
 - Message bodies are stored apart from packet metadata and need `messages:read`. Without it, the API, events, exports, and evidence show metadata only.
 - Bodies are stored by default for channels and for direct messages to or from the operator's own radios. An administrator can turn off saving for a channel or for the direct messages of a network. Other decodable traffic keeps metadata only.
-- The installation keeps message text for 30 days by default. An administrator who signed in within the past 15 minutes can change it to 1 to 90 days. The audit records the old and new durations. Expired text cannot be recovered by lengthening retention.
+- The installation keeps message text for 30 days by default. An administrator can change it to 1 to 90 days. The audit records the old and new durations. Expired text cannot be recovered by lengthening retention.
 - The owner can delete the saved text of a message, a conversation, or all messages. Deletion also removes derived copies that reference that text. Aggregates keep counts only. Backups expire on their own schedule. A purge of one node's collected positions and messages is planned for [unattended deployment](../plans/2026-12-23-architecture-and-delivery.md#delivery-milestones-and-exit-criteria).
 - Virtual-node replay limits messages by count and age. The publish review lists this, because any client that reaches the port receives them.
 - Analysis threads are kept for 90 days after their last question. Only the caller who asked can read, [export](../../backend/ANALYSIS.md#api), or delete them.

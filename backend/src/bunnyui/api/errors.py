@@ -142,7 +142,6 @@ DETAILS = {
         "This observation format is not supported by the current application version."
     ),
     "authentication_required": "Sign in to continue.",
-    "recent_sign_in_required": "Sign in again to change how long BunnyUI keeps messages.",
     "invalid_credentials": "The username or password is incorrect.",
     "current_password_incorrect": "The current password is incorrect.",
     "permission_denied": "Your account or key is not allowed to do that.",

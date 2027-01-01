@@ -226,6 +226,7 @@
               >
                 <StorageSettings
                   policies={list.policies}
+                  {onnavigate}
                   onchanged={() => refresh.requestPriority("all")}
                   {onexpired}
                 />

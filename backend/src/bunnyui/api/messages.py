@@ -209,7 +209,6 @@ def router(context: Context) -> APIRouter:
         request: Request,
         principal: Annotated[Principal, Depends(context.require_all(STORAGE_PERMISSIONS))],
     ) -> MessageRetention:
-        context.auth.require_recent_sign_in(principal)
         return service(context).store_retention(
             principal, value.revision, value.days, idempotency_key(request)
         )

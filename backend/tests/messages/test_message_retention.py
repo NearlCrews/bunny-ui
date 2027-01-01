@@ -1,11 +1,10 @@
 """Installation-wide retention for stored message text."""
 
-from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 from bunnyui.domain.messages import ConversationKey, TextState
-from bunnyui.storage.auth_tables import AuditRow, SessionRow
+from bunnyui.storage.auth_tables import AuditRow
 from bunnyui.storage.message_ingestion import conversation_id
 from bunnyui.storage.message_maintenance import sweep_messages
 from sqlalchemy import select
@@ -60,20 +59,15 @@ def test_retention_rejects_out_of_range_and_non_integer_values(api: Api, days: o
     assert api.get("/message-retention")["days"] == 30
 
 
-def test_retention_requires_an_admin_who_signed_in_recently(api: Api) -> None:
+def test_only_an_administrator_changes_the_retention(api: Api) -> None:
     read = api.credential("messages:read")
     assert api.get("/message-retention", read) == {"days": 30, "revision": 0, "can_edit": False}
     value = {"days": 7, "revision": 0}
     assert api.call("PUT", "/message-retention", value, headers=read).status_code == 403
     admin = api.credential("admin", "messages:read")
-    denied = api.call("PUT", "/message-retention", value, headers=admin)
-    assert (denied.status_code, denied.json()["code"]) == (403, "browser_session_required")
-    with api.bench.session() as session:
-        row = session.scalars(select(SessionRow)).one()
-        row.created_at -= timedelta(minutes=16)
-    stale = api.call("PUT", "/message-retention", value)
-    assert (stale.status_code, stale.json()["code"]) == (401, "recent_sign_in_required")
-    assert api.get("/message-retention")["days"] == 30
+    assert api.get("/message-retention", admin) == {"days": 30, "revision": 0, "can_edit": True}
+    assert api.call("PUT", "/message-retention", value, headers=admin).status_code == 200
+    assert api.get("/message-retention", read) == {"days": 7, "revision": 1, "can_edit": False}
 
 
 def test_shortening_hides_old_text_before_sweep_and_lengthening_cannot_restore_it(api: Api) -> None:

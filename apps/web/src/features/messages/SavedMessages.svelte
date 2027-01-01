@@ -9,16 +9,11 @@
     type MessageRetention,
     messagesApi,
   } from "../../shared/messages-api";
+  import { pageHeading } from "../../shared/focus";
   import Button from "../../ui/Button.svelte";
   import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
 
-  let {
-    onchanged,
-    onexpired,
-  }: {
-    onchanged: () => void;
-    onexpired: () => void;
-  } = $props();
+  let { onexpired }: { onexpired: () => void } = $props();
 
   const id = $props.id();
   const choices = [7, 14, 30, 60, 90];
@@ -33,7 +28,6 @@
   let stale = $state(false);
   let status = $state("");
   let select = $state<HTMLSelectElement>();
-  let heading = $state<HTMLElement>();
   let unanswered: { days: number; revision: number; key: string } | undefined;
   const options = $derived(
     current && !choices.includes(current.days)
@@ -106,15 +100,18 @@
         failure instanceof ApiError && failure.code === "revision_conflict";
     } finally {
       pending = false;
-      onchanged();
     }
   }
 </script>
 
-<section class="page-column message-retention" aria-labelledby={id}>
-  <h2 {id} tabindex="-1" bind:this={heading}>Message text retention</h2>
+<div class="page-column">
+  <h1 id="page-heading" tabindex="-1">Saved messages</h1>
+  <p>
+    BunnyUI saves the text of messages on your channels, and of direct messages
+    to and from your radios. You can turn saving off for each channel.
+  </p>
   {#if loading}
-    <p class="action-status" role="status">Loading message text retention…</p>
+    <p class="action-status" role="status">Loading…</p>
   {:else if current}
     {#if current.can_edit}
       <form
@@ -143,10 +140,11 @@
         </div>
         <Button
           type="submit"
+          variant="primary"
           {pending}
           disabled={stale || selected === current.days}
         >
-          {pending ? "Saving…" : "Save retention"}
+          {pending ? "Saving…" : "Save"}
         </Button>
       </form>
     {:else}
@@ -155,22 +153,22 @@
   {/if}
   <p class="field-error" role="alert">{confirming ? "" : error}</p>
   {#if !confirming && (failedToLoad || stale)}
-    <Button onclick={() => (reload += 1)}>Reload retention</Button>
+    <Button onclick={() => (reload += 1)}>Reload</Button>
   {/if}
   <p class="action-status" role="status">{status}</p>
-</section>
+</div>
 
 <ConfirmDialog
   open={confirming}
-  title="Shorten message text retention?"
-  description={`BunnyUI will permanently delete text from messages that are at least ${daysLabel(selected ?? 1)} old. This cannot be undone.`}
-  action="Shorten retention"
+  title="Delete older message text?"
+  description={`BunnyUI then keeps the text of messages for ${daysLabel(selected ?? 1)}, and deletes the text of older ones. This cannot be undone.`}
+  action="Delete older text"
   pendingLabel="Saving…"
   {pending}
   {error}
   canConfirm={!stale}
   focusTarget={() => select}
-  focusFallback={() => heading}
+  focusFallback={pageHeading}
   onconfirm={() => void save()}
   oncancel={cancel}
 >

@@ -310,7 +310,7 @@ class MessageService:
         require_permissions(principal, READ)
         return replace(
             self._repository.retention(),
-            can_edit=principal.kind == "session" and "admin" in principal.permissions,
+            can_edit=principal.permissions.issuperset(STORAGE_PERMISSIONS),
         )
 
     def store_retention(

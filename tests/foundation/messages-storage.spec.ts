@@ -2,7 +2,6 @@ import { expect, type Page, test } from "@playwright/test";
 import type { MessageRetention } from "../../contracts/foundation-client/types.gen";
 import { fixtureMetadata, renewedSignIn } from "./fixture-auth";
 import { captureReference, expectAccessible } from "./page-checks";
-import { openDetails } from "./workspace-controls";
 
 const signIn = renewedSignIn();
 
@@ -43,15 +42,12 @@ async function openStorage(
     setting = { ...setting, days: body.days, revision: body.revision + 1 };
     return route.fulfill({ json: setting });
   });
-  await page.goto("/messages");
-  const advanced = page.locator("details.advanced").filter({
-    has: page.getByText("Advanced: stored messages and older packets", {
-      exact: true,
-    }),
-  });
-  await openDetails(advanced);
-  const section = page.getByRole("region", { name: "Message text retention" });
-  await expect(section).toBeVisible();
+  await page.goto("/settings");
+  await page.getByRole("link", { name: /^Saved messages/ }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Saved messages" }),
+  ).toBeVisible();
+  const section = page.locator(".app-panel-content");
   return { section, writes };
 }
 
@@ -65,7 +61,7 @@ test("changes the lifetime and confirms before shortening", async ({
   });
   const days = section.getByRole("combobox", { name: "Keep message text for" });
   const save = section.getByRole("button", {
-    name: "Save retention",
+    name: "Save",
     exact: true,
   });
   await expect(days).toHaveValue("23");
@@ -82,9 +78,11 @@ test("changes the lifetime and confirms before shortening", async ({
   await save.focus();
   await save.press("Enter");
   const dialog = page.getByRole("dialog", {
-    name: "Shorten message text retention?",
+    name: "Delete older message text?",
   });
-  await expect(dialog).toContainText("at least 7 days old");
+  await expect(dialog).toContainText(
+    "for 7 days, and deletes the text of older ones",
+  );
   await expect(dialog).toContainText("This cannot be undone.");
   expect(writes).toEqual([]);
   const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
@@ -97,7 +95,7 @@ test("changes the lifetime and confirms before shortening", async ({
 
   await days.selectOption("7");
   await save.click();
-  await dialog.getByRole("button", { name: "Shorten retention" }).click();
+  await dialog.getByRole("button", { name: "Delete older text" }).click();
   await expect(dialog).toBeHidden();
   await expect(section.getByRole("status")).toHaveText(
     "Message text is kept for 7 days.",
@@ -138,11 +136,11 @@ test("shows a refused update without changing the saved lifetime", async ({
   );
   const days = section.getByRole("combobox", { name: "Keep message text for" });
   await days.selectOption("14");
-  await section.getByRole("button", { name: "Save retention" }).click();
+  await section.getByRole("button", { name: "Save", exact: true }).click();
   const dialog = page.getByRole("dialog", {
-    name: "Shorten message text retention?",
+    name: "Delete older message text?",
   });
-  await dialog.getByRole("button", { name: "Shorten retention" }).click();
+  await dialog.getByRole("button", { name: "Delete older text" }).click();
   await expect(
     dialog.getByText(
       "Someone else changed this in the meantime. Reload it before you save.",
@@ -166,7 +164,7 @@ for (const width of [1440, 768, 320]) {
       await page.emulateMedia({ colorScheme: theme });
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       await section.scrollIntoViewIfNeeded();
-      await expectAccessible(page, ".message-retention");
+      await expectAccessible(page, ".app-panel-content");
       await captureReference(
         page,
         "messages-storage",
