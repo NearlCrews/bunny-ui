@@ -7,8 +7,10 @@ usage() {
 Usage: deploy/compose.sh [COMMAND]
 
   up [OPTIONS]        Start BunnyUI. The first start gets the newest release. The default.
-                        --usb        Find and use radios on a USB cable. Remembered.
-                        --bluetooth  Find and use Bluetooth radios too. Remembered.
+                        --usb        Find radios on USB cables and in your home network.
+                                     A new installation does. Remembered.
+                        --bluetooth  Find Bluetooth radios too. Remembered.
+                        --no-usb     Look for no radios, and open no USB port. Remembered.
                         --build      Build this checkout instead.
   update              Get the newest release and start it. If that fails, BunnyUI returns to
                       the version and the data from before.
@@ -47,6 +49,8 @@ arguments=("$@")
 build_checkout=false
 usb=false
 bluetooth=false
+no_usb=false
+new=false
 save_first=true
 # Whether this start finishes an update.
 finishing=false
@@ -56,6 +60,7 @@ while (( $# )); do
         up:--build) build_checkout=true ;;
         up:--usb) usb=true ;;
         up:--bluetooth) usb=true bluetooth=true ;;
+        up:--no-usb) no_usb=true ;;
         restore:--no-backup) save_first=false ;;
         *) break ;;
     esac
@@ -64,10 +69,11 @@ done
 if [[ $command == up ]]; then
     for argument in "$@"; do
         case "$argument" in
-            --build | --usb | --bluetooth) fail "Put $argument directly after $command." ;;
+            --build | --usb | --bluetooth | --no-usb) fail "Put $argument directly after $command." ;;
         esac
     done
 fi
+[[ $no_usb == false || $usb == false ]] || fail 'Use --no-usb without --usb and --bluetooth.'
 [[ $build_checkout == false || -z ${BUNNY_UI_IMAGE:-} ]] || fail 'Use either BUNNY_UI_IMAGE or --build.'
 
 deploy_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -267,15 +273,38 @@ choose_publisher() {
     compose+=(--file "$deploy_dir/compose.publisher.yaml" --file "$deploy_dir/compose.install-publisher.yaml")
 }
 
+# Keep the choice at once, because a first start can fail and is then repeated.
+# A new installation looks for radios, and an earlier one changes only on request.
+remember_radios() {
+    local finder
+    if [[ $no_usb == true ]]; then
+        : > "$state/no-usb"
+        rm -rf -- "$state/bluetooth"
+        finder=$(docker ps --all --quiet --filter "label=com.docker.compose.project=$BUNNY_UI_PROJECT" \
+            --filter label=com.docker.compose.service=finder)
+        [[ -z $finder ]] || docker rm --force "$finder" > /dev/null
+    elif [[ $usb == true ]]; then
+        rm -f -- "$state/no-usb"
+        mkdir -p -- "$state/finder"
+        [[ $bluetooth == false ]] || mkdir -p -- "$state/bluetooth"
+    elif [[ $new == true && ! -e $state/no-usb ]]; then
+        mkdir -p -- "$state/finder"
+    fi
+}
+
+serial_group() {
+    getent group dialout || getent group uucp
+}
+
 # These private directories record the choice to use the radios of this computer.
 choose_radios() {
-    [[ -d $state/finder ]] || return 0
+    [[ -d $state/finder && ! -e $state/no-usb ]] || return 0
     export BUNNY_UI_FINDER_DIR="$state/finder"
     # The finder has another user and the same group, also in an earlier installation.
     chmod 770 -- "$state/finder"
     # The group that may use serial ports has one of these names, depending on the system.
     local group
-    group=$(getent group dialout || getent group uucp || printf '::%s' "$BUNNY_UI_GID")
+    group=$(serial_group || printf '::%s' "$BUNNY_UI_GID")
     BUNNY_UI_SERIAL_GID=$(cut -d: -f3 <<< "$group")
     export BUNNY_UI_SERIAL_GID
     compose+=(--file "$deploy_dir/compose.radios.yaml" --file "$deploy_dir/compose.install-radios.yaml")
@@ -701,6 +730,9 @@ start() {
         if is_other_version && way_back; then
             reason+=" To return to the version from before, run: $back"
         fi
+        if [[ $new == true && -d $state/finder ]]; then
+            reason+=" To start without the search for radios, run: $self up --no-usb"
+        fi
         fail "$reason"
     fi
 }
@@ -755,8 +787,65 @@ remember() {
     drop_journal
 }
 
+# Say what is missing before anything is downloaded. A command with sudo is only printed.
+check_docker() {
+    local endpoint socket start='sudo systemctl start docker'
+    # "command" is also a variable here, and this is the program of the shell.
+    builtin command -v docker > /dev/null ||
+        fail 'Docker is not installed. See https://docs.docker.com/engine/install/'
+    docker compose version > /dev/null 2>&1 ||
+        fail 'The Compose plugin of Docker is missing. Nothing has changed. See https://docs.docker.com/compose/install/linux/'
+    endpoint=${DOCKER_HOST:-}
+    if [[ -z $endpoint || -n ${DOCKER_CONTEXT:-} ]]; then
+        endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+    fi
+    [[ $endpoint == unix://* ]] || fail 'Run the installer on the host of the local Docker Engine.'
+    if docker version > /dev/null 2>&1; then return; fi
+    socket=${endpoint#unix://}
+    if [[ -S $socket && ! -w $socket ]]; then
+        # shellcheck disable=SC2016 # The person runs this text.
+        fail 'Your account may not use Docker. Nothing has changed. Run `sudo usermod -aG docker "$USER"`, then sign out and in again. This gives your account full control of this computer.'
+    fi
+    # An engine without root has its socket in a directory of the person.
+    if [[ $socket == /run/user/* ]]; then start='systemctl --user start docker'; fi
+    fail "Docker does not answer. Nothing has changed. To start it, run: $start"
+}
+
+# The app listens only on this computer. Its own port is taken while it runs.
+check_port() {
+    local port=${BUNNY_UI_APP_PORT:-4180}
+    [[ -z $("${compose[@]}" ps --quiet app) ]] || return 0
+    if (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then
+        fail "Port $port is taken. Run: BUNNY_UI_APP_PORT=$((port + 10)) $self up"
+    fi
+}
+
+# The part after # stays in the browser, and the page takes the token from it.
+invite_owner() {
+    local token link
+    token=$(<"$BUNNY_UI_SECRET_DIR/setup_token")
+    if [[ $BUNNY_UI_FIXTURE_MODE == true ]]; then
+        printf 'BunnyUI is ready at %s\n' "$(address)"
+        printf 'To create your owner account, use this setup token: %s\n' "$token"
+        return
+    fi
+    link=$(address)
+    printf 'BunnyUI is ready. Open this link to create your account:\n  %s/#setup=%s\n' "${link%/}" "$token"
+    printf '%s\n' 'It works once. Keep it private until your account exists.'
+}
+
+# What this computer has or lacks for radios matters once.
+mention_radios() {
+    [[ $new == true && -d $state/finder && ! -e $state/no-usb ]] || return 0
+    serial_group > /dev/null ||
+        printf '%s\n' 'This system has no dialout or uucp group, so BunnyUI may not open a radio on USB.'
+    if [[ ! -d $state/bluetooth && -S /run/dbus/system_bus_socket && -n $(ls -A /sys/class/bluetooth 2>/dev/null) ]]; then
+        printf 'Is your radio on Bluetooth? Run: %s up --bluetooth\n' "$self"
+    fi
+}
+
 check_host() {
-    (( BUNNY_UI_UID != 0 )) || fail 'Run the installer from a regular account with Docker access.'
+    (( BUNNY_UI_UID != 0 )) || fail 'Run this without sudo, from your own account.'
     [[ $BUNNY_UI_FIXTURE_MODE == false || $BUNNY_UI_FIXTURE_MODE == true ]] ||
         fail 'BUNNY_UI_FIXTURE_MODE must be true or false.'
     choose_platform
@@ -1206,11 +1295,7 @@ address() {
 # Every command that contacts an engine must use this installation's local host.
 case "$command" in
     up | update | down | backup | restore | ps | logs | exec)
-        endpoint=${DOCKER_HOST:-}
-        if [[ -z $endpoint || -n ${DOCKER_CONTEXT:-} ]]; then
-            endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
-        fi
-        [[ $endpoint == unix://* ]] || fail 'Run the installer on the host of the local Docker Engine.'
+        check_docker
         ;;
 esac
 
@@ -1232,8 +1317,8 @@ case "$command" in
         if [[ $bluetooth == true && ! -S /run/dbus/system_bus_socket ]]; then
             fail 'This computer has no Bluetooth service. Install and start BlueZ, and then try again.'
         fi
-        [[ $usb == false ]] || mkdir -p -- "$state/finder"
-        [[ $bluetooth == false ]] || mkdir -p -- "$state/bluetooth"
+        if [[ ! -e $BUNNY_UI_SECRET_DIR && $BUNNY_UI_FIXTURE_MODE == false ]]; then new=true; fi
+        remember_radios
         if [[ ${journal[stage]:-0} != 0 && -z ${BUNNY_UI_IMAGE:-} && $build_checkout == false ]]; then
             finish_files
             finishing=true
@@ -1247,6 +1332,8 @@ case "$command" in
         else
             copy_values running previous
         fi
+        # An unfinished update may have stopped the app in the middle of a start.
+        [[ $finishing == true ]] || check_port
         get_images
         make_secrets
         start "$@"
@@ -1256,11 +1343,8 @@ case "$command" in
         elif [[ -n ${previous[app]:-} && -z ${BUNNY_UI_IMAGE:-} && $build_checkout == false ]]; then
             printf 'The version has not changed. To get the newest one, run: %s update\n' "$self"
         fi
-        printf 'BunnyUI is ready at %s\n' "$(address)"
-        if needs_owner; then
-            printf 'To create your owner account, use this setup token: %s\n' \
-                "$(<"$BUNNY_UI_SECRET_DIR/setup_token")"
-        fi
+        if needs_owner; then invite_owner; else printf 'BunnyUI is ready at %s\n' "$(address)"; fi
+        mention_radios
         ;;
     update)
         (( $# == 0 )) || fail 'update has no options. Use up with them before or after it.'
