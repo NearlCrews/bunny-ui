@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { pageHeading } from "../../shared/focus";
   import { errorMessage, isUnauthorized } from "../../shared/api";
   import { shortTime } from "../../shared/format";
   import {
@@ -8,8 +9,11 @@
     updatesApi,
   } from "../../shared/updates-api";
   import Button from "../../ui/Button.svelte";
-  import CopyButton from "../../ui/CopyButton.svelte";
+  import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
+  import Notice from "../../ui/Notice.svelte";
+  import CommandText from "./CommandText.svelte";
   import { releaseNotes } from "./release-notes";
+  import UpdateRun from "./UpdateRun.svelte";
 
   let {
     updates = $bindable(),
@@ -20,11 +24,18 @@
 
   let working = $state(true);
   let error = $state("");
+  let asking = $state(false);
+  /** The version that an update from this page replaces. */
+  let replaced = $state("");
 
   const newest = $derived(updates?.releases[0]);
+  const run = $derived(updates?.run);
+  const running = $derived(run?.state === "running");
   const skipped = $derived(newest && !updates?.notice);
 
-  async function run(action: () => Promise<UpdateState | null>): Promise<void> {
+  async function call(
+    action: () => Promise<UpdateState | null>,
+  ): Promise<void> {
     working = true;
     error = "";
     try {
@@ -38,22 +49,86 @@
     }
   }
 
-  const load = () => void run(updatesApi.state);
+  const load = () => void call(updatesApi.state);
 
   function save(change: Partial<UpdateSettingsInput>): void {
     if (!updates || working) return;
     const { revision, check_enabled, skipped_version } = updates;
-    void run(() =>
+    void call(() =>
       updatesApi.save({ revision, check_enabled, skipped_version, ...change }),
     );
   }
+
+  async function start(): Promise<void> {
+    if (!updates || !newest || working) return;
+    const { version } = newest;
+    await call(() => updatesApi.start(version));
+    asking = false;
+  }
+
+  // The new version answers without a word about the update, so remember what ran before.
+  $effect(() => {
+    if (running && newest && updates) replaced = updates.installed;
+  });
 
   onMount(load);
 </script>
 
 <div class="page-column page-parts">
   <h1 id="page-heading" tabindex="-1">Updates</h1>
-  {#if updates}
+  {#if updates && running}
+    <UpdateRun bind:updates />
+  {:else if updates}
+    {#if replaced && !run}
+      <Notice
+        title={updates.installed === replaced
+          ? `This is still BunnyUI ${replaced}`
+          : `BunnyUI ${updates.installed} is running`}
+      >
+        <div class="page-column">
+          {#if updates.installed === replaced}
+            <p>
+              The update ended, but found no newer version to install. Try again
+              later.
+            </p>
+          {:else}
+            <p>This page is still from the version before.</p>
+            <div>
+              <Button variant="primary" onclick={() => location.reload()}>
+                Load the new version
+              </Button>
+            </div>
+          {/if}
+        </div>
+      </Notice>
+    {:else if run}
+      <Notice
+        tone="error"
+        title={run.returned
+          ? "The update did not work"
+          : "The update did not finish"}
+      >
+        <div class="page-column">
+          <p>
+            {run.returned
+              ? `BunnyUI went back to ${updates.installed}. Nothing was lost.`
+              : (run.reason ?? "The messages say why.")}
+          </p>
+          {#if run.back}
+            <p>
+              To return to the version from before, run this command on the
+              computer that runs BunnyUI:
+            </p>
+            <CommandText command={run.back} />
+          {/if}
+          <p class="metadata">
+            Started: {shortTime(run.started_at, new Date(), true)}{updates.log
+              ? `. Messages: ${updates.log}`
+              : ""}
+          </p>
+        </div>
+      </Notice>
+    {/if}
     <div>
       <p role="status">
         {#if newest}
@@ -77,16 +152,28 @@
         BunnyUI could not get the list of versions from GitHub. It tries again
         later.
       </p>{/if}
-  {:else if working}<p class="metadata" role="status">Loading…</p>
+  {:else if working && !updates}<p class="metadata" role="status">Loading…</p>
   {:else if error}<div>
       <Button onclick={load}>Try again</Button>
     </div>{:else}<p>
       This BunnyUI shows made-up radios and has no updates.
     </p>{/if}
-  <p class="field-error" role="alert">{error}</p>
-  {#if updates}
+  <p class="field-error" role="alert">{asking ? "" : error}</p>
+  {#if updates && !running}
     {#if newest}
-      <div>
+      <div class="update-actions">
+        {#if updates.button}
+          <Button
+            variant="primary"
+            data-update-start
+            onclick={() => {
+              error = "";
+              asking = true;
+            }}
+          >
+            Update
+          </Button>
+        {/if}
         <Button
           onclick={() =>
             save({ skipped_version: skipped ? null : newest.version })}
@@ -94,21 +181,24 @@
           {skipped ? "Show it again" : "Skip this version"}
         </Button>
       </div>
-      <section class="page-column">
-        <h2>How to update</h2>
-        {#if updates.command}
-          <p>Run this command on the computer that runs BunnyUI.</p>
-          <pre class="code-block">{updates.command}</pre>
-          <div>
-            <CopyButton text={updates.command} what="Command">Copy</CopyButton>
-          </div>
-        {:else}
-          <p>
-            This BunnyUI was not started with its installer. Update it the way
-            you installed it.
-          </p>
-        {/if}
-      </section>
+      {#if !updates.button}
+        <section class="page-column">
+          <h2>How to update</h2>
+          {#if updates.command}
+            <p>Run this command on the computer that runs BunnyUI.</p>
+            <CommandText command={updates.command} />
+            {#if !updates.local_build}<p class="metadata">
+                To get a button for this here, start BunnyUI once with the
+                option <code>--update-button</code>.
+              </p>{/if}
+          {:else}
+            <p>
+              This BunnyUI was not started with its installer. Update it the way
+              you installed it.
+            </p>
+          {/if}
+        </section>
+      {/if}
       <section class="page-column">
         <h2>What changed</h2>
         {#each updates.releases as { version, url, published_at, notes } (version)}
@@ -159,3 +249,21 @@
     </section>
   {/if}
 </div>
+
+<ConfirmDialog
+  open={asking}
+  title={`Update to BunnyUI ${newest?.version}?`}
+  description="BunnyUI saves its data if needed, and restarts. This usually takes a few minutes, and radios connect again afterward. If the new version does not start, BunnyUI goes back to the one you have."
+  action="Update"
+  variant="primary"
+  pending={working}
+  focusTarget={() => document.querySelector<HTMLElement>("[data-update-start]")}
+  focusFallback={pageHeading}
+  onconfirm={() => void start()}
+  oncancel={() => (asking = false)}
+>
+  <p class="update-caution">
+    First finish text that you have not sent, in every open tab. If you just
+    changed a radio or sent something, wait for its result.
+  </p>
+</ConfirmDialog>

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import type {
   Release,
+  UpdateRun,
   UpdateSettingsInput,
   UpdateState,
 } from "../../contracts/foundation-client/types.gen";
@@ -86,6 +87,28 @@ const available: UpdateState = {
   releases: [NEWEST],
   notice: true,
   command: COMMAND,
+  button: false,
+  run: null,
+  log: null,
+};
+const withButton: UpdateState = {
+  ...available,
+  button: true,
+  log: "/home/fictional/.local/state/bunny-ui/update.log",
+};
+const running: UpdateRun = {
+  state: "running",
+  started_at: "2027-01-10T14:06:00Z",
+  reason: null,
+  back: null,
+  returned: false,
+};
+const failed: UpdateRun = {
+  ...running,
+  state: "failed",
+  reason:
+    "The new version has started, but a part of it does not work. The messages say why.",
+  back: "cd /home/fictional/bunny-ui && ./deploy/compose.sh restore /home/fictional/bunny-ui-backup.Ab12Cd34",
 };
 const current: UpdateState = { ...available, releases: [], notice: false };
 
@@ -127,6 +150,26 @@ async function open(page: Page, initial: UpdateState, path = "/settings") {
   });
   await page.goto(path);
   return { server, writes, panel: page.locator(".app-panel-content") };
+}
+
+const shot = (page: Page, name: string, width: number, theme: string) =>
+  captureReference(
+    page,
+    "updates",
+    `${name}-${width === 390 ? "narrow" : "wide"}-${theme}`,
+    false,
+  );
+
+/** Take pictures of a state that only a sequence of steps can reach. */
+async function shots(page: Page, name: string): Promise<void> {
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await shot(page, name, width, theme);
+    }
+  }
 }
 
 test("a badge leads to the changes, and a skip takes it away", async ({
@@ -327,12 +370,132 @@ test("only an administrator sees updates", async ({ page }) => {
   expect(server.reads).toBe(0);
 });
 
+test("the button updates, waits for the restart, and offers the new version", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const { panel, server } = await open(page, withButton, "/settings/updates");
+  const starts: unknown[] = [];
+  let down = false;
+  await page.route("**/api/v1/updates/start", (route) => {
+    starts.push(route.request().postDataJSON());
+    expect(route.request().headers()["idempotency-key"]).toBeTruthy();
+    server.state = { ...withButton, run: running };
+    return route.fulfill({ status: 202, json: server.state });
+  });
+  await page.route("**/api/v1/updates", (route) =>
+    down ? route.abort() : route.fulfill({ json: server.state }),
+  );
+  const update = panel.getByRole("button", { name: "Update", exact: true });
+  await expect(panel.getByText(COMMAND)).toHaveCount(0);
+  const dialog = page.getByRole("dialog", { name: "Update to BunnyUI 0.1.8?" });
+  await update.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(update).toBeFocused();
+  expect(starts).toEqual([]);
+
+  await update.press("Enter");
+  await expectAccessible(page);
+  await shots(page, "dialog");
+  await dialog.getByRole("button", { name: "Update", exact: true }).click();
+  const current = panel.locator("[aria-current=step]");
+  await expect(current).toHaveText(
+    "Get the new version, and check that it fits",
+  );
+  await expect(update).toHaveCount(0);
+  await expect(
+    panel.getByRole("button", { name: "Skip this version" }),
+  ).toHaveCount(0);
+  expect(starts).toEqual([{ version: "0.1.8" }]);
+  await shots(page, "updating");
+
+  down = true;
+  await page.clock.runFor(6_000);
+  await expect(current).toHaveText("Save the data if needed, and restart");
+  await shots(page, "restarting");
+  await expect(panel.getByText(COMMAND)).toHaveCount(0);
+  await page.clock.fastForward(16 * 60_000);
+  await page.clock.runFor(6_000);
+  await expect(
+    panel.getByText("has not answered for 15 minutes"),
+  ).toBeVisible();
+  await expect(panel.getByText(COMMAND)).toBeVisible();
+  await expect(panel.getByText("bunny-ui/update.log")).toBeVisible();
+  await expectAccessible(page, ".app-panel-content");
+  await shots(page, "no-answer");
+
+  down = false;
+  server.state = {
+    ...withButton,
+    installed: "0.1.8",
+    releases: [],
+    notice: false,
+    run: running,
+  };
+  await page.clock.runFor(6_000);
+  await expect(current).toHaveText("Start the connections to the radios");
+  server.state = { ...server.state, run: null };
+  await page.clock.runFor(6_000);
+  await expect(panel.getByText("BunnyUI 0.1.8 is running")).toBeVisible();
+  await expect(panel.getByText("You have the newest version.")).toBeVisible();
+  await shots(page, "updated");
+  await Promise.all([
+    page.waitForEvent("load"),
+    panel.getByRole("button", { name: "Load the new version" }).click(),
+  ]);
+  await expect(panel.getByText("You have the newest version.")).toBeVisible();
+  await expect(panel.getByText("is running")).toHaveCount(0);
+  expect(starts).toHaveLength(1);
+});
+
+test("an update that found nothing newer says so", async ({ page }) => {
+  const { panel, server } = await open(
+    page,
+    { ...withButton, run: running },
+    "/settings/updates",
+  );
+  await expect(panel.locator("[aria-current=step]")).toBeVisible();
+  server.state = withButton;
+  await expect(panel.getByText("This is still BunnyUI 0.1.7")).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: "Update", exact: true }),
+  ).toBeVisible();
+});
+
+test("a start that is refused says why, and nothing waits", async ({
+  page,
+}) => {
+  const { panel } = await open(page, withButton, "/settings/updates");
+  await page.route("**/api/v1/updates/start", (route) =>
+    route.fulfill({
+      status: 503,
+      json: {
+        code: "update_button_silent",
+        detail: "The update button did not answer, and nothing has changed.",
+      },
+    }),
+  );
+  const update = panel.getByRole("button", { name: "Update", exact: true });
+  await update.click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Update", exact: true })
+    .click();
+  await expect(panel.getByRole("alert")).toContainText("nothing has changed");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(update).toBeVisible();
+});
+
 const STATES: Record<string, UpdateState> = {
   available,
   several: {
     ...available,
     installed: "0.1.5",
     local_build: true,
+    // The installer does not update its own build, so it names another command.
+    command:
+      "cd /home/fictional/bunny-ui && git pull && ./deploy/compose.sh up --build",
     releases: [
       NEWEST,
       release("0.1.7", "2027-01-02T12:00:00Z", "Install with one command."),
@@ -344,6 +507,21 @@ const STATES: Record<string, UpdateState> = {
   unreachable: { ...current, checked_at: null, problem: "unreachable" },
   "check-off": { ...current, check_enabled: false },
   "no-installer": { ...available, command: null },
+  button: withButton,
+  "went-back": {
+    ...withButton,
+    run: { ...failed, back: null, returned: true },
+  },
+  failed: { ...withButton, run: failed },
+  "nothing-changed": {
+    ...withButton,
+    run: {
+      ...failed,
+      reason:
+        "The disk of Docker needs 2600 MiB of free space for a safe update, and has 900 MiB. Nothing has changed.",
+      back: null,
+    },
+  },
 };
 
 for (const [name, state] of Object.entries(STATES)) {
@@ -357,13 +535,7 @@ for (const [name, state] of Object.entries(STATES)) {
         await page.emulateMedia({ colorScheme: theme });
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         await expectAccessible(page, ".app-panel-content");
-        if (width > 320)
-          await captureReference(
-            page,
-            "updates",
-            `${name}-${width === 390 ? "narrow" : "wide"}-${theme}`,
-            false,
-          );
+        if (width > 320) await shot(page, name, width, theme);
       }
     }
     if (name === "several") await expectLargeText(page);
