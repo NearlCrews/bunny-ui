@@ -16,7 +16,6 @@
   import type { RuleRoute } from "./shared/rule-route";
   import type { RuleDrafts, RuleSuggestion } from "./features/rules/draft";
   import { createPacketView } from "./features/mesh/packets/packet-view.svelte";
-  import Settings from "./features/settings/Settings.svelte";
   import {
     backFrom,
     childId,
@@ -73,6 +72,7 @@
   const loadFleet = () => import("./features/fleet/Fleet.svelte");
   const loadAppearance = () => import("./features/settings/Appearance.svelte");
   const loadAccount = () => import("./features/settings/Account.svelte");
+  const loadSettings = () => import("./features/settings/Settings.svelte");
 
   let {
     owner,
@@ -700,12 +700,19 @@
           />{/snippet}
       </LazyFeature>
     {:else if route === "settings"}
-      <Settings
-        rows={settingsRows}
-        advanced={advancedRows}
-        bind:open={advancedOpen}
-        onnavigate={navigate}
-      />
+      <LazyFeature
+        id="core.settings"
+        load={loadSettings}
+        title={page.title}
+        heading
+      >
+        {#snippet children({ default: Settings })}<Settings
+            rows={settingsRows}
+            advanced={advancedRows}
+            bind:open={advancedOpen}
+            onnavigate={navigate}
+          />{/snippet}
+      </LazyFeature>
     {:else if route === "messages"}
       <LazyFeature
         id="core.messages"

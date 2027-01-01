@@ -1,6 +1,10 @@
 import { ApiError, errorMessage, isUnauthorized, MutationKey } from "./api";
 import { CoalescedRefresh, LIVE_BACKGROUND_DELAY } from "./pending-refresh";
-import { type Attention, type AttentionItem, rulesApi } from "./rules-api";
+import {
+  type Attention,
+  type AttentionItem,
+  attentionApi,
+} from "./attention-api";
 
 export type AttentionState = ReturnType<typeof createAttention>;
 
@@ -27,7 +31,7 @@ export function createAttention(onexpired: () => void) {
     priorityConflict: "queue",
     execute: async ({ signal }) => {
       try {
-        const next = await rulesApi.attention(signal);
+        const next = await attentionApi.attention(signal);
         if (signal.aborted) return;
         accept(next);
         error = "";
@@ -68,7 +72,7 @@ export function createAttention(onexpired: () => void) {
       pending = item.id;
       error = "";
       try {
-        accept(await rulesApi.acknowledge(item.id, keys.forBody(item.id)));
+        accept(await attentionApi.acknowledge(item.id, keys.forBody(item.id)));
         keys.reset();
       } catch (failure) {
         // Another session can dismiss the notice first.

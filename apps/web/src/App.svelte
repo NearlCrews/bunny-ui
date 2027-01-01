@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   const loadAuth = () => import("./features/auth/AuthGate.svelte");
-  import ExpiredSession from "./features/auth/ExpiredSession.svelte";
+  const loadExpiredSession = () =>
+    import("./features/auth/ExpiredSession.svelte");
   import { connectMeshStream, type MeshStream } from "./live/client";
   import { sessionNotices } from "./live/session-notices";
   import Shell from "./Shell.svelte";
@@ -277,10 +278,16 @@
       onexpired={() => expire(true)}
     />
   {/key}
-  {#if phase === "signin"}<ExpiredSession
-      username={owner.username}
-      onauthenticated={authenticated}
-    />{/if}
+  {#if phase === "signin"}<LazyFeature
+      id="core.expired-session"
+      load={loadExpiredSession}
+      title="Sign in to continue"
+    >
+      {#snippet children({ default: ExpiredSession })}{#if owner}<ExpiredSession
+            username={owner.username}
+            onauthenticated={authenticated}
+          />{/if}{/snippet}
+    </LazyFeature>{/if}
 {:else}
   <header class="app-header">
     <span class="brand">

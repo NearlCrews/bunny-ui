@@ -1,7 +1,6 @@
 import type {
   AlertInput,
   Alerts,
-  Attention,
   AutomationSettings,
   AutomationSettingsInput,
   PreviewSampleInput,
@@ -127,11 +126,4 @@ export const rulesApi = {
     request<Alerts>("/alerts", write("POST", body, key)),
   answerOffer: (accept: boolean, key: string) =>
     request<Alerts>("/alerts/offer", write("POST", { accept }, key)),
-  attention: (signal?: AbortSignal) =>
-    request<Attention>("/attention", { signal }),
-  acknowledge: (id: string, key: string) =>
-    request<Attention>(
-      `/attention/${encodeURIComponent(id)}/acknowledge`,
-      write("POST", undefined, key),
-    ),
 };

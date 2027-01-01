@@ -697,7 +697,10 @@ export function createMeshState(options: MeshOptions) {
     if (disposed) return;
     const heading = document.getElementById("mesh-inspector-heading");
     if (heading) heading.focus({ preventScroll: true });
-    else if (selection?.kind === "node" && !selection.tool)
+    else if (
+      (selection?.kind === "node" && !selection.tool) ||
+      selection?.kind === "link"
+    )
       focusRadio = { id: selection.id, opener };
   }
 
