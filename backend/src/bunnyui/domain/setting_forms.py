@@ -6,7 +6,12 @@ The server owns them, so a new setting adds nothing to the application that a br
 from dataclasses import replace
 
 from bunnyui.domain.auth import AuthError
-from bunnyui.domain.display_timeouts import ALWAYS_ON, MAX_DISPLAY_SECONDS, valid_display_timeout
+from bunnyui.domain.display_timeouts import (
+    ALWAYS_ON,
+    MAX_DISPLAY_SECONDS,
+    same_display_timeout,
+    valid_display_timeout,
+)
 from bunnyui.domain.modem_presets import OFFERED, preset_name
 from bunnyui.domain.owner_management import RadioSetting, SettingChoice, SettingForm
 from bunnyui.domain.radio_names import valid_meshcore_name, valid_owner_name
@@ -305,4 +310,5 @@ def refusal(
         return AuthError("owner_revision_conflict", 409) if stale else None
     if not isinstance(value, int) or not valid_display_timeout(value):
         return AuthError("invalid_display_timeout", 422)
-    return AuthError("display_timeout_unchanged", 422) if value == saved else None
+    same = isinstance(saved, int) and same_display_timeout(value, saved)
+    return AuthError("display_timeout_unchanged", 422) if same else None

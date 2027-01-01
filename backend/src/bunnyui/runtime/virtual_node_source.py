@@ -277,7 +277,13 @@ class VirtualNodeSource:
             now + CLIENT_EXPIRY,
             channel_index=value.channel,
             hop_limit=value.hop_limit,
-            message=ChannelMessage(value.reply_to, value.text, tapback=value.tapback)
+            message=ChannelMessage(
+                value.reply_to,
+                value.text,
+                tapback=value.tapback,
+                # The slot can get another name while the message waits. It must not leave then.
+                channel_name=channel if target.broadcast else None,
+            )
             if value.operation in PERSONAL_TEXTS
             else None,
             client=ClientPacket(

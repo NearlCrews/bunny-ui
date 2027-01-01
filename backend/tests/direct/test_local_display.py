@@ -69,6 +69,20 @@ def test_a_change_keeps_every_other_field_and_waits_for_the_restart(seconds: int
     assert not check.write_started
 
 
+@pytest.mark.parametrize("flip", [True, False])
+def test_always_on_is_kept_when_the_radio_shortens_it(flip: bool) -> None:
+    edit, reported = changed(ALWAYS_ON)
+    assert edit.result
+    reported.screen_on_secs, reported.flip_screen = MAX_DISPLAY_SECONDS, flip
+    check = LocalDisplayExchange(
+        NODE, revision_key=KEY, value=ALWAYS_ON, expected_section=edit.result.section
+    )
+    check.receive(response(check.start(), report(reported)))
+    # Any other difference is still reported, with the value that the radio really holds.
+    state = "verified" if flip else "mismatch"
+    assert check.result and (check.result.state, check.result.value) == (state, MAX_DISPLAY_SECONDS)
+
+
 @pytest.mark.parametrize("field", ["screen_on_secs", "flip_screen"])
 def test_any_difference_after_the_restart_is_reported(field: str) -> None:
     edit, reported = changed(45)

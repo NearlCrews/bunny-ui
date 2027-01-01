@@ -1,4 +1,4 @@
-"""Bounded observation-only PhoneAPI session with conservative cache classification."""
+"""Bounded PhoneAPI session with conservative cache classification."""
 
 import hashlib
 import json

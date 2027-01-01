@@ -7,6 +7,7 @@ from uuid import uuid7
 from bunnyui.domain.auth import AuthError, digest
 from bunnyui.domain.command_pacing import RADIO_INTERVAL
 from bunnyui.domain.commands import IN_FLIGHT_STATES
+from bunnyui.domain.display_timeouts import same_display_timeout
 from bunnyui.domain.observations import NodeNotFound, utc_now
 from bunnyui.domain.owner_management import (
     OWNER_CHANGES,
@@ -85,6 +86,12 @@ def _state(session: Session, *, exclusive: bool = False) -> RuntimeState:
     return session.scalars(
         select(RuntimeState).where(RuntimeState.id == 1).with_for_update(read=not exclusive)
     ).one()
+
+
+def _reached(setting: RadioSetting, wanted: str | int | None, value: str | int) -> bool:
+    if setting == "display" and isinstance(wanted, int) and isinstance(value, int):
+        return same_display_timeout(wanted, value)
+    return wanted == value
 
 
 def _audit(session: Session, actor: str, result: str, id: str, now: datetime) -> None:
@@ -597,14 +604,16 @@ class PostgresOwnerManagement:
                 session, row, profile, generation, epoch, state, utc_now()
             ):
                 return None
-            if "remote" in row.request:
-                # The next transmission of this radio waits as it does after any other one.
+            if "remote" in row.request or row.operation in OWNER_CHANGES:
+                # A radio can announce a change by itself, so a change waits its turn as any
+                # other transmission does. Reading the connected radio uses no airtime.
                 now, last = utc_now(), radio.last_send_at
                 if (last is not None and now < last + RADIO_INTERVAL) or (
                     radio.held_until is not None and now < radio.held_until
                 ):
                     return None
-                radio.last_send_at = now
+                if "remote" in row.request:
+                    radio.last_send_at = now
             row.state, row.changed_at = "owner_reading", utc_now()
             return self._job(row)
 
@@ -644,8 +653,9 @@ class PostgresOwnerManagement:
             row.state, row.changed_at = "owner_" + stage, now
             if section is not None:
                 row.evidence = [{"section": section}]
-            elif "remote" in row.request:
-                # Each request of the exchange uses airtime, so the pause starts again.
+            elif "remote" in row.request or stage == "writing":
+                # Each request over the mesh uses airtime, and so can the change of a connected
+                # radio. The next transmission waits again.
                 radio.last_send_at = now
             return True
 
@@ -678,7 +688,7 @@ class PostgresOwnerManagement:
                 row.state != settled
                 or value is None
                 or revision is None
-                or (row.operation in OWNER_CHANGES and wanted != value)
+                or (row.operation in OWNER_CHANGES and not _reached(setting, wanted, value))
             ):
                 state, code = "unknown", "owner_outcome_unknown"
             if (

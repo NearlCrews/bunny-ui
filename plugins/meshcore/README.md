@@ -1,10 +1,10 @@
-# MeshCore observation adapter
+# MeshCore adapter
 
 This trusted first-party provider implements companion, packet-logging repeater, and stock status-only sources. Its public manifest declares the configured-source lifecycle and observation capability. Runtime composition registers its factory and radio-binding policy; the generic supervisor owns process admission, reconnect pacing, generations, and source locks. The parent and spawned child use the same registry, and identity and endpoint ownership remain fenced until a stopping process exits.
 
 `transport.py` handles explicit serial, TCP, and previously paired Bluetooth endpoints. The shared [radio access package](../radio_io/README.md) owns native serial descriptors, cached BlueZ access, byte streams, operation deadlines, and cleanup. Companion framing and repeater line splitting stay in `framing.py`. Repeater Bluetooth is unsupported.
 
-`session.py` performs companion device/identity reads and one contact listing per connection. `repeater.py` produces only its exact local query allowlist and consumes existing packet logs. Neither session requests RF transmission, message queues, time writes, configuration changes, secrets, advertisements, or firmware maintenance. BunnyUI does not turn on repeater logging. A stock repeater reports status without contributing packet traffic.
+`session.py` performs companion device/identity reads and one contact listing per connection. `repeater.py` produces only its exact local query allowlist and consumes existing packet logs. Neither session requests RF transmission, message queues, time writes, configuration changes, secrets, advertisements, or firmware maintenance by itself. Only when an administrator asks, `local_name.py` reads or changes the name of a tested, connected radio, and `remote_name.py` reads the name of a repeater over the mesh. BunnyUI does not turn on repeater logging. A stock repeater reports status without contributing packet traffic.
 
 `codec.py` confines the pinned `meshcore` SDK parser to the protocol boundary and emits public normalized observations. SDK connection constructors are not used. Full public keys identify nodes; short path references stay unresolved. Standard library-backed advertisement verification establishes the signed content's sender key, while gateway and link attribution remain source reports. It does not establish who retransmitted a relayed advertisement.
 

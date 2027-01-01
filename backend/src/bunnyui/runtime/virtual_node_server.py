@@ -84,6 +84,7 @@ _DIAGNOSTIC_PORTS = {
     Operation.REQUEST_POSITION: portnums_pb2.POSITION_APP,
     Operation.REQUEST_TELEMETRY: portnums_pb2.TELEMETRY_APP,
     Operation.REQUEST_NODE_INFO: portnums_pb2.NODEINFO_APP,
+    Operation.REQUEST_NEIGHBOR_INFO: portnums_pb2.NEIGHBORINFO_APP,
 }
 
 
@@ -629,6 +630,13 @@ class VirtualNodeServer:
         if port == portnums_pb2.TRACEROUTE_APP:
             return
         if port in _MESSAGE_PORTS:
+            own = radio.snapshot.own_node
+            if sender == own and any(
+                item.key.packet_id == packet.id and item.key.sender == own
+                for item in radio.messages
+            ):
+                # A broker returned what this radio sent, and `_sent` already showed it.
+                return
             key = ReplayPacket(
                 source_id, sender, packet.to, message.channel_name, packet.id, self._clock()
             )

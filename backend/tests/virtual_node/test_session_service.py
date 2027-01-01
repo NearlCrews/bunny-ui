@@ -684,6 +684,55 @@ def test_only_the_expected_diagnostic_reply_goes_to_the_app_that_requested_it() 
     asyncio.run(scenario())
 
 
+def test_a_neighbor_report_goes_only_to_the_app_that_requested_it() -> None:
+    async def scenario() -> None:
+        async with bench() as b:
+            port = free_port()
+            await b.start(node(port))
+            async with App(port) as origin, App(port) as observer:
+                await origin.handshake()
+                await observer.handshake()
+                await origin.request(portnums_pb2.NEIGHBORINFO_APP, 134, PEER)
+                await eventually(lambda: len(b.source.requests) == 1)
+                answer = packet(
+                    portnums_pb2.NEIGHBORINFO_APP, b"", 920, to=b.source.own, request_id=134
+                )
+                await b.source.radio(answer)
+                await b.source.radio(text("last", 921))
+                await eventually(lambda: origin.texts() == observer.texts() == ["last"])
+                assert 920 in [item.packet.id for item in origin.received]
+                assert 920 not in [item.packet.id for item in observer.received]
+
+    asyncio.run(scenario())
+
+
+def test_a_message_that_a_broker_returns_is_not_shown_again() -> None:
+    async def scenario() -> None:
+        async with bench() as b:
+            port = free_port()
+            await b.start(node(port))
+            async with App(port) as first, App(port) as second:
+                await first.handshake()
+                await second.handshake()
+                await first.text("from first", 71)
+                await eventually(lambda: len(b.source.requests) == 1)
+                await b.source.send(Outcome(b.source.requests[0].token, "sent"))
+                own = text("from first", 71, b.source.own)
+                await b.source.send(Sent(71, own))
+                await b.source.radio(own)
+                # Another radio can use the same number for its own message.
+                await b.source.radio(text("from the mesh", 71))
+                await eventually(lambda: "from the mesh" in first.texts())
+                await eventually(lambda: "from the mesh" in second.texts())
+                assert first.texts() == ["from the mesh"]
+                assert second.texts() == ["from first", "from the mesh"]
+            async with App(port) as third:
+                await third.handshake()
+                await eventually(lambda: third.texts() == ["from first", "from the mesh"])
+
+    asyncio.run(scenario())
+
+
 def test_an_unread_radio_and_a_full_endpoint_close_the_connection() -> None:
     async def scenario() -> None:
         async with bench() as b:

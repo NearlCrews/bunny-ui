@@ -6,6 +6,11 @@ MAX_DISPLAY_SECONDS = 2_147_483
 ALWAYS_ON = 0xFFFFFFFF
 
 
+def same_display_timeout(wanted: int, reported: int) -> bool:
+    """Whether the radio keeps the chosen value, which it can have shortened."""
+    return reported == wanted or (wanted == ALWAYS_ON and reported == MAX_DISPLAY_SECONDS)
+
+
 def valid_display_timeout(seconds: int) -> bool:
     """Zero asks for the firmware's default."""
     return 0 <= seconds <= MAX_DISPLAY_SECONDS or seconds == ALWAYS_ON

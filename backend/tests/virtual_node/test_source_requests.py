@@ -11,7 +11,12 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from bunnyui.domain.command_routing import CommandRadio, CommandRequest, CommandTarget
+from bunnyui.domain.command_routing import (
+    BROADCAST_ID,
+    CommandRadio,
+    CommandRequest,
+    CommandTarget,
+)
 from bunnyui.domain.observations import Protocol
 from bunnyui.runtime.virtual_node_link import (
     LinkMessage,
@@ -39,6 +44,7 @@ class Runtime:
     def __init__(self) -> None:
         self.entered, self.release = 0, Event()
         self.error: Exception | None = None
+        self.broadcast = False
 
     def _wait(self) -> None:
         self.entered += 1
@@ -51,7 +57,13 @@ class Runtime:
         network = "owned-network"
         return (
             CommandRadio("owned-source", network, Protocol.MESHTASTIC, f"!{OWN:08x}", 1, 3),
-            CommandTarget(network, Protocol.MESHTASTIC, f"!{PEER:08x}", False),
+            CommandTarget(
+                network,
+                Protocol.MESHTASTIC,
+                BROADCAST_ID if self.broadcast else f"!{PEER:08x}",
+                False,
+                self.broadcast,
+            ),
         )
 
     def authorize_write(self, *_: object) -> None:
@@ -146,8 +158,8 @@ async def bench() -> AsyncGenerator[Bench]:
             server.close()
 
 
-def text_request(token: int, packet_id: int) -> bytes:
-    body = app_packet(packet_id, portnums_pb2.TEXT_MESSAGE_APP, b"Fictional words", PEER)
+def text_request(token: int, packet_id: int, to: int = PEER) -> bytes:
+    body = app_packet(packet_id, portnums_pb2.TEXT_MESSAGE_APP, b"Fictional words", to)
     return encode(Request(token, "one", body))
 
 
@@ -173,6 +185,21 @@ def test_a_request_never_outlives_the_link_that_delivered_it() -> None:
             await asyncio.sleep(0.1)
             packets = [item.client.packet_id for item in b.queue.submitted if item.client]
             assert packets == [73] and b.writer.written == [] and b.outcomes(1) == []
+
+    asyncio.run(scenario())
+
+
+def test_a_message_for_a_channel_names_it_and_a_direct_message_does_not() -> None:
+    async def scenario() -> None:
+        async with bench() as b:
+            b.runtime.release.set()
+            b.links[0][0].write(text_request(1, 74))
+            await eventually(lambda: len(b.queue.submitted) == 1)
+            b.runtime.broadcast = True
+            b.links[0][0].write(text_request(2, 75, 0xFFFFFFFF))
+            await eventually(lambda: len(b.queue.submitted) == 2)
+            names = [item.message.channel_name for item in b.queue.submitted if item.message]
+            assert names == [None, "Fixture"]
 
     asyncio.run(scenario())
 

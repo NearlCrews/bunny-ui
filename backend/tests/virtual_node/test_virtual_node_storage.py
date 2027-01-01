@@ -146,6 +146,11 @@ def test_changes_need_the_present_revision(nodes: PostgresVirtualNodeRepository)
     assert nodes.nodes() == ()
 
 
+def pause(bench: Bench, paused: bool) -> None:
+    with bench.database.session() as session:
+        session.get_one(RuntimeState, 1).transmissions_paused = paused
+
+
 @pytest.mark.integration
 def test_administration_ends_by_itself_and_with_every_change(
     bench: Bench, nodes: PostgresVirtualNodeRepository
@@ -158,6 +163,10 @@ def test_administration_ends_by_itself_and_with_every_change(
     nodes.authorize_write(node.id, "set_owner", epoch, SOURCE, 1, 1)
     with pytest.raises(VirtualNodeError, match="administration_not_allowed"):
         nodes.authorize_write(node.id, "set_owner", str(uuid4()), SOURCE, 1, 1)
+    pause(bench, True)
+    with pytest.raises(VirtualNodeError, match="transmissions_paused"):
+        nodes.authorize_write(node.id, "set_owner", epoch, SOURCE, 1, 1)
+    pause(bench, False)
     assert allowed.administration(bench.clock.now + timedelta(minutes=59))
     bench.clock.advance(3600)
     with pytest.raises(VirtualNodeError, match="administration_not_allowed"):

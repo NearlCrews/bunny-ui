@@ -151,6 +151,26 @@ def test_an_edit_needs_a_fresh_reading_of_the_display(h: OwnerHarness, display: 
     assert h.post(display + "/changes", edit(), auth=admin).status_code == 403
 
 
+def test_always_on_counts_as_kept_when_the_radio_shortens_it(h: OwnerHarness, display: str) -> None:
+    shortened, always = 2_147_483, 4_294_967_295
+    read(h, display)
+    id = h.post(display + "/changes", edit(always)).json()["id"]
+    args = (h.profile, h.generation, h.epoch)
+    assert claim(h) and h.store.advance(id, *args, "reading")
+    assert h.store.advance(id, *args, "writing")
+    assert h.store.advance(id, *args, "restarting", SENT)
+    reconnect(h)
+    wait(h, id, 30)
+    assert (job := claim(h)) and job.id == id
+    args = (h.profile, h.generation, h.epoch)
+    h.store.finish(id, *args, "verified", None, shortened, "second")
+    assert h.api.read("/management/operations/" + id)["state"] == "verified"
+    assert h.api.read(display)["reading"]["value"] == shortened
+    # Choosing it again would only restart the radio.
+    again = h.post(display + "/previews", edit(always, "second"))
+    assert again.json()["code"] == "display_timeout_unchanged"
+
+
 def test_only_a_later_connection_verifies_the_change(h: OwnerHarness, display: str) -> None:
     read(h, display)
     id = send(h, display)

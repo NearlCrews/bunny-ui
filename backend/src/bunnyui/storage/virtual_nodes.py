@@ -361,10 +361,12 @@ class PostgresVirtualNodeRepository:
         with self._database.session() as session:
             source = session.get(SourceConfigurationRow, source_id, with_for_update={"read": True})
             row = session.get(VirtualNodeRow, node_id, with_for_update={"read": True})
-            state = _state(session)
+            # A change of the pause waits for this lock, so no write follows it.
+            state = session.get(RuntimeState, 1, with_for_update={"read": True})
             now = self._clock()
             if (
                 row is None
+                or state is None
                 or row.source_id != source_id
                 or row.target_node_id is not None
                 or not row.can_send
@@ -378,6 +380,8 @@ class PostgresVirtualNodeRepository:
                 or not _view(row, None).administration(now)
             ):
                 raise VirtualNodeError("administration_not_allowed", 403)
+            if state.transmissions_paused:
+                raise VirtualNodeError("transmissions_paused", 409)
             record_audit(
                 session, now, f"virtual-node:{node_id}", "virtual_node.write", node_id, kind
             )

@@ -60,6 +60,10 @@ class LocalSectionExchange[Section: Message](LocalExchange):
     @abstractmethod
     def _set(self, section: Section, value: int) -> None: ...
 
+    def _kept(self, section: Section) -> bool:
+        """Whether the radio reports the complete section that this change wrote."""
+        return _digest(section) == self._section
+
     def _blocked(self, section: Section) -> str | None:
         """Say why this radio's value cannot change, although it can be read."""
         return None
@@ -86,7 +90,7 @@ class LocalSectionExchange[Section: Message](LocalExchange):
         reported, revision = self._get(section), self._revision(section)
         blocked = self._blocked(section)
         if self._checks:
-            state = "verified" if _digest(section) == self._section else "mismatch"
+            state = "verified" if self._kept(section) else "mismatch"
             self.result = ExchangeResult(state, reported, revision)
         elif self._value is None:
             self.result = ExchangeResult("read", reported, revision, blocked)

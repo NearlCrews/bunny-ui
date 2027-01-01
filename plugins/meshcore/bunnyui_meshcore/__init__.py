@@ -1,4 +1,4 @@
-"""First-party observe-only MeshCore source provider."""
+"""First-party MeshCore source provider: observation, and the name of a tested radio."""
 
 from bunnyui.domain.plugins import CONFIGURED_SOURCE_LIFECYCLE, CONTRACT_VERSION, PluginManifest
 

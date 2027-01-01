@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 from bunnyui.domain.auth import AuthError
+from bunnyui.domain.command_pacing import RADIO_INTERVAL
 from bunnyui.domain.command_routing import CommandRadio, CommandRequest, CommandTarget, Operation
 from bunnyui.domain.observations import Protocol, utc_now
 from bunnyui.domain.owner_management import OwnerProfile, OwnerQualification, TestedRadios
@@ -19,6 +20,7 @@ from bunnyui.services.owner_management import OwnerService
 from bunnyui.storage.auth_tables import CredentialRow
 from bunnyui.storage.command_routes import PostgresCommandRoutes
 from bunnyui.storage.command_tables import CommandRow, OwnerEnrollmentRow
+from bunnyui.storage.command_transactions import lock_radio
 from bunnyui.storage.commands import PostgresCommandRepository
 from bunnyui.storage.database import Database
 from bunnyui.storage.ingestion import ensure_meshtastic_node
@@ -441,6 +443,35 @@ def test_normal_dispatch_and_owner_exchange_take_turns_on_one_sender(owner: Owne
     assert dispatch() is None
     assert h.store.advance(id, h.profile, h.generation, h.epoch, "reading")
     h.store.finish(id, h.profile, h.generation, h.epoch, "verified", None, "Brook", "safe-revision")
+
+
+def test_a_change_waits_for_the_last_transmission_and_delays_the_next(owner: OwnerHarness) -> None:
+    h = owner
+    args = (h.profile, h.generation, h.epoch)
+
+    def sent(at: datetime | None) -> None:
+        with h.api.database.session() as session:
+            lock_radio(session, h.profile.native_id).last_send_at = at
+
+    def last() -> datetime | None:
+        with h.api.database.session() as session:
+            return lock_radio(session, h.profile.native_id).last_send_at
+
+    before = utc_now()
+    sent(before)
+    # Reading the connected radio uses no airtime.
+    id = h.post(h.base + "/reads", {"source_id": SOURCE}).json()["id"]
+    assert h.store.claim(*args) and h.store.advance(id, *args, "reading") and last() == before
+    h.store.finish(id, *args, "verified", None, "Brook", "first")
+    edit = {"source_id": SOURCE, "long_name": "Brook Two", "revision": "first"}
+    id = h.post(h.base + "/changes", edit).json()["id"]
+    assert h.store.claim(*args) is None
+    sent(before - RADIO_INTERVAL)
+    assert h.store.claim(*args) and h.store.advance(id, *args, "reading")
+    assert last() == before - RADIO_INTERVAL
+    assert h.store.advance(id, *args, "writing")
+    after = last()
+    assert after is not None and after > before
 
 
 def test_a_verified_owner_with_an_old_stored_id_can_only_be_read(owner: OwnerHarness) -> None:
