@@ -24,7 +24,7 @@ marks = Path(sys.argv[1])
 try:
     child = subprocess.Popen(["sleep", "60"])
     (marks / "started").write_text(str(child.pid))
-    subprocess.run(["sleep", "60"], check=False)
+    time.sleep(60)
 finally:
     time.sleep(1)
     (marks / "cleaned").touch()
