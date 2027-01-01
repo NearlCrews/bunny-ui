@@ -26,7 +26,7 @@ Is your radio on a USB cable? Start with `./deploy/compose.sh up --usb`, and Bun
 | To | Run |
 | --- | --- |
 | Stop, and keep your data | `./deploy/compose.sh down` |
-| Update | `git pull && ./deploy/compose.sh up` |
+| Update | `./deploy/compose.sh update` |
 | Back up the database | `./deploy/compose.sh backup` |
 
 The [quick start](docs/user-guide/quick-start.md) has each step with pictures, and explains how to open BunnyUI from another computer.
