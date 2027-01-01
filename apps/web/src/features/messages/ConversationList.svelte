@@ -177,7 +177,13 @@
 
 {#if !filtered.length}
   <p class="metadata messages-filter-empty">
-    All caught up. No conversations match this filter.
+    {#if filter === "direct"}
+      No direct conversations yet.
+    {:else if filter === "unread" || filter === "foryou"}
+      All caught up.
+    {:else}
+      No conversations match this filter.
+    {/if}
   </p>
 {:else}
   {#if forYouItems.length}

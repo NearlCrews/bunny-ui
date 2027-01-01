@@ -5,7 +5,7 @@
 Open **Messages** to see your Meshtastic channels and direct conversations. On wide screens, the conversation list stays beside the open conversation. The **Messages** menu item shows a badge with your unread count whenever unread messages are waiting.
 
 - Use **All**, **Unread**, **For you**, and **Direct** to filter the list. Conversations where the other radio wrote last or replied to your message appear first under **For you**.
-- Open an unread conversation to start at the **New messages** divider instead of jumping past unread text. Messages count as read only when you reach the real end of the conversation, send a message, or select **Mark read**.
+- Open an unread conversation to start at the **New messages** divider instead of jumping past unread text. If every unread message fits on screen, the conversation is marked read once the view settles while the **New messages** divider stays visible until you leave. Longer unread conversations stay unread until you scroll to the real end, send a message, or select **Mark read**.
 - Use **Next unread** in a conversation header to jump to the next unread conversation, or **Mark all read** in the list header to mark everything currently listed as read.
 
 ## Send a message
@@ -24,7 +24,7 @@ The line below each sent message shows what BunnyUI actually observed:
 - **Not sent**: refused by the queue, the radio, or expired after 10 minutes, with a plain explanation of what happened and what to do next. Select **Edit and send again** to revise and retry.
 - **May have been sent**: the connection to the radio ended while the message was leaving, so BunnyUI does not send it again automatically.
 
-Select **What happened** on any outgoing message to inspect its step-by-step timeline and any firmware error code. For **Sent, not confirmed** or **May have been sent**, **Send again as new** warns that the recipient may see a duplicate before loading the text into the composer.
+For normal deliveries (**Handed to radio**, **Sent**, and **Delivered**), only the short status appears on the time line; select **Details** on the message to see the full explanation and step-by-step **What happened** timeline. For waiting, unconfirmed, refused, expired, unknown, or canceled messages, select **What happened** below the message to inspect its timeline and any firmware error code. For **Sent, not confirmed** or **May have been sent**, **Send again as new** warns that the recipient may see a duplicate before loading the text into the composer.
 
 ### Choose what BunnyUI saves
 

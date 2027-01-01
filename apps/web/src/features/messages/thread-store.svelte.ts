@@ -100,6 +100,7 @@ export function createThreadStore(
 
   let replacing = false;
   let depth = 1;
+  let loadedEarlier = false;
   let reading = 0;
   let movedAt = -MOVING_MS;
   let anchoredAt = 0;
@@ -131,8 +132,8 @@ export function createThreadStore(
   function saveScrollPosition(): void {
     const map = options.scrollTops?.();
     if (!map || !region || !state) return;
-    if (atEnd && !state.after) delete map[own];
-    else if (!state.after) map[own] = region.scrollTop;
+    if (atEnd || state.after || depth !== 1 || loadedEarlier) delete map[own];
+    else map[own] = region.scrollTop;
   }
 
   /** The end of the list is the end of the conversation only when nothing newer is left to load. */
@@ -196,10 +197,16 @@ export function createThreadStore(
     }
     anchoredAt = performance.now();
     anchoredScrollTop = region.scrollTop;
-    atEnd =
+    const visibleEnd =
       !state?.after &&
+      region.clientHeight > 0 &&
       region.scrollHeight - region.scrollTop - region.clientHeight <
         END_DISTANCE;
+    atEnd = visibleEnd;
+    if (visibleEnd) {
+      openedUnread = false;
+      markRead();
+    }
   }
 
   /** Show another part of the conversation. Messages between two parts are never missing. */
@@ -216,6 +223,7 @@ export function createThreadStore(
         state.messages,
       );
       depth = 1;
+      loadedEarlier = false;
       error = "";
       options.onchanged(conversation);
       return true;
@@ -255,9 +263,10 @@ export function createThreadStore(
     const firstUnread = page.first_unread_id;
     const after = page.next_after;
     const messages = [...page.messages];
+    let pages = 1;
     if (!firstLoad) {
       for (
-        let pages = 1;
+        ;
         page.next_before &&
         pages < MAX_REFRESH_PAGES &&
         (atEnd ? pages < depth : !reaches(messages, state));
@@ -267,6 +276,7 @@ export function createThreadStore(
         messages.push(...page.messages);
       }
     }
+    if (pages === 1 && (firstLoad || atEnd)) loadedEarlier = false;
     return {
       conversation: newest,
       firstUnread,
@@ -362,7 +372,6 @@ export function createThreadStore(
           firstUnreadId = firstUnread;
           openedUnread = true;
         } else if (!newest.unread) {
-          firstUnreadId = null;
           openedUnread = false;
         } else if (firstUnread && !firstUnreadId) {
           firstUnreadId = firstUnread;
@@ -465,10 +474,7 @@ export function createThreadStore(
           position.sequence,
           state?.messages ?? [],
         );
-        if (conversation.unread === 0) {
-          openedUnread = false;
-          firstUnreadId = null;
-        }
+        if (conversation.unread === 0) openedUnread = false;
         options.onchanged(conversation);
       },
       () => {
@@ -484,7 +490,6 @@ export function createThreadStore(
       lastSequence(state?.messages ?? []),
     );
     openedUnread = false;
-    firstUnreadId = null;
     if (sequence <= conversation.read_sequence) {
       status = `Marked ${conversationTitle(conversation)} as read.`;
       return true;
@@ -524,6 +529,8 @@ export function createThreadStore(
       const top = region?.scrollTop ?? 0;
       state = withEarlier(shown, page);
       depth += 1;
+      loadedEarlier = true;
+      saveScrollPosition();
       error = "";
       if (page.messages.length)
         status = `Loaded ${pluralize(page.messages.length, "earlier message")}.`;

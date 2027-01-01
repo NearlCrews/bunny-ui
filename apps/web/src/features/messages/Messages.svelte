@@ -23,6 +23,7 @@
   import Button from "../../ui/Button.svelte";
   import ConversationList from "./ConversationList.svelte";
   import DecodingPanel from "./DecodingPanel.svelte";
+  import MessageIcon from "./MessageIcon.svelte";
   import NewConversation from "./NewConversation.svelte";
   import SearchPane from "./SearchPane.svelte";
   import StorageSettings from "./StorageSettings.svelte";
@@ -420,7 +421,8 @@
                 messageState.search.scope = "conversation";
               }}
             >
-              In this thread
+              <MessageIcon name="search" size="small" />
+              Search this conversation
             </Button>
             {#if nextUnread}
               <Button

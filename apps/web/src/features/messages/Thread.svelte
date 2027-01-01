@@ -274,6 +274,11 @@
     onretry: startRetry,
   });
 
+  function goToNewest(): void {
+    region?.focus({ preventScroll: true });
+    void store.follow();
+  }
+
   async function remove(): Promise<void> {
     if (!isAdmin || !removing || removePending) return;
     const target = removing;
@@ -385,13 +390,7 @@
               Mark read
             </Button>
             {#if !store.atEnd || store.state?.after}
-              <Button
-                variant="secondary"
-                onclick={() => {
-                  region?.focus({ preventScroll: true });
-                  void store.follow();
-                }}
-              >
+              <Button variant="secondary" onclick={goToNewest}>
                 Go to newest
               </Button>
             {/if}
@@ -403,22 +402,11 @@
             <span class="metadata">
               Showing messages before and after this match.
             </span>
-            <Button
-              variant="secondary"
-              onclick={() => {
-                region?.focus({ preventScroll: true });
-                void store.follow();
-              }}
-            >
+            <Button variant="secondary" onclick={goToNewest}>
               Jump to newest
             </Button>
           {:else}
-            <Button
-              onclick={() => {
-                region?.focus({ preventScroll: true });
-                void store.follow();
-              }}
-            >
+            <Button onclick={goToNewest}>
               {store.waiting
                 ? `Go to ${pluralize(store.waiting, "new message", "new messages")}`
                 : "Go to newest"}

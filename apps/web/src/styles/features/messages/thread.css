@@ -19,6 +19,12 @@
   align-items: center;
   gap: var(--space-2);
 }
+.messages-thread-actions .button-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+}
 @media (min-width: 48rem) {
   .messages-back-results {
     display: none;

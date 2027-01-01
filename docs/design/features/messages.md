@@ -23,10 +23,10 @@ The task is to read, catch up on, and answer the conversations of a mesh from an
 - When more conversations exist beyond the first page, `Load more conversations` loads the next page by cursor.
 - `Mark all read` advances the read position across conversations up to the list's `max_sequence`, so messages that arrived after the list loaded stay unread.
 - The first channel of a radio has no name of its own in Meshtastic, only a preset. It is shown as `LongFast (primary channel)`. The first line of a conversation says who can read what is written there.
-- Opening an unread conversation requests `anchor=unread` and scrolls to the `New messages ({N}) since you last read` divider without marking messages read. Messages become read only when the reader reaches the real end of the conversation, sends a message, or presses `Mark read` (which sends `latest_sequence`).
+- Opening an unread conversation requests `anchor=unread` and scrolls to the `New messages` divider. If all unread messages fit on screen and the real end is visible once anchoring settles, the conversation is marked read while the `New messages` divider stays visible until you leave. When unread messages extend past the visible area or newer pages remain unloaded, the conversation stays unread until the reader scrolls to the real end, sends a message, or presses `Mark read` (which sends `latest_sequence`).
 - Opening a conversation with more than 50 unread messages loads the window around the first unread message and keeps the conversation unread until the reader pages through `Newer messages` or uses `Go to newest` to reach the real end, or presses `Mark read`.
-- When another conversation has unread messages, `Next unread` in the thread header steps straight to it.
-- Returning to a read conversation restores its saved scroll position unless it was already at the end.
+- When another conversation has unread messages, `Next unread` in the thread header steps straight to it. `Search this conversation` opens scoped search in the list pane.
+- Returning to a read conversation restores its saved scroll position only when a single page was loaded and the reader was not already at the end; otherwise it opens at the end.
 - The list follows new messages while the person is at the real end (within 96 pixels of the bottom) and after they send a message. Sending a reaction does not scroll the list. Nothing moves the list while a key, the wheel, or a finger moves it.
 - When a reader is viewing an older window (with newer messages unloaded), live changes refresh that window in place without moving the reader or joining the window with the newest page. `Go to newest` returns to the live end.
 - Day dividers mark local calendar day boundaries, and consecutive incoming messages from the same sender within 5 minutes share one header.
@@ -40,16 +40,17 @@ The task is to read, catch up on, and answer the conversations of a mesh from an
 - Each conversation keeps its draft while the person visits other pages. Signing out deletes the drafts.
 - If the answer to a request is lost, the text stays with a retry banner, and the next attempt reuses the same request key so the message can leave only once.
 - Message actions (`React`, `Reply`, `Copy`, `Details`) live in one keyboard toolbar per message without shifting message heights. Reactions group by emoji with counts, a marker for your own reactions, a 6-emoji and custom 16-byte tray, and a `Who reacted` drawer. Own reactions that were refused or expired appear in their own `Not sent` group so the same emoji can be sent again.
-- `Cancel` appears only when the server reports `can_cancel` for the current account and waiting command.
-- `What happened` expands a chronological trace of queue, pacing, handoff, radio and gateway evidence, RF receptions, and any error code.
+- `Cancel` appears on waiting messages and reactions only when the server reports `can_cancel` for the current account and waiting command.
+- Normal deliveries (`dispatched`, `sent`, and `delivered`) stay quiet with only the short status in the time line; opening `Details` shows the delivery explanation and the chronological `What happened` steps in one click.
+- Outgoing messages that need attention or action (`waiting`, `no_confirmation`, `refused`, `unknown`, `expired`, and `canceled`) show an inline status row below the message with any retry or cancel action and a `What happened` trace drawer.
 - `Edit and send again` loads a refused, expired, or canceled message back into the composer with a calm notice. `Send again as new` on `no_confirmation` or `unknown` first warns that the other radio may already have received the message, then loads it with a duplicate-risk notice.
 
 | State | Shown as | Tone and notes |
 | --- | --- | --- |
-| In the queue | Waiting to be sent | Neutral, with pacing countdown and `Cancel` when `can_cancel` is true |
-| Handed to radio without transmission proof | Handed to radio | Calm neutral; on a channel, explains that no other radio reported hearing it so BunnyUI cannot tell whether it went out |
-| Transmission observed | Sent | Neutral; names hearing sources on channels or confirmation wait on direct messages |
-| Confirmed by the target | Delivered | Neutral; direct messages only |
+| In the queue | Waiting to be sent | Neutral inline row with pacing countdown, `What happened`, and `Cancel` when `can_cancel` is true |
+| Handed to radio without transmission proof | Handed to radio | Quiet time-line status; `Details` shows the calm explanation (on a channel, that no other radio reported hearing it so BunnyUI cannot tell whether it went out) and `What happened` steps |
+| Transmission observed | Sent | Quiet time-line status; `Details` names hearing sources on channels or confirmation wait on direct messages plus `What happened` steps |
+| Confirmed by the target | Delivered | Quiet time-line status; direct messages only; `Details` shows the confirmation trace |
 | No answer from the target | Sent, not confirmed | Attention; offers `Send again as new` with duplicate warning |
 | Refused by queue or radio | Not sent | Danger; two-sentence cause and next step for every refusal and firmware routing error code, plus `Edit and send again` |
 | Expired before dispatch | Not sent | Danger; explains 10-minute expiry and offers `Edit and send again` |
