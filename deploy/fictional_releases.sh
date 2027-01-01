@@ -99,6 +99,8 @@ change() { # VERSION KIND
         unknown-commit) app_commit=$(printf '%040d' 8) publisher_commit=$app_commit ;;
         # The new files cannot start anything, so the old ones have to return.
         bad-script) sed -i '2i exit 9' "$tree/deploy/compose.sh" ;;
+        # These pass a check of the files, and fail when they start.
+        bad-start) sed -i "/^command=/a [[ \$command != up ]] || exit 9" "$tree/deploy/compose.sh" ;;
         bad-compose) echo 'services: [' > "$tree/deploy/compose.install.yaml" ;;
         # Compose makes the container of the database again.
         database-changes) sed -i '0,/^      POSTGRES_USER: bunnyui$/s//&\n      FICTIONAL: "1"/' "$tree/deploy/compose.yaml" ;;

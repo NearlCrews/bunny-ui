@@ -10,6 +10,7 @@
     update_data.py compare BEFORE AFTER --like stopped          nothing may differ
     update_data.py compare BEFORE AFTER --like returned         only what a running BunnyUI changes
     update_data.py compare BEFORE AFTER --like updated          also what the migrations change
+    update_data.py compare BEFORE AFTER --like restored         also what a backup leaves out
 
 It uses only the standard library and Docker, because it also runs on a computer without the
 development tools. It works with BunnyUI 0.1.4 and later. All data is fictional.
@@ -569,10 +570,29 @@ MIGRATED: dict[str, Allowed] = {
     ),
     "message": allowed("33 does not count reactions as unread", "counts_as_unread", more=True),
 }
+# A person who restores a backup signs in again, and text that waited to be sent is not in it.
+RESTORED: dict[str, Allowed] = {
+    name: allowed("a backup leaves it out, or a restore ends it", anything=True)
+    for name in (
+        "auth_credential",
+        "auth_session",
+        "command_control",
+        "message_input",
+        "publication_status",
+        "radio_check",
+        "radio_command",
+        "radio_command_text",
+        "rule_message_input",
+        "runtime_state",
+        "ui_event",
+        "virtual_node_status",
+    )
+}
 # What is compared, and whether the form of the database must be the same too.
 MODES: dict[str, tuple[dict[str, Allowed], bool]] = {
     "stopped": ({}, True),
     "returned": (RUNNING, True),
+    "restored": (RUNNING | RESTORED, True),
     "updated": (RUNNING | MIGRATED, False),
 }
 
@@ -588,10 +608,11 @@ def load(directory: Path, name: str, columns: list[str], key: list[str]) -> dict
     return found
 
 
-def texts(directory: Path) -> Counter[str]:
-    """Count every text of a message, wherever it is on its way."""
+def texts(directory: Path, names: tuple[str, ...]) -> Counter[str]:
+    """Count every text of a message in these tables."""
     found: Counter[str] = Counter()
-    for name, column in (("message_text", "body"), ("message_input", "body")):
+    column = "body"
+    for name in names:
         table = json.loads((directory / "summary.json").read_text())[name]
         place = table["columns"].index(column)
         for row in rows((directory / f"{name}.csv").read_bytes()):
@@ -600,7 +621,9 @@ def texts(directory: Path) -> Counter[str]:
     return found
 
 
-def compare(before: Path, after: Path, rules: dict[str, Allowed], *, form: bool) -> None:
+def compare(
+    before: Path, after: Path, rules: dict[str, Allowed], *, form: bool, restored: bool
+) -> None:
     """Report every difference that no rule explains."""
     old = json.loads((before / "summary.json").read_text())
     new = json.loads((after / "summary.json").read_text())
@@ -641,7 +664,9 @@ def compare(before: Path, after: Path, rules: dict[str, Allowed], *, form: bool)
             lost.append(text)
         elif missing or added or changed:
             explained.append(f"{text} ({rule.why})")
-    missing_texts = texts(before) - texts(after)
+    # A text on its way may have arrived. A backup holds only those that had.
+    both = ("message_text", "message_input")
+    missing_texts = texts(before, both[:1] if restored else both) - texts(after, both)
     if missing_texts:
         lost.append(f"{missing_texts.total()} texts of messages are gone")
     if (before / "secrets.txt").read_text() != (after / "secrets.txt").read_text():
@@ -685,7 +710,7 @@ def main() -> None:
         case "compare":
             rules, form = MODES[options.like]
             before, after = options.paths
-            compare(before, after, rules, form=form)
+            compare(before, after, rules, form=form, restored=options.like == "restored")
         case _:
             parser.error("unknown command")
 
