@@ -121,6 +121,25 @@ needs_owner() {
         'SELECT count(*) FROM auth_owner' 2>/dev/null) == 0 ]]
 }
 
+# Docker decides which images run here. The kernel can be 64-bit while the system and Docker are not.
+choose_platform() {
+    architecture=$(docker version --format '{{.Server.Arch}}')
+    [[ $architecture == amd64 || $architecture == arm64 ]] ||
+        fail 'BunnyUI needs a 64-bit system on an x86-64 or ARM computer. On a Raspberry Pi 4 or 5, install the 64-bit version of Raspberry Pi OS.'
+    export DOCKER_DEFAULT_PLATFORM="linux/$architecture"
+}
+
+# Some versions of Docker accept an image for another processor, so look at what arrived.
+pull() {
+    local build='To build BunnyUI on this computer instead, run: ./deploy/compose.sh up --build'
+    if ! docker pull "$1"; then
+        [[ $architecture == arm64 ]] || exit 1
+        fail "Docker could not get $1. If the lines above say that it has no ARM version, use a release after v0.1.6. $build"
+    fi
+    [[ $(docker image inspect --format '{{.Architecture}}' "$1") == "$architecture" ]] ||
+        fail "$1 does not run on the processor of this computer. Releases up to v0.1.6 are only for x86-64. $build"
+}
+
 # Every command that contacts an engine must use this installation's local host.
 case "$command" in
     up | down | backup | ps | logs | exec)
@@ -137,8 +156,7 @@ case "$command" in
         (( BUNNY_UI_UID != 0 )) || fail 'Run the installer from a regular account with Docker access.'
         [[ $BUNNY_UI_FIXTURE_MODE == false || $BUNNY_UI_FIXTURE_MODE == true ]] ||
             fail 'BUNNY_UI_FIXTURE_MODE must be true or false.'
-        [[ $(uname -m) == x86_64 ]] ||
-            fail 'BunnyUI needs a computer with an x86-64 processor. ARM boards such as a Raspberry Pi do not work yet.'
+        choose_platform
         lock_installation
         if [[ -e $BUNNY_UI_SECRET_DIR ]]; then
             mode="$BUNNY_UI_SECRET_DIR/fixture_mode"
@@ -153,17 +171,17 @@ case "$command" in
         configure_publisher
         configure_radios
         if [[ $build_checkout == false ]]; then
-            docker pull --platform linux/amd64 "$BUNNY_UI_INSTALL_IMAGE"
+            pull "$BUNNY_UI_INSTALL_IMAGE"
         else
-            build=(docker build --platform linux/amd64 --file "$deploy_dir/Dockerfile"
+            build=(docker build --file "$deploy_dir/Dockerfile"
                 --tag "$BUNNY_UI_INSTALL_IMAGE" "$root")
             "${build[@]}"
         fi
         if [[ -n ${BUNNY_UI_INSTALL_PUBLISHER_IMAGE:-} ]]; then
             if [[ $build_checkout == false || -n ${BUNNY_UI_PUBLISHER_IMAGE:-} ]]; then
-                docker pull --platform linux/amd64 "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE"
+                pull "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE"
             else
-                docker build --platform linux/amd64 --tag "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE" "$root/publisher"
+                docker build --tag "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE" "$root/publisher"
             fi
             mkdir -p -- "$BUNNY_UI_PUBLISHER_DIR"/{sockets,state}
         fi
