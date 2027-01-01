@@ -108,6 +108,18 @@ same_data() {
     cmp "$work/data" "$work/now"
 }
 all='app connectors database publisher worker'
+# A docker command that notes what runs during a backup, and that can fail to list containers.
+mkdir "$work/bin"
+cat > "$work/bin/docker" <<EOT
+#!/usr/bin/env bash
+case " \$* " in
+    *' pg_dump '*) $(command -v docker) ps --filter label=com.docker.compose.project=$project \
+        --format '{{.Label "com.docker.compose.service"}}' > "$work/during-backup" ;;
+    *' ps --no-trunc '*) [[ ! -e $work/no-list ]] || exit 1 ;;
+esac
+exec $(command -v docker) "\$@"
+EOT
+chmod +x "$work/bin/docker"
 
 step 'Make a repository whose main branch is ahead of each release'
 git init --quiet --bare --initial-branch main "$work/origin"
@@ -225,8 +237,14 @@ is "$(signed_in)" 401
 is "$(sql 'SET ROLE bunnyui_app; SELECT count(*) FROM auth_owner')" 1
 if sql 'SET ROLE bunnyui_worker; SELECT * FROM auth_owner' 2>/dev/null; then exit 1; fi
 is "$(running)" "$all"
-# The data from before the restore is safe too.
-ui restore "$(saved)"
+# The data from before the restore is safe too, and nothing arrives after it was saved.
+second=$(saved)
+HOME=$work/missing refused 'The backup of the present data failed' restore "$second"
+is "$(running)" "$all"
+is "$(days)" 41
+[[ ! -e $BUNNY_UI_STATE_DIR/restore-pending ]]
+PATH=$work/bin:$PATH ui restore "$second"
+is "$(cat "$work/during-backup")" database
 is "$(days)" 55
 ui restore "$first"
 is "$(days)" 41
@@ -310,6 +328,9 @@ git -C "$work/checkout" remote set-url origin "file://$work/origin"
 BUNNY_UI_IMAGE=$registry/bunny-ui:mixed unchanged 'do not belong together'
 BUNNY_UI_IMAGE=$registry/bunny-ui:missing unchanged 'Docker could not get'
 engine=unix:///nonexistent unchanged 'Docker does not answer'
+touch "$work/no-list"
+PATH=$work/bin:$PATH unchanged 'BunnyUI could not be stopped'
+rm "$work/no-list"
 settled 1 2
 
 step 'A failed change of the database returns to the version from before'
@@ -359,9 +380,18 @@ save_data data
 step 'New evidence without a new schema is a change too'
 release 7
 # The network can end as soon as something has stopped.
-(for _ in {1..6000}; do if at_stage 0; then break; fi; sleep 0.05; done; docker stop "$name") > /dev/null 2>&1 &
+soon() { for _ in {1..6000}; do if at_stage 0 2>/dev/null; then break; fi; sleep 0.05; done; "$@"; }
+soon docker stop "$name" > /dev/null &
+stopping=$!
+# A start that waits for the update continues with the new version and the new settings.
+mv "$BUNNY_UI_STATE_DIR/settings" "$work/settings"
+soon "$work/checkout/deploy/compose.sh" up > "$work/waiting" 2>&1 &
+waiting=$!
 update
-wait "$!"
+wait "$stopping"
+wait "$waiting" || { cat "$work/waiting" >&2; exit 1; }
+grep -Fq 'The version has not changed' "$work/waiting"
+cmp "$work/settings" "$BUNNY_UI_STATE_DIR/settings"
 docker start "$name" > /dev/null
 settled 7 7
 is "$(docker inspect --format '{{.Config.Image}}' "$project-database-1" | cut -d : -f 2 | cut -c 1-8)" d455254c

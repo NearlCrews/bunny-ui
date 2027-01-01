@@ -76,7 +76,7 @@ A backup is a directory with two files: `database.dump` has the data, and `versi
 | `./deploy/compose.sh restore --no-backup BACKUP` | Does not save the present data first. Use this only if the database is damaged |
 
 - **Restore only a file that you made.** A backup can change everything in BunnyUI.
-- **Your present data is saved first.** If the restore stops halfway, BunnyUI stays stopped, and prints the commands that repeat it or return to that data.
+- **Your present data is saved first.** BunnyUI stops for that, so that nothing is missing from it. If the backup fails, BunnyUI starts again, and nothing has changed. If the restore stops halfway, BunnyUI stays stopped, and prints the commands that repeat it or return to that data.
 - **Afterward,** sign in again and create new API keys. Sending is paused until you turn it on.
 - **On another computer,** copy the `secrets/` directory of the state directory there first. Without it, saved passwords and channel keys cannot be opened.
 - **A local build** is used again while Docker has its image. Otherwise, the command names the commit to check out.
