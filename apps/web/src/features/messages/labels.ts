@@ -61,25 +61,31 @@ const deliveryLabels: Record<DeliveryState, string> = {
   canceled: "Canceled",
 };
 
-const deliveryExplanations: Partial<Record<DeliveryState, string>> = {
-  no_confirmation:
-    "The other radio did not confirm within 2 minutes. It may still have arrived.",
-  unknown:
-    "The connection to the radio ended while the message was leaving. It may have been sent, so BunnyUI does not send it again.",
-  expired:
-    "No radio could send this message within 10 minutes. Edit it or send it again.",
-  canceled: "Removed before leaving the radio.",
-};
-
 export const reasonLabel = (code: string): string =>
   REFUSALS[code] ?? "The radio cannot send this message now.";
 
 export const deliveryLabel = (delivery: MessageDelivery): string =>
   deliveryLabels[delivery.state];
 
-export function deliveryDetail(delivery: MessageDelivery): string {
-  if (delivery.state === "refused") return refusalDetail(delivery.reason);
-  return deliveryExplanations[delivery.state] ?? "";
+export function deliveryDetail(
+  delivery: MessageDelivery,
+  target = "The other radio",
+  radio = "the radio",
+): string {
+  switch (delivery.state) {
+    case "refused":
+      return refusalDetail(delivery.reason);
+    case "no_confirmation":
+      return `${target} did not confirm within 2 minutes. It may still have arrived.`;
+    case "unknown":
+      return `The connection to ${radio} ended while the message was leaving. It may have been sent, so BunnyUI does not send it again.`;
+    case "expired":
+      return "No radio could send this message within 10 minutes. Edit it or send it again.";
+    case "canceled":
+      return "Removed before leaving the radio.";
+    default:
+      return "";
+  }
 }
 
 export const deliveryFailed = (state: DeliveryState): boolean =>

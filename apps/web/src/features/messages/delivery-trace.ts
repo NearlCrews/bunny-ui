@@ -3,9 +3,10 @@ import { formatDuration } from "../../shared/format";
 import type {
   DeliveryEvidence,
   DeliveryState,
+  MessageDelivery,
   MessageReaction,
 } from "../../shared/messages-api";
-import { receptionLine } from "./labels";
+import { deliveryDetail, receptionLine } from "./labels";
 import { inconclusiveDetail, refusalDetail } from "./refusals";
 
 export type DeliveryTone = "neutral" | "attention" | "danger";
@@ -37,11 +38,37 @@ export const setDeliveryContext = (context: DeliveryViewContext): void => {
 export const getDeliveryContext = (): DeliveryViewContext | undefined =>
   getContext<DeliveryViewContext | undefined>(DELIVERY_CONTEXT_KEY);
 
+export const resolveDeliveryContext = (
+  ctx: DeliveryViewContext | undefined,
+): DeliveryViewContext => ({
+  kind: ctx?.kind ?? "direct",
+  target: ctx?.target ?? "The other radio",
+  canSend: ctx?.canSend ?? false,
+  now: ctx?.now ?? new Date(),
+  radioName: (id) => ctx?.radioName(id) ?? "the radio",
+  gatewayName: ctx?.gatewayName,
+  onretry: ctx?.onretry,
+});
+
+/** Normal completed or in-flight deliveries stay quiet; details open from Details. */
+export const hasInlineDelivery = (state: DeliveryState): boolean =>
+  state !== "dispatched" && state !== "sent" && state !== "delivered";
+
 export function deliveryTone(state: DeliveryState): DeliveryTone {
   if (state === "refused" || state === "expired") return "danger";
   if (state === "no_confirmation" || state === "unknown") return "attention";
   return "neutral";
 }
+
+const isLiveRadioReception = (
+  item: MessageReaction["receptions"][number],
+): boolean =>
+  !item.via_mqtt &&
+  (item.ingest_class === "live" || item.ingest_class === "delayed");
+
+const isSettled = (delivery: MessageDelivery, now: Date): boolean =>
+  delivery.response_deadline !== null &&
+  Date.parse(delivery.response_deadline) <= now.valueOf();
 
 function pacingSentence(earliest: string | null, now: Date): string {
   if (!earliest) return "Ready to send next.";
@@ -57,18 +84,14 @@ function heardSources(
 ): string[] {
   const names: string[] = [];
   for (const item of message.receptions) {
-    if (
-      item.via_mqtt ||
-      (item.ingest_class !== "live" && item.ingest_class !== "delayed")
-    )
-      continue;
+    if (!isLiveRadioReception(item)) continue;
     const name = item.source_name || context.radioName(item.source_id);
     if (name && !names.includes(name)) names.push(name);
   }
   return names;
 }
 
-/** Short plain explanation placed beneath an outgoing message's status line. */
+/** Plain explanation for an outgoing message's current delivery state. */
 export function deliveryNote(
   message: MessageReaction,
   context: Pick<DeliveryViewContext, "kind" | "target" | "now" | "radioName">,
@@ -76,14 +99,11 @@ export function deliveryNote(
   const { delivery } = message;
   if (!delivery) return "";
   const radio = context.radioName(delivery.source_id);
-  const settled =
-    delivery.response_deadline !== null &&
-    Date.parse(delivery.response_deadline) <= context.now.valueOf();
   switch (delivery.state) {
     case "waiting":
       return pacingSentence(delivery.earliest_send_at, context.now);
     case "dispatched":
-      return settled && context.kind === "channel"
+      return isSettled(delivery, context.now) && context.kind === "channel"
         ? `${radio} has the message. No other radio reported hearing it, so BunnyUI cannot tell whether it went out.`
         : `Handed to ${radio}. Waiting for confirmation that it left the radio.`;
     case "sent": {
@@ -96,16 +116,8 @@ export function deliveryNote(
     }
     case "delivered":
       return "";
-    case "no_confirmation":
-      return `${context.target} did not confirm within 2 minutes. It may still have arrived.`;
-    case "refused":
-      return refusalDetail(delivery.reason);
-    case "unknown":
-      return `The connection to ${radio} ended while the message was leaving. It may have been sent, so BunnyUI does not send it again.`;
-    case "expired":
-      return "No radio could send this message within 10 minutes. Edit it or send it again.";
-    case "canceled":
-      return "Removed before leaving the radio.";
+    default:
+      return deliveryDetail(delivery, context.target, radio);
   }
 }
 
@@ -194,14 +206,13 @@ export function buildDeliveryTrace(
   }
 
   if (delivery.dispatched_at) {
-    const packet =
-      message.packet_id !== null
-        ? `Packet 0x${message.packet_id.toString(16).padStart(8, "0")}`
-        : undefined;
     steps.push({
       at: delivery.dispatched_at,
       title: `Handed to ${radio}`,
-      detail: packet,
+      detail:
+        message.packet_id !== null
+          ? `Packet 0x${message.packet_id.toString(16).padStart(8, "0")}`
+          : undefined,
     });
   }
 
@@ -214,11 +225,7 @@ export function buildDeliveryTrace(
     timedEvents.push({ at: item.at, step });
   }
   for (const item of message.receptions) {
-    if (
-      item.via_mqtt ||
-      (item.ingest_class !== "live" && item.ingest_class !== "delayed")
-    )
-      continue;
+    if (!isLiveRadioReception(item)) continue;
     timedEvents.push({
       at: item.received_at,
       step: {
@@ -231,26 +238,24 @@ export function buildDeliveryTrace(
   timedEvents.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   for (const entry of timedEvents) steps.push(entry.step);
 
-  const settled =
-    delivery.response_deadline !== null &&
-    Date.parse(delivery.response_deadline) <= context.now.valueOf();
-
-  if (delivery.state === "dispatched" && settled) {
+  const note = deliveryNote(message, context);
+  const tone = deliveryTone(delivery.state);
+  if (delivery.state === "dispatched" && isSettled(delivery, context.now)) {
     steps.push({
       at: delivery.response_deadline,
       title: "Confirmation window ended",
       detail:
         context.kind === "channel"
-          ? `${radio} has the message. No other radio reported hearing it, so BunnyUI cannot tell whether it went out.`
+          ? note
           : "No transmission or delivery confirmation arrived before the window closed.",
-      tone: "neutral",
+      tone,
     });
   } else if (delivery.state === "no_confirmation") {
     steps.push({
       at: delivery.response_deadline ?? delivery.changed_at,
       title: "Confirmation window ended",
-      detail: `${context.target} did not confirm within 2 minutes. It may still have arrived.`,
-      tone: "attention",
+      detail: note,
+      tone,
     });
   } else if (delivery.state === "refused" && !hasRefusalEvidence) {
     steps.push({
@@ -258,31 +263,25 @@ export function buildDeliveryTrace(
       title: delivery.dispatched_at
         ? "Refused by radio"
         : "Not sent before dispatch",
-      detail: refusalDetail(delivery.reason),
+      detail: note,
       code: delivery.reason ?? undefined,
-      tone: "danger",
+      tone,
     });
-  } else if (delivery.state === "expired") {
+  } else if (
+    delivery.state === "expired" ||
+    delivery.state === "canceled" ||
+    delivery.state === "unknown"
+  ) {
+    const titles = {
+      expired: "Expired in queue",
+      canceled: "Canceled before leaving",
+      unknown: "Connection lost while sending",
+    } as const;
     steps.push({
       at: delivery.changed_at,
-      title: "Expired in queue",
-      detail:
-        "No radio could send this message within 10 minutes. Edit it or send it again.",
-      tone: "danger",
-    });
-  } else if (delivery.state === "canceled") {
-    steps.push({
-      at: delivery.changed_at,
-      title: "Canceled before leaving",
-      detail: "Removed before leaving the radio.",
-      tone: "neutral",
-    });
-  } else if (delivery.state === "unknown") {
-    steps.push({
-      at: delivery.changed_at,
-      title: "Connection lost while sending",
-      detail: `The connection to ${radio} ended while the message was leaving. It may have been sent, so BunnyUI does not send it again.`,
-      tone: "attention",
+      title: titles[delivery.state],
+      detail: note,
+      tone,
     });
   }
 

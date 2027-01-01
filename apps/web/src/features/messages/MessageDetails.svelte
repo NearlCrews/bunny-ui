@@ -2,7 +2,14 @@
   import { dateTime } from "../../shared/format";
   import type { Message } from "../../shared/messages-api";
   import Button from "../../ui/Button.svelte";
-  import { nodeName, receptionLine } from "./labels";
+  import {
+    buildDeliveryTrace,
+    deliveryNote,
+    getDeliveryContext,
+    resolveDeliveryContext,
+  } from "./delivery-trace";
+  import DeliveryTrace from "./DeliveryTrace.svelte";
+  import { deliveryLabel, nodeName, receptionLine } from "./labels";
   import MessageDrawer from "./MessageDrawer.svelte";
 
   let {
@@ -16,6 +23,16 @@
     ondelete: (target: Message) => void;
     onclose: () => void;
   } = $props();
+
+  const ctx = getDeliveryContext();
+  const viewContext = $derived(resolveDeliveryContext(ctx));
+  const delivery = $derived(message.delivery);
+  const deliverySentence = $derived(
+    delivery ? deliveryNote(message, viewContext) : "",
+  );
+  const traceSteps = $derived(
+    delivery ? buildDeliveryTrace(message, viewContext) : [],
+  );
 
   const origins: Partial<Record<Message["origin"], string>> = {
     app: "Sent from a connected app",
@@ -38,6 +55,25 @@
           .join(", ")}
       </dd>
     </div>
+    {#if delivery}
+      <div>
+        <dt>Delivery</dt>
+        <dd>
+          <p>{deliveryLabel(delivery)}</p>
+          {#if deliverySentence}
+            <p class="metadata">{deliverySentence}</p>
+          {/if}
+        </dd>
+      </div>
+      {#if traceSteps.length}
+        <div>
+          <dt>What happened</dt>
+          <dd>
+            <DeliveryTrace steps={traceSteps} />
+          </dd>
+        </div>
+      {/if}
+    {/if}
     {#if message.verified}
       <div>
         <dt>Key</dt>

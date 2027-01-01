@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { clockTime } from "../../shared/format";
   import type { MessageReaction } from "../../shared/messages-api";
   import Button from "../../ui/Button.svelte";
   import {
@@ -8,7 +7,10 @@
     deliveryNote,
     deliveryTone,
     getDeliveryContext,
+    hasInlineDelivery,
+    resolveDeliveryContext,
   } from "./delivery-trace";
+  import DeliveryTrace from "./DeliveryTrace.svelte";
   import { onEscape } from "./labels";
   import MessageDrawer from "./MessageDrawer.svelte";
   import MessageIcon from "./MessageIcon.svelte";
@@ -31,20 +33,22 @@
   let traceCloseBtn = $state<HTMLButtonElement>();
 
   const delivery = $derived(message.delivery);
-  const viewContext = $derived({
-    kind: ctx?.kind ?? ("direct" as const),
-    target: ctx?.target ?? "The other radio",
-    now: ctx?.now ?? new Date(),
-    radioName: (id: string) => ctx?.radioName(id) ?? "the radio",
-    gatewayName: ctx?.gatewayName,
-  });
+  const viewContext = $derived(resolveDeliveryContext(ctx));
+  const showInline = $derived(
+    Boolean(delivery && hasInlineDelivery(delivery.state)),
+  );
   const tone = $derived(delivery ? deliveryTone(delivery.state) : "neutral");
-  const note = $derived(delivery ? deliveryNote(message, viewContext) : "");
+  const note = $derived(showInline ? deliveryNote(message, viewContext) : "");
   const steps = $derived(
-    delivery && traceOpen ? buildDeliveryTrace(message, viewContext) : [],
+    showInline && traceOpen ? buildDeliveryTrace(message, viewContext) : [],
   );
   const canRetry = $derived(
-    Boolean(delivery && ctx?.canSend && ctx?.onretry && message.text !== null),
+    Boolean(
+      showInline &&
+      viewContext.canSend &&
+      viewContext.onretry &&
+      message.text !== null,
+    ),
   );
   const safeRetry = $derived(
     canRetry &&
@@ -74,7 +78,7 @@
   }
 </script>
 
-{#if delivery}
+{#if delivery && showInline}
   <div class={["message-delivery", `is-${tone}`]}>
     {#if note}
       <p class="message-delivery-note">
@@ -91,7 +95,7 @@
       {#if safeRetry}
         <Button
           variant="secondary"
-          onclick={() => ctx?.onretry?.(message, "safe")}
+          onclick={() => viewContext.onretry?.(message, "safe")}
         >
           Edit and send again
         </Button>
@@ -149,7 +153,7 @@
             variant="secondary"
             onclick={() => {
               warnOpen = false;
-              ctx?.onretry?.(message, "duplicate");
+              viewContext.onretry?.(message, "duplicate");
             }}
           >
             Edit and send again
@@ -167,33 +171,7 @@
         bind:closeBtn={traceCloseBtn}
         onclose={closeTrace}
       >
-        <ol class="delivery-trace">
-          {#each steps as step, index (index)}
-            <li
-              class={[
-                "delivery-trace-step",
-                step.tone ? `is-${step.tone}` : "",
-              ]}
-            >
-              <div class="delivery-trace-head">
-                <strong>{step.title}</strong>
-                {#if step.at}
-                  <time class="metadata" datetime={step.at}>
-                    {clockTime(step.at)}
-                  </time>
-                {/if}
-              </div>
-              {#if step.detail}
-                <p class="metadata">{step.detail}</p>
-              {/if}
-              {#if step.code}
-                <p class="delivery-trace-code">
-                  <code>code: {step.code}</code>
-                </p>
-              {/if}
-            </li>
-          {/each}
-        </ol>
+        <DeliveryTrace {steps} />
       </MessageDrawer>
     {/if}
   </div>

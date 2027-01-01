@@ -7,6 +7,7 @@ import {
   buildDeliveryTrace,
   deliveryNote,
   deliveryTone,
+  hasInlineDelivery,
 } from "./delivery-trace";
 
 const now = new Date("2026-12-31T15:25:00Z");
@@ -181,5 +182,15 @@ describe("delivery trace and notes", () => {
     expect(
       buildDeliveryTrace(waiting, context("direct")).map((s) => s.title),
     ).toEqual(["Queued in BunnyUI", "Waiting for radio pacing"]);
+
+    expect(hasInlineDelivery("dispatched")).toBe(false);
+    expect(hasInlineDelivery("sent")).toBe(false);
+    expect(hasInlineDelivery("delivered")).toBe(false);
+    expect(hasInlineDelivery("waiting")).toBe(true);
+    expect(hasInlineDelivery("no_confirmation")).toBe(true);
+    expect(hasInlineDelivery("refused")).toBe(true);
+    expect(hasInlineDelivery("unknown")).toBe(true);
+    expect(hasInlineDelivery("expired")).toBe(true);
+    expect(hasInlineDelivery("canceled")).toBe(true);
   });
 });
