@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { api, errorMessage } from "../../shared/api";
+  import { ApiError, api, errorMessage } from "../../shared/api";
   import type { Identity } from "../../shared/types";
   import Button from "../../ui/Button.svelte";
   import Field from "../../ui/Field.svelte";
@@ -23,7 +23,19 @@
   let error = $state("");
   let errorSummary: HTMLParagraphElement;
   let passwordField = $state<HTMLInputElement>();
+  /** The link of the installer brought the token, so nobody has to paste it. */
+  let linked = $state(false);
+
+  /** The part after # never reaches a server. It also leaves the address bar. */
+  function readLink(): void {
+    const value = /^#setup=([\w-]+)$/.exec(location.hash)?.[1];
+    if (!value) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    linked = mode === "setup";
+    if (linked) token = value;
+  }
   onMount(() => {
+    readLink();
     username = initialUsername;
     if (expired) passwordField?.focus();
   });
@@ -39,9 +51,18 @@
           : await api.login(username, password);
       password = "";
       token = "";
+      if (linked) history.replaceState(null, "", "/sources/add");
       onauthenticated(identity);
     } catch (failure) {
       error = errorMessage(failure);
+      if (
+        linked &&
+        failure instanceof ApiError &&
+        failure.code === "invalid_setup_token"
+      ) {
+        linked = false;
+        token = "";
+      }
       await tick();
       errorSummary.focus();
     } finally {
@@ -49,6 +70,8 @@
     }
   }
 </script>
+
+<svelte:window onhashchange={readLink} />
 
 <section class="auth-panel" aria-labelledby="auth-heading">
   <h1 id="auth-heading">
@@ -59,8 +82,9 @@
         : "Sign in to BunnyUI"}
   </h1>
   {#if mode === "setup"}<p class="lede">
-      Create your account. The installation wrote the setup token to the file
-      <code>secrets/setup_token</code>.
+      {#if linked}Create your account.{:else}To see the setup token, run
+        <code>./deploy/compose.sh setup-token</code> in the
+        <code>bunny-ui</code> folder.{/if}
     </p>{:else if expired}<p class="lede">
       Your session ended. Sign in again to return to the same page.
     </p>{/if}
@@ -70,7 +94,7 @@
       void submit();
     }}
   >
-    {#if mode === "setup"}<Field
+    {#if mode === "setup" && !linked}<Field
         id="setup-token"
         label="Setup token"
         bind:value={token}
