@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../shared/api";
 import type { Snapshot, StreamMessage } from "../shared/types";
-import { type EventHandlers, StreamHub, type StreamIO } from "./hub";
+import {
+  type EventHandlers,
+  openEvents,
+  StreamHub,
+  type StreamIO,
+} from "./hub";
 
 function snapshot(sequence = 1): Snapshot {
   return {
@@ -342,6 +347,58 @@ describe("bounded event refreshes", () => {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(read).toHaveBeenCalledOnce();
       stop();
+    }
+  });
+
+  it("emits messages-changed only for messages.changed SSE events", async () => {
+    const { hub, connections, messages } = fixture();
+    const stop = hub.subscribe((message) => messages.push(message));
+    await settle();
+    connections[0]?.handlers.opened();
+    connections[0]?.handlers.change();
+    expect(
+      messages.filter((message) => message.type === "messages-changed"),
+    ).toHaveLength(0);
+    connections[0]?.handlers.messagesChanged();
+    expect(
+      messages.filter((message) => message.type === "messages-changed"),
+    ).toHaveLength(1);
+    stop();
+
+    const listeners = new Map<string, EventListener[]>();
+    const original = globalThis.EventSource;
+    class FakeEventSource {
+      onopen: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onmessage: (() => void) | null = null;
+      addEventListener(name: string, listener: EventListener): void {
+        listeners.set(name, [...(listeners.get(name) ?? []), listener]);
+      }
+      close(): void {}
+    }
+    vi.stubGlobal("EventSource", FakeEventSource);
+    try {
+      const change = vi.fn();
+      const messagesChanged = vi.fn();
+      const conn = openEvents("cursor-1", {
+        change,
+        messagesChanged,
+        resync: vi.fn(),
+        expired: vi.fn(),
+        opened: vi.fn(),
+        error: vi.fn(),
+      });
+      for (const listener of listeners.get("source.observation") ?? [])
+        listener(new Event("source.observation"));
+      expect(change).toHaveBeenCalledTimes(1);
+      expect(messagesChanged).toHaveBeenCalledTimes(0);
+      for (const listener of listeners.get("messages.changed") ?? [])
+        listener(new Event("messages.changed"));
+      expect(change).toHaveBeenCalledTimes(2);
+      expect(messagesChanged).toHaveBeenCalledTimes(1);
+      conn.close();
+    } finally {
+      vi.stubGlobal("EventSource", original);
     }
   });
 });

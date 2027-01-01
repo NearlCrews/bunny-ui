@@ -33,6 +33,7 @@
   let {
     conversationId,
     snapshot,
+    messageRevision = 0,
     canSend,
     isAdmin,
     canCancel,
@@ -47,6 +48,7 @@
   }: {
     conversationId: string;
     snapshot: Snapshot | null;
+    messageRevision?: number;
     canSend: boolean;
     isAdmin: boolean;
     canCancel: boolean;
@@ -84,15 +86,64 @@
   let region = $state<HTMLDivElement>();
   let disposed = false;
 
+  let initialized = false;
   $effect(() => {
     void canSend;
-    untrack(() => store.reload());
+    untrack(() => {
+      if (!initialized) {
+        initialized = true;
+        store.reload();
+      } else {
+        store.refreshSenders(true);
+      }
+    });
   });
   $effect(() => {
     if (!isAdmin) removing = asking = null;
   });
+  let lastMessagesCursor: string | null | undefined;
+  let lastMessageRevision = untrack(() => messageRevision);
   $effect(() => {
-    if (snapshot) untrack(() => store.refreshBackground());
+    const cursor = snapshot?.messages_cursor ?? null;
+    const revision = messageRevision;
+    const revisionChanged = revision !== lastMessageRevision;
+    const cursorChanged =
+      lastMessagesCursor !== undefined &&
+      cursor !== null &&
+      cursor !== lastMessagesCursor;
+    lastMessageRevision = revision;
+    if (cursor !== null) lastMessagesCursor = cursor;
+    if (revisionChanged || cursorChanged)
+      untrack(() => store.refreshBackground());
+  });
+  const sendersKey = $derived.by(() => {
+    if (!snapshot || !store.conversation) return null;
+    const networkId = store.conversation.network_id;
+    const sources = snapshot.sources
+      .filter(
+        (source) =>
+          source.protocol === "meshtastic" &&
+          (!source.network_id || source.network_id === networkId),
+      )
+      .map((source) =>
+        [
+          source.id,
+          source.state,
+          source.network_id ?? "",
+          source.capabilities.join(","),
+        ].join(":"),
+      )
+      .sort()
+      .join("|");
+    return `${snapshot.messages_cursor ?? ""}|${snapshot.transmissions_paused ?? ""}|${sources}`;
+  });
+  let lastSendersKey: string | null | undefined;
+  $effect(() => {
+    const next = sendersKey;
+    if (next === null) return;
+    const changed = lastSendersKey !== undefined && next !== lastSendersKey;
+    lastSendersKey = next;
+    if (changed) untrack(() => store.refreshSenders());
   });
   $effect(() => {
     void store.state;

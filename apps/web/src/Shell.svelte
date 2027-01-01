@@ -39,7 +39,12 @@
   } from "./shared/navigation";
   import { withRetry } from "./shared/with-retry";
   import type { Identity, Snapshot } from "./shared/types";
-  import { onWritten } from "./shared/api";
+  import { isUnauthorized, onWritten, request } from "./shared/api";
+  import {
+    CoalescedRefresh,
+    LIVE_BACKGROUND_DELAY,
+    onRefreshRequested,
+  } from "./shared/pending-refresh";
   import { createUnsaved } from "./shared/unsaved";
   import AccessDenied from "./ui/AccessDenied.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
@@ -82,6 +87,7 @@
     streamStopped,
     streamDetail,
     permissionRevision,
+    messageRevision,
     signingOut,
     error,
     onsignout,
@@ -98,6 +104,7 @@
     streamStopped: boolean;
     streamDetail: string;
     permissionRevision: number;
+    messageRevision: number;
     signingOut: boolean;
     error: string;
     onsignout: () => void;
@@ -123,6 +130,7 @@
   let ruleName = $state("");
   let ruleDrafts = $state<RuleDrafts>({});
   let messageSession = $state<MessageSessionHolder>({ current: null });
+  let unreadMessages = $state(0);
   let analysis = $state<AnalysisSession>(newSession());
   /** What an answer suggested as a rule. The rule builder takes it once. */
   let ruleSuggestion = $state.raw<RuleSuggestion | null>(null);
@@ -137,6 +145,7 @@
   const permissions = $derived(owner.permissions);
   const isAdmin = $derived(permissions.includes("admin"));
   const canObserve = $derived(permissions.includes("observe:read"));
+  const canReadMessages = $derived(permissions.includes("messages:read"));
   const canOpenStorage = $derived(isAdmin || canObserve);
   const canAnalyze = $derived(
     canObserve && permissions.includes("analysis:use"),
@@ -146,6 +155,22 @@
     canObserve && active && !!snapshot?.rule_sent_at,
   );
   const attention = createAttention(() => onexpired());
+  const unreadRefresh = new CoalescedRefresh<"unread">({
+    backgroundDelay: LIVE_BACKGROUND_DELAY,
+    priorityConflict: "abort",
+    execute: async ({ signal }) => {
+      try {
+        const result = await request<{ unread_total: number }>(
+          "/conversations?limit=1",
+          { signal },
+        );
+        if (!signal.aborted && canReadMessages)
+          unreadMessages = result.unread_total;
+      } catch (failure) {
+        if (!signal.aborted && isUnauthorized(failure)) onexpired();
+      }
+    },
+  });
 
   const mesh = createMeshState({
     snapshot: () => snapshot,
@@ -176,6 +201,12 @@
       label: PAGES[place].title,
       href: hrefOf(place),
       current: placeOf(route) === place,
+      ...(place === "messages" && unreadMessages > 0
+        ? {
+            badge: unreadMessages > 99 ? "99+" : String(unreadMessages),
+            badgeLabel: "unread",
+          }
+        : {}),
     })),
   );
   const panelAlert = $derived(
@@ -527,6 +558,38 @@
     if (canObserve) untrack(() => attention.update());
   });
 
+  let seenMessagesCursor: string | null | undefined;
+  let seenMessageRevision = untrack(() => messageRevision);
+  $effect(() => {
+    if (!canReadMessages) {
+      unreadRefresh.reset();
+      unreadMessages = 0;
+      seenMessagesCursor = undefined;
+      return;
+    }
+    untrack(() => {
+      if (route !== "messages") unreadRefresh.requestPriority("unread");
+    });
+  });
+  $effect(() => {
+    const cursor = snapshot?.messages_cursor ?? null;
+    const revision = messageRevision;
+    const revisionChanged = revision !== seenMessageRevision;
+    const cursorChanged =
+      seenMessagesCursor !== undefined &&
+      cursor !== null &&
+      cursor !== seenMessagesCursor;
+    seenMessageRevision = revision;
+    if (cursor !== null) seenMessagesCursor = cursor;
+    if (
+      (revisionChanged || cursorChanged) &&
+      canReadMessages &&
+      active &&
+      route !== "messages"
+    )
+      untrack(() => unreadRefresh.requestBackground("unread"));
+  });
+
   // A view of the mesh, and the control that has the focus, goes with its permission.
   let couldObserve = untrack(() => canObserve);
   $effect(() => {
@@ -576,11 +639,17 @@
       if (event.key === BASEMAP_STORAGE_KEY || event.key === null)
         basemap = readBasemap();
     };
+    const stopUnreadRefresh = onRefreshRequested(() => {
+      if (canReadMessages && route !== "messages")
+        unreadRefresh.requestPriority("unread");
+    });
     window.addEventListener("popstate", pop);
     window.addEventListener("storage", storage);
     return () => {
       window.removeEventListener("popstate", pop);
       window.removeEventListener("storage", storage);
+      stopUnreadRefresh();
+      unreadRefresh.dispose();
       attention.dispose();
       packets.forget();
     };
@@ -722,8 +791,10 @@
         {#snippet children({ default: Messages })}<Messages
             conversationId={childId(path, "messages")}
             {snapshot}
+            {messageRevision}
             {permissions}
             session={messageSession}
+            onunread={(total) => (unreadMessages = total)}
             onnavigate={navigate}
             onvisit={visit}
             onrecheck={refreshAll}

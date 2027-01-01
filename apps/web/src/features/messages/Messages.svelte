@@ -33,8 +33,10 @@
   let {
     conversationId,
     snapshot,
+    messageRevision = 0,
     permissions,
     session,
+    onunread,
     onnavigate,
     onvisit,
     onrecheck,
@@ -43,8 +45,10 @@
     /** The conversation in the address, or null for the list alone. */
     conversationId: string | null;
     snapshot: Snapshot | null;
+    messageRevision?: number;
     permissions: readonly string[];
     session: MessageSessionHolder;
+    onunread?: (total: number) => void;
     onnavigate: (event: MouseEvent, path: string) => void;
     onvisit: (path: string, moveFocus?: boolean) => void;
     /** Asks the server for the permissions again. */
@@ -86,6 +90,7 @@
               preserveRead(item, known.get(item.id)),
             ),
           };
+          onunread?.(next.unread_total);
           error = "";
         }, [elementById("page-heading")]);
       } catch (failure) {
@@ -104,10 +109,23 @@
       list = null;
       beforeList = undefined;
       error = "";
+      onunread?.(0);
     }
   });
+  let lastMessagesCursor: string | null | undefined;
+  let lastMessageRevision = untrack(() => messageRevision);
   $effect(() => {
-    if (snapshot && canRead)
+    const cursor = snapshot?.messages_cursor ?? null;
+    const revision = messageRevision;
+    if (!canRead) return;
+    const revisionChanged = revision !== lastMessageRevision;
+    const cursorChanged =
+      lastMessagesCursor !== undefined &&
+      cursor !== null &&
+      cursor !== lastMessagesCursor;
+    lastMessageRevision = revision;
+    if (cursor !== null) lastMessagesCursor = cursor;
+    if (revisionChanged || cursorChanged)
       untrack(() => {
         if (list) refresh.requestBackground("all");
       });
@@ -129,14 +147,20 @@
       beforeList = next;
       return;
     }
+    const previous = list.conversations.find((item) => item.id === next.id);
+    const merged = previous ? preserveRead(next, previous) : next;
+    const delta = previous ? merged.unread - previous.unread : merged.unread;
+    const unreadTotal = Math.max(0, list.unread_total + delta);
     list = {
       ...list,
-      conversations: list.conversations.some((item) => item.id === next.id)
+      unread_total: unreadTotal,
+      conversations: previous
         ? list.conversations.map((item) =>
-            item.id === next.id ? preserveRead(next, item) : item,
+            item.id === next.id ? merged : item,
           )
-        : [next, ...list.conversations],
+        : [merged, ...list.conversations],
     };
+    onunread?.(unreadTotal);
   }
 
   /** Which radio and network a conversation belongs to matters only with several. */
@@ -249,6 +273,7 @@
           <Thread
             {conversationId}
             {snapshot}
+            {messageRevision}
             {canSend}
             {isAdmin}
             canTurnOn={isAdmin && permissions.includes("radio:command")}

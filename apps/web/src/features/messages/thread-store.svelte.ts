@@ -68,9 +68,13 @@ function withEntry<T>(
   return value === undefined ? rest : { ...rest, [key]: value };
 }
 
+export interface ManagedThreadStore extends ThreadStore {
+  refreshSenders(priority?: boolean): void;
+}
+
 export function createThreadStore(
   options: CreateThreadStoreOptions,
-): ThreadStore {
+): ManagedThreadStore {
   const own = options.conversationId;
   let conversation = $state.raw<Conversation | null>(null);
   let state = $state.raw<ThreadState | null>(null);
@@ -235,21 +239,34 @@ export function createThreadStore(
     };
   }
 
+  const sendersRefresh = new CoalescedRefresh<"senders">({
+    backgroundDelay: LIVE_BACKGROUND_DELAY,
+    priorityConflict: "abort",
+    execute: async ({ signal }) => {
+      if (!options.canSend()) {
+        senders = null;
+        return;
+      }
+      try {
+        const radios = await messagesApi.senders(own, signal);
+        if (!signal.aborted) senders = radios;
+      } catch (failure) {
+        if (signal.aborted) return;
+        if (isPermissionDenied(failure)) senders = null;
+        else error = fail(failure);
+      }
+    },
+  });
+
   const refresh = new CoalescedRefresh<"all">({
     backgroundDelay: LIVE_BACKGROUND_DELAY,
     priorityConflict: "abort",
     execute: async ({ signal }) => {
       const before = state;
       try {
-        const [read, radios] = await Promise.all([
-          before?.after ? readWindow(before, signal) : readEnd(signal),
-          options.canSend()
-            ? messagesApi.senders(own, signal).catch((failure) => {
-                if (isPermissionDenied(failure)) return null;
-                throw failure;
-              })
-            : null,
-        ]);
+        const read = await (before?.after
+          ? readWindow(before, signal)
+          : readEnd(signal));
         if (signal.aborted) return;
         if (state !== before && (state?.after || before?.after)) {
           // The reader went to another part meanwhile, so this answer is for the wrong one.
@@ -270,7 +287,6 @@ export function createThreadStore(
         await keepFocus(() => {
           state = next;
           conversation = known;
-          senders = radios;
           missing = false;
           error = "";
         }, [() => region]);
@@ -298,12 +314,22 @@ export function createThreadStore(
 
   function reload(deleted = false): void {
     if (deleted && state) state = fromPages([], null);
-    if (!options.canSend()) senders = null;
     refresh.requestPriority("all");
+    refreshSenders(true);
   }
 
   function refreshBackground(): void {
     if (state) refresh.requestBackground("all");
+  }
+
+  function refreshSenders(priority = false): void {
+    if (!options.canSend()) {
+      sendersRefresh.reset();
+      senders = null;
+      return;
+    }
+    if (priority) sendersRefresh.requestPriority("senders");
+    else sendersRefresh.requestBackground("senders");
   }
 
   function markRead(force = false): void {
@@ -524,6 +550,7 @@ export function createThreadStore(
     disposed = true;
     stopRefreshRequests();
     refresh.dispose();
+    sendersRefresh.dispose();
     endObserver?.disconnect();
     endObserver = null;
     if (highlightTimer !== undefined) clearTimeout(highlightTimer);
@@ -587,6 +614,7 @@ export function createThreadStore(
     follow,
     reload,
     refreshBackground,
+    refreshSenders,
     loadEarlier,
     loadNewer,
     loadAround,

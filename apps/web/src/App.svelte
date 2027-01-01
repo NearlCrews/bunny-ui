@@ -38,6 +38,7 @@
   let shellError = $state("");
   let signingOut = $state(false);
   let permissionRevision = $state(0);
+  let messageRevision = $state(0);
   const healthRefreshMs = 30_000;
   let disposed = false;
   let authGeneration = 0;
@@ -164,6 +165,7 @@
 
   function receive(message: StreamMessage): void {
     if (message.type === "snapshot") snapshot = message.snapshot;
+    else if (message.type === "messages-changed") messageRevision += 1;
     else if (message.type === "state") {
       streamState = message.state;
       if (message.state !== "connecting")
@@ -270,6 +272,7 @@
       {streamStopped}
       {streamDetail}
       {permissionRevision}
+      {messageRevision}
       {signingOut}
       error={shellError}
       onsignout={() => void logout()}
