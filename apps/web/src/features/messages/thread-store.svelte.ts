@@ -21,7 +21,9 @@ import {
   LIVE_BACKGROUND_DELAY,
   onRefreshRequested,
 } from "../../shared/pending-refresh";
+import { pluralize } from "../../shared/format";
 import { newAttempt, type SendAttempt } from "./draft";
+import { conversationTitle } from "./labels";
 import {
   covers,
   fromPages,
@@ -51,6 +53,7 @@ export interface CreateThreadStoreOptions {
   conversationId: string;
   canSend: () => boolean;
   reactions: () => Record<string, SendAttempt>;
+  scrollTops?: () => Record<string, number>;
   onchanged: (conversation: Conversation) => void;
   ondeleted: () => void;
   onexpired: () => void;
@@ -70,6 +73,7 @@ function withEntry<T>(
 
 export interface ManagedThreadStore extends ThreadStore {
   refreshSenders(priority?: boolean): void;
+  markConversationRead(): Promise<boolean>;
 }
 
 export function createThreadStore(
@@ -85,6 +89,8 @@ export function createThreadStore(
   let earlier = $state(false);
   let newer = $state(false);
   let readBefore = $state<number | null>(null);
+  let firstUnreadId = $state<string | null>(null);
+  let openedUnread = $state(false);
   let atEnd = $state(true);
   let endVisible = $state(false);
   let reactionPending = $state.raw<Record<string, true>>({});
@@ -96,6 +102,9 @@ export function createThreadStore(
   let depth = 1;
   let reading = 0;
   let movedAt = -MOVING_MS;
+  let anchoredAt = 0;
+  let anchoredScrollTop = 0;
+  let skipNextStay = false;
   let disposed = false;
   let region: HTMLDivElement | undefined;
   let endMarker: HTMLSpanElement | undefined;
@@ -104,17 +113,12 @@ export function createThreadStore(
 
   const shown = $derived(state?.messages ?? []);
   const firstNew = $derived(
-    readBefore === null
-      ? undefined
-      : shown.find((message) => isNew(message, readBefore ?? 0))?.id,
+    firstUnreadId ??
+      (readBefore === null
+        ? undefined
+        : shown.find((message) => isNew(message, readBefore ?? 0))?.id),
   );
-  const waiting = $derived(
-    atEnd
-      ? 0
-      : shown.filter((message) =>
-          isNew(message, conversation?.read_sequence ?? 0),
-        ).length,
-  );
+  const waiting = $derived(atEnd ? 0 : Math.max(conversation?.unread ?? 0, 0));
   const byId = $derived(indexById(shown));
 
   function fail(failure: unknown): string {
@@ -124,9 +128,27 @@ export function createThreadStore(
       : errorMessage(failure);
   }
 
+  function saveScrollPosition(): void {
+    const map = options.scrollTops?.();
+    if (!map || !region || !state) return;
+    if (atEnd && !state.after) delete map[own];
+    else if (!state.after) map[own] = region.scrollTop;
+  }
+
   /** The end of the list is the end of the conversation only when nothing newer is left to load. */
   function setAtEnd(value: boolean): void {
-    atEnd = value && !state?.after;
+    const next = value && !state?.after;
+    atEnd = next;
+    if (next) depth = 1;
+    if (
+      openedUnread &&
+      next &&
+      region &&
+      (movedAt > anchoredAt || region.scrollTop > anchoredScrollTop + 4)
+    ) {
+      openedUnread = false;
+    }
+    saveScrollPosition();
   }
 
   function scrolled(): void {
@@ -141,6 +163,23 @@ export function createThreadStore(
     if (!region) return;
     if (performance.now() - movedAt < MOVING_MS) scrolled();
     else region.scrollTop = region.scrollHeight;
+  }
+
+  async function anchorUnread(): Promise<void> {
+    await tick();
+    if (!region) return;
+    const anchor = document.getElementById("unread-anchor");
+    if (anchor) {
+      const target = anchor.previousElementSibling ?? anchor;
+      movedAt = performance.now();
+      target.scrollIntoView({ behavior: "auto", block: "start" });
+    }
+    anchoredAt = performance.now();
+    anchoredScrollTop = region.scrollTop;
+    atEnd =
+      !state?.after &&
+      region.scrollHeight - region.scrollTop - region.clientHeight <
+        END_DISTANCE;
   }
 
   /** Show another part of the conversation. Messages between two parts are never missing. */
@@ -169,35 +208,54 @@ export function createThreadStore(
   }
 
   async function follow(): Promise<void> {
+    openedUnread = false;
     if (state?.after && !(await replaceWith())) return;
     await tick();
     atEnd = true;
     depth = 1;
     if (region) region.scrollTop = region.scrollHeight;
+    saveScrollPosition();
+    markRead();
   }
 
   interface ReadAgain {
     conversation: Conversation;
+    firstUnread: string | null;
     state: ThreadState;
   }
 
   async function readEnd(signal: AbortSignal): Promise<ReadAgain> {
-    let page = await messagesApi.page(own, null, signal);
+    const firstLoad = state === null;
+    let page = await messagesApi.page(
+      own,
+      firstLoad ? { anchor: "unread" } : null,
+      signal,
+    );
     const newest = page.conversation;
+    const firstUnread = page.first_unread_id;
+    const after = page.next_after;
     const messages = [...page.messages];
-    for (
-      let pages = 1;
-      page.next_before &&
-      pages < MAX_REFRESH_PAGES &&
-      (atEnd ? pages < depth : !reaches(messages, state));
-      pages += 1
-    ) {
-      page = await messagesApi.page(own, page.next_before, signal);
-      messages.push(...page.messages);
+    if (!firstLoad) {
+      for (
+        let pages = 1;
+        page.next_before &&
+        pages < MAX_REFRESH_PAGES &&
+        (atEnd ? pages < depth : !reaches(messages, state));
+        pages += 1
+      ) {
+        page = await messagesApi.page(own, page.next_before, signal);
+        messages.push(...page.messages);
+      }
     }
     return {
       conversation: newest,
-      state: fromPages(messages, page.next_before, atEnd ? null : state),
+      firstUnread,
+      state: fromPages(
+        messages,
+        page.next_before,
+        atEnd || firstLoad ? null : state,
+        after,
+      ),
     };
   }
 
@@ -209,7 +267,10 @@ export function createThreadStore(
     const middle = window.messages[window.messages.length >> 1]?.id;
     const first = await messagesApi.page(
       own,
-      { around: middle, limit: WINDOW_LIMIT },
+      {
+        around: middle,
+        limit: Math.min(WINDOW_LIMIT, Math.max(window.messages.length, 50)),
+      },
       signal,
     );
     const messages = [...first.messages];
@@ -235,6 +296,7 @@ export function createThreadStore(
     }
     return {
       conversation: first.conversation,
+      firstUnread: first.first_unread_id,
       state: fromPages(messages, before, window, after),
     };
   }
@@ -273,9 +335,18 @@ export function createThreadStore(
           reload();
           return;
         }
-        const { conversation: newest, state: next } = read;
+        const { conversation: newest, firstUnread, state: next } = read;
         const first = state === null;
-        if (first && newest.unread) readBefore = newest.read_sequence;
+        if (first && (newest.unread || firstUnread)) {
+          readBefore = newest.read_sequence;
+          firstUnreadId = firstUnread;
+          openedUnread = true;
+        } else if (!newest.unread) {
+          firstUnreadId = null;
+          openedUnread = false;
+        } else if (firstUnread && !firstUnreadId) {
+          firstUnreadId = firstUnread;
+        }
         const known = withRead(
           newest,
           conversation?.read_sequence ?? 0,
@@ -284,6 +355,8 @@ export function createThreadStore(
         const arrived =
           lastSequence(next.messages) !== lastSequence(state?.messages ?? []);
         const height = region?.scrollHeight;
+        const suppressStay = skipNextStay;
+        skipNextStay = false;
         await keepFocus(() => {
           state = next;
           conversation = known;
@@ -292,8 +365,25 @@ export function createThreadStore(
         }, [() => region]);
         options.onchanged(known);
         await tick();
-        if (first) await follow();
-        else if (atEnd && (arrived || region?.scrollHeight !== height)) stay();
+        if (first) {
+          if (openedUnread) await anchorUnread();
+          else {
+            const savedTop = options.scrollTops?.()[own];
+            if (savedTop !== undefined && region && !next.after) {
+              movedAt = performance.now();
+              region.scrollTop = savedTop;
+              scrolled();
+            } else {
+              await follow();
+            }
+          }
+        } else if (
+          !suppressStay &&
+          !next.after &&
+          atEnd &&
+          (arrived || region?.scrollHeight !== height)
+        )
+          stay();
       } catch (failure) {
         if (signal.aborted) return;
         if (
@@ -333,10 +423,11 @@ export function createThreadStore(
   }
 
   function markRead(force = false): void {
-    if (!conversation || !state) return;
+    if (!conversation || !state || state.after) return;
     if (
       !force &&
-      (!atEnd ||
+      (openedUnread ||
+        !atEnd ||
         !endVisible ||
         !endMarker?.getClientRects().length ||
         endMarker.closest("[inert]") ||
@@ -354,12 +445,47 @@ export function createThreadStore(
           position.sequence,
           state?.messages ?? [],
         );
+        if (conversation.unread === 0) {
+          openedUnread = false;
+          firstUnreadId = null;
+        }
         options.onchanged(conversation);
       },
       () => {
         if (reading === sequence) reading = 0;
       },
     );
+  }
+
+  async function markConversationRead(): Promise<boolean> {
+    if (!conversation) return false;
+    const sequence = Math.max(
+      conversation.latest_sequence,
+      lastSequence(state?.messages ?? []),
+    );
+    openedUnread = false;
+    firstUnreadId = null;
+    if (sequence <= conversation.read_sequence) {
+      status = `Marked ${conversationTitle(conversation)} as read.`;
+      return true;
+    }
+    reading = sequence;
+    try {
+      const position = await messagesApi.read(own, sequence);
+      if (disposed || !conversation) return false;
+      conversation = withRead(
+        conversation,
+        position.sequence,
+        state?.messages ?? [],
+      );
+      status = `Marked ${conversationTitle(conversation)} as read.`;
+      options.onchanged(conversation);
+      return true;
+    } catch (failure) {
+      if (reading === sequence) reading = 0;
+      if (!disposed) error = fail(failure);
+      return false;
+    }
   }
 
   async function loadEarlier(): Promise<void> {
@@ -379,6 +505,8 @@ export function createThreadStore(
       state = withEarlier(shown, page);
       depth += 1;
       error = "";
+      if (page.messages.length)
+        status = `Loaded ${pluralize(page.messages.length, "earlier message")}.`;
       await tick();
       if (region) region.scrollTop = top + region.scrollHeight - height;
     } catch (failure) {
@@ -402,6 +530,9 @@ export function createThreadStore(
       } while (state !== shown);
       state = withNewer(shown, page);
       error = "";
+      if (page.messages.length)
+        status = `Loaded ${pluralize(page.messages.length, "newer message")}.`;
+      movedAt = performance.now();
       await tick();
       scrolled();
     } catch (failure) {
@@ -422,8 +553,17 @@ export function createThreadStore(
     if (disposed || !state) return;
     // A message cannot join a part that does not reach the end, so follow() loads the end.
     if (message.tapback || !state.after) state = withMessage(state, message);
-    if (message.tapback) refresh.requestPriority("all");
-    else void follow().then(() => refresh.requestPriority("all"));
+    if (message.tapback) {
+      skipNextStay = true;
+      movedAt = performance.now();
+      refresh.requestPriority("all");
+    } else {
+      openedUnread = false;
+      void follow().then(() => {
+        markRead(true);
+        refresh.requestPriority("all");
+      });
+    }
   }
 
   async function send(
@@ -547,6 +687,7 @@ export function createThreadStore(
   }
 
   function dispose(): void {
+    saveScrollPosition();
     disposed = true;
     stopRefreshRequests();
     refresh.dispose();
@@ -609,6 +750,10 @@ export function createThreadStore(
     setAtEnd,
     noteMoved() {
       movedAt = performance.now();
+      if (openedUnread && atEnd && !state?.after) {
+        openedUnread = false;
+        markRead();
+      }
     },
     stay,
     follow,
@@ -619,6 +764,7 @@ export function createThreadStore(
     loadNewer,
     loadAround,
     markRead,
+    markConversationRead,
     send,
     react,
     cancel,

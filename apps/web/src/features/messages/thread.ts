@@ -56,12 +56,20 @@ export function fromPages(
 ): ThreadState {
   const messages = merge([], read);
   const oldest = shown?.messages[0];
-  const kept = oldest
+  const newest = shown?.after ? shown.messages.at(-1) : undefined;
+  let kept = oldest
     ? messages.filter((message) => order(message, oldest) >= 0)
     : messages;
-  return kept[0] && kept.length < messages.length
-    ? { messages: kept, before: kept[0].id, after }
-    : { messages, before, after };
+  const trimmedOlder = kept.length < messages.length;
+  const beforeNewerTrim = kept.length;
+  if (newest) kept = kept.filter((message) => order(message, newest) <= 0);
+  const trimmedNewer = kept.length < beforeNewerTrim;
+  if (!kept[0]) return { messages, before, after };
+  return {
+    messages: kept,
+    before: trimmedOlder ? kept[0].id : before,
+    after: trimmedNewer ? (shown?.after ?? after) : after,
+  };
 }
 
 export const withEarlier = (
@@ -126,9 +134,10 @@ export const indexById = (
 
 export const dateFromMs = (ms: number): Date => new Date(ms);
 
-/** Whether a message counts as unread after a position. One without text never does. */
+/** Whether a message counts as unread after a position. Reactions and textless rows never do. */
 export const isNew = (message: Message, after: number): boolean =>
   !message.outgoing &&
+  !message.tapback &&
   message.origin !== "decoding" &&
   !message.decoding &&
   message.receptions.some(
@@ -158,20 +167,41 @@ export function preserveRead(
   known?: Conversation,
 ): Conversation {
   return known && known.read_sequence > next.read_sequence
-    ? { ...next, read_sequence: known.read_sequence, unread: known.unread }
+    ? {
+        ...next,
+        read_sequence: known.read_sequence,
+        unread: known.unread,
+        peer_wrote_last: known.peer_wrote_last,
+        unread_replies_to_own: known.unread_replies_to_own,
+      }
     : next;
 }
 
-/** Take a read position. It never moves back, and later messages stay unread. */
+/** Take a read position. It never moves back, and server unread counts stay authoritative. */
 export function withRead(
   conversation: Conversation,
   sequence: number,
   messages: readonly Message[],
 ): Conversation {
   if (sequence <= conversation.read_sequence) return conversation;
+  const cleared = messages.filter(
+    (message) =>
+      isNew(message, conversation.read_sequence) &&
+      message.sequence <= sequence,
+  ).length;
+  const loadedUnread = messages.filter((message) =>
+    isNew(message, sequence),
+  ).length;
+  const unread =
+    conversation.latest_sequence > 0 && sequence >= conversation.latest_sequence
+      ? 0
+      : Math.max(loadedUnread, conversation.unread - cleared);
   return {
     ...conversation,
     read_sequence: sequence,
-    unread: messages.filter((message) => isNew(message, sequence)).length,
+    unread,
+    ...(unread === 0
+      ? { peer_wrote_last: false, unread_replies_to_own: 0 }
+      : {}),
   };
 }

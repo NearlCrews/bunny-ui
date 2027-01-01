@@ -4,6 +4,8 @@ import type {
   ConversationList,
   DecodingJob,
   DecodingJobs,
+  MarkAllReadInput,
+  MarkAllReadResult,
   Message,
   MessagePage,
   MessagePolicy,
@@ -17,7 +19,10 @@ export type {
   Conversation,
   ConversationList,
   DecodingJob,
+  DeliveryEvidence,
   DeliveryState,
+  MarkAllReadInput,
+  MarkAllReadResult,
   Message,
   MessageDelivery,
   MessageNode,
@@ -29,6 +34,11 @@ export type {
   MessageSender,
   MessageSenders,
 } from "../../../../contracts/foundation-client/types.gen";
+
+export interface ConversationListOptions {
+  before?: string | null;
+  limit?: number;
+}
 
 export interface MessagePageOptions {
   before?: string | null;
@@ -44,8 +54,24 @@ const jobPath = (id: string): string =>
   `/decoding-jobs/${encodeURIComponent(id)}`;
 
 export const messagesApi = {
-  conversations: (signal?: AbortSignal) =>
-    request<ConversationList>("/conversations", { signal }),
+  conversations: (
+    options?: ConversationListOptions | AbortSignal,
+    signal?: AbortSignal,
+  ) => {
+    const sig = options instanceof AbortSignal ? options : signal;
+    const query =
+      options && !(options instanceof AbortSignal) ? options : undefined;
+    const params = new URLSearchParams({
+      ...(query?.before ? { before: query.before } : {}),
+      ...(query?.limit ? { limit: String(query.limit) } : {}),
+    });
+    const suffix = params.size ? `?${params}` : "";
+    return request<ConversationList>(`/conversations${suffix}`, {
+      signal: sig,
+    });
+  },
+  markAllRead: (input: MarkAllReadInput = {}) =>
+    request<MarkAllReadResult>("/conversations/read", write("PUT", input)),
   open: (source_id: string, node_id: string) =>
     request<Conversation>(
       "/conversations",

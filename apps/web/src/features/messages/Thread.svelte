@@ -39,6 +39,7 @@
     canCancel,
     canTurnOn,
     place,
+    scrollTops,
     searchBridge,
     drafts = $bindable(),
     reactions = $bindable(),
@@ -56,6 +57,7 @@
     canTurnOn: boolean;
     /** The network and the radio of this conversation, or nothing with only one. */
     place: string;
+    scrollTops?: Record<string, number>;
     searchBridge?: SearchBridge;
     drafts: MessageDrafts;
     reactions: Record<string, SendAttempt>;
@@ -72,6 +74,7 @@
     conversationId: own,
     canSend: () => canSend,
     reactions: () => reactions,
+    scrollTops: () => scrollTops ?? {},
     onchanged: (next) => onchanged(next),
     ondeleted: () => ondeleted(),
     onexpired: () => onexpired(),
@@ -313,16 +316,69 @@
       bind:region
     />
     <div class="page-column messages-below">
-      {#if !store.atEnd}<Button
-          onclick={() => {
-            region?.focus({ preventScroll: true });
-            void store.follow();
-          }}
-        >
-          {store.waiting
-            ? `Go to ${pluralize(store.waiting, "new message", "new messages")}`
-            : "Go to the newest message"}
-        </Button>{/if}
+      {#if store.conversation.unread > 0}
+        <div class="messages-catchup">
+          <span class="metadata">
+            {store.conversation.unread >= 100
+              ? "100+ unread messages"
+              : pluralize(
+                  store.conversation.unread,
+                  "unread message",
+                  "unread messages",
+                )}
+          </span>
+          <div class="messages-catchup-actions">
+            <Button
+              variant="quiet"
+              onclick={() => {
+                void store.markConversationRead();
+                document.getElementById(`${id}-text`)?.focus();
+              }}
+            >
+              Mark read
+            </Button>
+            {#if !store.atEnd || store.state?.after}
+              <Button
+                variant="secondary"
+                onclick={() => {
+                  region?.focus({ preventScroll: true });
+                  void store.follow();
+                }}
+              >
+                Go to newest
+              </Button>
+            {/if}
+          </div>
+        </div>
+      {:else if !store.atEnd || store.state?.after}
+        <div class="messages-catchup">
+          {#if searchBridge?.active && store.state?.after}
+            <span class="metadata">
+              Showing messages before and after this match.
+            </span>
+            <Button
+              variant="secondary"
+              onclick={() => {
+                region?.focus({ preventScroll: true });
+                void store.follow();
+              }}
+            >
+              Jump to newest
+            </Button>
+          {:else}
+            <Button
+              onclick={() => {
+                region?.focus({ preventScroll: true });
+                void store.follow();
+              }}
+            >
+              {store.waiting
+                ? `Go to ${pluralize(store.waiting, "new message", "new messages")}`
+                : "Go to newest"}
+            </Button>
+          {/if}
+        </div>
+      {/if}
       <p class="action-status" role="status">{store.status}</p>
       {#if canSend && store.senders?.paused}<SendingPaused
           {canTurnOn}

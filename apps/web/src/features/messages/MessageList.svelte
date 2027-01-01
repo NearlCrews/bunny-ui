@@ -4,6 +4,7 @@
   import { keepFocus } from "../../shared/focus";
   import Button from "../../ui/Button.svelte";
   import { buildThreadRows } from "./grouping";
+  import MessageIcon from "./MessageIcon.svelte";
   import MessageItem from "./MessageItem.svelte";
   import { END_DISTANCE } from "./thread-store.svelte";
   import type { MessageContext, ThreadStore } from "./thread-store-types";
@@ -27,6 +28,13 @@
   } = $props();
 
   let endMarker = $state<HTMLSpanElement>();
+  const MAX_UNREAD = 100;
+  const unreadLabel = $derived.by(() => {
+    const count = store.conversation?.unread ?? 0;
+    if (count <= 0) return "New messages";
+    const shown = count >= MAX_UNREAD ? `${MAX_UNREAD}+` : String(count);
+    return `New messages (${shown}) since you last read`;
+  });
   const rows = $derived(
     buildThreadRows(store.shown, {
       firstUnreadId: store.firstNew,
@@ -95,7 +103,10 @@
           <li class="messages-day">{dayLabel(row.message.at, now)}</li>
         {/if}
         {#if row.showUnreadDivider}
-          <li id="unread-anchor" class="messages-new">New messages</li>
+          <li id="unread-anchor" class="messages-new">
+            <MessageIcon name="clock" size="small" />
+            <span>{unreadLabel}</span>
+          </li>
         {/if}
         <MessageItem
           message={row.message}

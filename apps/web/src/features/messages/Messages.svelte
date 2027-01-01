@@ -62,6 +62,9 @@
   // A deep link can confirm a read before the initial list arrives.
   let beforeList: Conversation | undefined;
   let error = $state("");
+  let listStatus = $state("");
+  let markingAll = $state(false);
+  let loadingMore = $state(false);
   const canRead = $derived(permissions.includes("messages:read"));
   const canSend = $derived(permissions.includes("messages:send"));
   const isAdmin = $derived(permissions.includes("admin"));
@@ -71,6 +74,23 @@
   const title = $derived(
     selected ? conversationTitle(selected) : "Conversation",
   );
+  const nextUnread = $derived.by(() => {
+    const items = list?.conversations ?? [];
+    const unread = items.filter(
+      (item) => item.id !== conversationId && item.unread > 0,
+    );
+    if (!unread.length) return null;
+    const forYou = unread.find(
+      (item) => item.peer_wrote_last || item.unread_replies_to_own > 0,
+    );
+    if (forYou) return forYou;
+    const currentIndex = items.findIndex((item) => item.id === conversationId);
+    const after =
+      currentIndex >= 0
+        ? items.slice(currentIndex + 1).find((item) => item.unread > 0)
+        : undefined;
+    return after ?? unread[0] ?? null;
+  });
 
   const refresh = new CoalescedRefresh<"all">({
     backgroundDelay: LIVE_BACKGROUND_DELAY,
@@ -166,6 +186,77 @@
     onunread?.(unreadTotal);
   }
 
+  async function markAllRead(): Promise<void> {
+    if (!canRead || !list || list.unread_total === 0 || markingAll) return;
+    markingAll = true;
+    error = "";
+    listStatus = "";
+    const ceiling = list.max_sequence;
+    try {
+      await messagesApi.markAllRead({ up_to_sequence: ceiling });
+      if (!canRead || !list) return;
+      list = {
+        ...list,
+        unread_total: 0,
+        conversations: list.conversations.map((item) =>
+          item.latest_sequence <= ceiling
+            ? {
+                ...item,
+                read_sequence: Math.max(
+                  item.read_sequence,
+                  item.latest_sequence,
+                ),
+                unread: 0,
+                peer_wrote_last: false,
+                unread_replies_to_own: 0,
+              }
+            : item,
+        ),
+      };
+      onunread?.(0);
+      listStatus = "All conversations marked as read.";
+      (
+        document.querySelector<HTMLElement>('[data-filter="all"]') ??
+        elementById("page-heading")()
+      )?.focus();
+      refresh.requestPriority("all");
+    } catch (failure) {
+      if (isUnauthorized(failure)) onexpired();
+      else if (!isPermissionDenied(failure)) error = errorMessage(failure);
+    } finally {
+      markingAll = false;
+    }
+  }
+
+  async function loadMore(): Promise<void> {
+    if (!canRead || !list?.next_before || loadingMore) return;
+    loadingMore = true;
+    error = "";
+    try {
+      const next = await messagesApi.conversations({
+        before: list.next_before,
+      });
+      if (!canRead || !list) return;
+      const byId = new Map(list.conversations.map((item) => [item.id, item]));
+      for (const item of next.conversations)
+        byId.set(item.id, preserveRead(item, byId.get(item.id)));
+      list = {
+        ...list,
+        conversations: sortConversations([...byId.values()]),
+        next_before: next.next_before,
+        truncated: next.truncated,
+        unread_total: next.unread_total,
+        max_sequence: Math.max(list.max_sequence, next.max_sequence),
+      };
+      onunread?.(next.unread_total);
+    } catch (failure) {
+      if (isUnauthorized(failure)) onexpired();
+      else if (!isPermissionDenied(failure)) error = errorMessage(failure);
+    } finally {
+      loadingMore = false;
+    }
+  }
+
   /** Which radio and network a conversation belongs to matters only with several. */
   const several = $derived(
     (list?.policies.length ?? 0) > 1 || (list?.radios.length ?? 0) > 1,
@@ -213,11 +304,35 @@
           }}
         />
       {:else}
-        {#if conversationId === null}
-          <h1 id="page-heading" tabindex="-1">Messages</h1>
-        {:else}
-          <h2 class="messages-pane-title">Messages</h2>
-        {/if}
+        <div class="messages-list-head">
+          {#if conversationId === null}
+            <h1 id="page-heading" tabindex="-1">Messages</h1>
+          {:else}
+            <h2 class="messages-pane-title">Messages</h2>
+          {/if}
+          <div class="messages-list-actions">
+            <Button
+              variant="quiet"
+              onclick={() => {
+                messageState.search.open = true;
+                messageState.search.scope = "all";
+              }}
+            >
+              Search
+            </Button>
+            <Button
+              variant="quiet"
+              pending={markingAll}
+              disabled={!list || list.unread_total === 0}
+              onclick={() => void markAllRead()}
+            >
+              Mark all read
+            </Button>
+          </div>
+        </div>
+        {#if listStatus}<p class="action-status" role="status">
+            {listStatus}
+          </p>{/if}
         {#if error}<p class="field-error" role="alert">{error}</p>
           <Button onclick={() => refresh.requestPriority("all")}>
             Reload conversations
@@ -231,13 +346,16 @@
             <ConversationList
               conversations={list.conversations}
               activeId={conversationId}
+              unreadTotal={list.unread_total}
+              bind:filter={messageState.listFilter}
+              subHeading={conversationId !== null}
+              hasMore={Boolean(list.next_before)}
+              {loadingMore}
               {networkName}
               drafted={(id) => Boolean(messageState.drafts[id]?.text.trim())}
               {onnavigate}
+              onloadmore={() => void loadMore()}
             />
-            {#if list.truncated}<p class="metadata">
-                Only the conversations with the newest messages are listed.
-              </p>{/if}
           {:else}
             <div class="empty-state">
               <h2>No conversations yet</h2>
@@ -282,9 +400,42 @@
     </section>
     {#if conversationId !== null}
       <section class="page-column messages-thread" aria-label={title}>
-        <h1 id="page-heading" class="messages-title" tabindex="-1">
-          <bdi>{title}</bdi>
-        </h1>
+        <div class="messages-thread-head">
+          <h1 id="page-heading" class="messages-title" tabindex="-1">
+            <bdi>{title}</bdi>
+          </h1>
+          <div class="messages-thread-actions">
+            {#if messageState.search.openedFromSearch}
+              <span class="messages-back-results">
+                <Button
+                  variant="quiet"
+                  onclick={() => {
+                    messageState.search.open = true;
+                  }}
+                >
+                  Back to results
+                </Button>
+              </span>
+            {/if}
+            <Button
+              variant="quiet"
+              onclick={() => {
+                messageState.search.open = true;
+                messageState.search.scope = "conversation";
+              }}
+            >
+              In this thread
+            </Button>
+            {#if nextUnread}
+              <Button
+                variant="secondary"
+                onclick={() => onvisit(`/messages/${nextUnread.id}`)}
+              >
+                Next unread
+              </Button>
+            {/if}
+          </div>
+        </div>
         {#key conversationId}
           <Thread
             {conversationId}
@@ -302,6 +453,7 @@
                     .join(" and ") || "every radio that has this channel"
                 }.`
               : ""}
+            scrollTops={messageState.scrollTops}
             bind:drafts={messageState.drafts}
             bind:reactions={messageState.reactions}
             onchanged={accept}
