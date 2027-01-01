@@ -44,8 +44,37 @@ if "$installer" config --quiet 2>"$state/error"; then exit 1; fi
 grep -Fq BUNNY_UI_PUBLISHER_IMAGE "$state/error"
 BUNNY_UI_PUBLISHER_IMAGE="registry.example/publisher@$digest" publisher_image | grep -Fx "registry.example/publisher@$digest"
 
+# Without a choice, an installation uses the published release.
+unset BUNNY_UI_IMAGE
+publisher_image | grep -Fx 'ghcr.io/nearlcrews/bunny-ui-publisher:latest'
+"$installer" config --images | grep -Fx 'ghcr.io/nearlcrews/bunny-ui:latest'
+for options in '--build' '--usb --build'; do
+    # shellcheck disable=SC2086
+    if BUNNY_UI_IMAGE=registry.example/app:1 "$installer" up $options 2>"$state/error"; then exit 1; fi
+    grep -Fq 'either BUNNY_UI_IMAGE or --build' "$state/error"
+done
+
+# The radios of this computer are a remembered choice, and Bluetooth is a second one.
+services=$("$installer" config --services)
+if grep -Fxq finder <<< "$services"; then exit 1; fi
+radios() {
+    "$installer" config --format json | python3 -c '
+import json, sys
+services = json.load(sys.stdin)["services"]
+finder, connectors = services["finder"], services["connectors"]
+assert finder["image"] == services["app"]["image"] and finder["restart"] == "unless-stopped"
+assert len(connectors["device_cgroup_rules"]) == 2 and int(connectors["group_add"][0]) >= 0
+used = {"BUNNY_UI_BLUETOOTH_ENABLED" in s["environment"] for s in (finder, connectors)}
+assert used == {sys.argv[1] == "bluetooth"}, used
+' "$1"
+}
+mkdir "$state/finder"
+radios usb
+mkdir "$state/bluetooth"
+radios bluetooth
+
 # The state directory identifies a local database, even when the operator switches Docker contexts.
-for command in up down ps logs exec; do
+for command in up down backup ps logs exec; do
     if DOCKER_CONTEXT='' DOCKER_HOST=tcp://127.0.0.1:1 "$installer" "$command" 2>"$state/error"; then exit 1; fi
     grep -Fq 'local Docker Engine' "$state/error"
 done

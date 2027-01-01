@@ -1,0 +1,4 @@
+services:
+  finder:
+    image: "${BUNNY_UI_INSTALL_IMAGE:?Use deploy/compose.sh}"
+    restart: unless-stopped
