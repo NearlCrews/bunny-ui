@@ -37,8 +37,8 @@ TABLE_NAMES = (
 )
 # The longest text that a packet can carry, in bytes, so also its longest length in characters.
 MAX_BODY = 240
-# A message that nobody can read is not worth a count.
-UNREAD = text("counts_as_unread AND text_state = 'stored'")
+# A message that nobody can read, or a reaction, is not worth a count.
+UNREAD = text("counts_as_unread AND text_state = 'stored' AND NOT tapback")
 
 
 class MessagePolicyRow(Base):
@@ -61,7 +61,7 @@ class ConversationRow(Base):
             "AND first_node_id IS NOT NULL AND second_node_id IS NOT NULL AND NOT store_text)",
             name="ck_conversation_identity",
         ),
-        Index("ix_conversation_latest", "latest_at", "id"),
+        Index("ix_conversation_latest", text("latest_at DESC NULLS LAST"), text("id DESC")),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     network_id: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -73,7 +73,10 @@ class ConversationRow(Base):
     store_text: Mapped[bool] = mapped_column(Boolean, nullable=False)
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
     purged_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    latest_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    latest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class MessageRow(Base):
@@ -92,6 +95,14 @@ class MessageRow(Base):
             "conversation_id",
             "sequence",
             postgresql_where=UNREAD,
+        ),
+        Index(
+            "ix_message_tapbacks",
+            "conversation_id",
+            "reply_to",
+            "at",
+            "id",
+            postgresql_where=text("tapback AND reply_to IS NOT NULL"),
         ),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True)

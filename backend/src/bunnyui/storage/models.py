@@ -33,10 +33,14 @@ class RuntimeState(Base):
     __table_args__ = (
         CheckConstraint("id = 1"),
         CheckConstraint("sequence >= 0"),
+        CheckConstraint("messages_sequence >= 0", name="ck_runtime_state_messages_sequence"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     epoch: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    messages_sequence: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
     retained_from: Mapped[int] = mapped_column(BigInteger, nullable=False)
     transmissions_paused: Mapped[bool] = mapped_column(Boolean, nullable=False)
     fixture_mode: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

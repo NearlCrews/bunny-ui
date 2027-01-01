@@ -61,7 +61,7 @@ def list_conversations(session: Session, account: str) -> ConversationList:
     rows = list(
         session.scalars(
             select(ConversationRow)
-            .order_by(ConversationRow.latest_at.desc(), ConversationRow.id.desc())
+            .order_by(ConversationRow.latest_at.desc().nulls_last(), ConversationRow.id.desc())
             .limit(MAX_CONVERSATIONS + 1)
         )
     )
@@ -197,7 +197,7 @@ def conversation_views(
     unread = select(func.count().label("count")).select_from(waiting).lateral()
     latest_at = (
         select(func.max(MessageRow.at))
-        .where(MessageRow.conversation_id == ConversationRow.id)
+        .where(MessageRow.conversation_id == ConversationRow.id, MessageRow.tapback.is_(False))
         .correlate(ConversationRow)
         .scalar_subquery()
     )

@@ -9,9 +9,14 @@ from bunnyui.domain.messages import INPUT_LIFETIME, MESSAGE_LIFETIME, TEXT_LIFET
 from bunnyui.storage.cached_snapshots import SYNTHETIC_CACHE_NOTE
 from bunnyui.storage.ingest_tables import IngestionReceiptRow, WorkQuarantineRow
 from bunnyui.storage.ingestion_maintenance import STORAGE_LIMIT
-from bunnyui.storage.message_ingestion import lock_conversation, lock_policy
+from bunnyui.storage.message_ingestion import (
+    conversation_id,
+    ensure_conversation,
+    lock_conversation,
+    lock_policy,
+)
 from bunnyui.storage.message_maintenance import sweep_messages
-from bunnyui.storage.message_tables import MessageRow, MessageTextRow
+from bunnyui.storage.message_tables import ConversationRow, MessageRow, MessageTextRow
 from bunnyui.storage.models import UIEvent
 from sqlalchemy import delete, select
 
@@ -338,3 +343,55 @@ def test_an_idle_channel_keeps_its_disabled_storage_setting(bench: RuleBench) ->
         sweep_messages(session, bench.clock.now + MESSAGE_LIFETIME + timedelta(days=1))
     (channel,) = conversations(bench)
     assert not channel.store_text and channel.revision == 4
+
+
+def test_incoming_tapback_and_late_tapback_join_never_mark_unread_or_advance_latest_at(
+    bench: RuleBench,
+) -> None:
+    store_channel(bench)
+    t_real = bench.clock.now
+    hear(bench, packet_id=9001, body="Real message", received_at=t_real)
+    bench.clock.advance(60)
+    t_tap = bench.clock.now
+    hear(bench, packet_id=9002, body="👍", reply_to=9001, tapback=True, received_at=t_tap)
+    rows = messages(bench)
+    assert len(rows) == 2
+    assert rows[0].counts_as_unread is True
+    assert rows[1].tapback is True and rows[1].counts_as_unread is False
+    with bench.session() as session:
+        conv = session.get(ConversationRow, conversation_id(KEY))
+        assert conv is not None and conv.latest_at == t_real
+
+    # A packet first arrives without readable content, then a second source joins it as a tapback.
+    bench.clock.advance(60)
+    t_late = bench.clock.now
+    hear(bench, packet_id=9003, body=None, received_at=t_late)
+    hear(
+        bench,
+        RADIO_B,
+        packet_id=9003,
+        body="🔥",
+        reply_to=9001,
+        tapback=True,
+        received_at=t_late + timedelta(seconds=1),
+    )
+    rows = messages(bench)
+    joined = next(item for item in rows if item.packet_id == 9003)
+    assert joined.tapback is True and joined.counts_as_unread is False
+
+
+def test_empty_direct_conversation_expires_after_90_days_using_created_at(
+    bench: RuleBench,
+) -> None:
+    opened_at = bench.clock.now
+    key = direct_key()
+    bench.edit(lambda session: ensure_conversation(session, key, opened_at))
+    with bench.session() as session:
+        row = session.get(ConversationRow, conversation_id(key))
+        assert row is not None and row.latest_at is None and row.created_at == opened_at
+    with bench.session() as session:
+        sweep_messages(session, opened_at + MESSAGE_LIFETIME - timedelta(seconds=1))
+    assert len(conversations(bench)) == 1
+    with bench.session() as session:
+        sweep_messages(session, opened_at + MESSAGE_LIFETIME + timedelta(seconds=1))
+    assert conversations(bench) == []
