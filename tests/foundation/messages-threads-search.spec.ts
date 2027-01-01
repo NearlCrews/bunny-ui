@@ -1171,6 +1171,48 @@ test("hides stale search matches while rechecking, preserves loading when an ear
   );
 });
 
+test("finishes a search that was closed while it was loading when search opens again", async ({
+  page,
+}) => {
+  await stopLiveUpdates(page);
+  const { service } = await setupService(page);
+  service.messages[CHANNEL] = [
+    message(1, { sender: ridge, text: "Beacon seen from the ridge." }),
+  ];
+
+  let started!: () => void;
+  const firstStarted = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held = false;
+  await page.route("**/api/v1/messages/search*", async (route) => {
+    if (!held) {
+      held = true;
+      started();
+      await gate;
+    }
+    return route.fallback();
+  });
+
+  await page.goto("/messages");
+  await settled(page);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const queryBox = page.getByRole("searchbox", { name: "Words", exact: true });
+  await queryBox.fill("Beacon");
+  await queryBox.press("Enter");
+  await firstStarted;
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  release();
+
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.locator(".search-hit")).toHaveCount(1);
+  await expect(page.getByText("Searching saved messages…")).toHaveCount(0);
+});
+
 test("passes 1440, 768, and 320 px layout, light and dark themes, reduced motion, and axe", async ({
   page,
 }) => {

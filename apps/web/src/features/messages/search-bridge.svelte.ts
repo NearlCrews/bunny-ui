@@ -125,6 +125,8 @@ export function createSearchBridge(
   function abortVisible(): void {
     visibleController?.abort();
     visibleController = null;
+    loading = false;
+    loadingMore = false;
   }
 
   function applyResults(
@@ -304,8 +306,6 @@ export function createSearchBridge(
       backgroundRefresh.reset();
       deferredRefresh = false;
       staleWhileHidden = false;
-      loading = false;
-      loadingMore = false;
       hasSearched = false;
       error = "";
       applyResults(null, [], null);
@@ -370,8 +370,6 @@ export function createSearchBridge(
     session.search = createSearchState();
     submitted = null;
     jumpTarget = null;
-    loading = false;
-    loadingMore = false;
     hasSearched = false;
     error = "";
   }
@@ -507,9 +505,11 @@ export function createSearchBridge(
       ensurePaneVisible();
     },
     close() {
+      // An unfinished search runs again when its results are next in use.
+      if (loading) staleWhileHidden = true;
       abortVisible();
-      backgroundRefresh.reset();
       session.search.open = false;
+      if (!inUse) backgroundRefresh.reset();
       void tick().then(() => {
         document.getElementById("messages-search-open")?.focus();
       });
@@ -531,8 +531,6 @@ export function createSearchBridge(
       submitted = null;
       hasSearched = false;
       error = "";
-      loading = false;
-      loadingMore = false;
       void tick().then(() => {
         document.getElementById("messages-search-query")?.focus();
       });
