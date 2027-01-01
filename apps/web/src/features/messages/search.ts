@@ -2,12 +2,49 @@ import { ApiError, errorMessage } from "../../shared/api";
 import type { Conversation } from "../../shared/messages-api";
 import type {
   MessageSearchHit,
+  MessageSearchInput,
+  MessageSearchPage,
   UnsearchableChannel,
 } from "../../shared/messages-search-api";
 import { conversationTitle } from "./labels";
 import type { SearchDateRange } from "./session";
 
 export const MAX_SEARCH_QUERY = 120;
+export const SEARCH_PAGE_LIMIT = 25;
+const REFRESH_PAGE_LIMIT = 50;
+
+export async function fetchSearchPages(
+  fetchPage: (
+    input: MessageSearchInput,
+    signal?: AbortSignal,
+  ) => Promise<MessageSearchPage>,
+  input: Omit<MessageSearchInput, "before" | "limit">,
+  targetCount: number,
+  signal?: AbortSignal,
+): Promise<{ hits: MessageSearchHit[]; lastPage: MessageSearchPage } | null> {
+  const goal = Math.max(SEARCH_PAGE_LIMIT, targetCount);
+  const collected: MessageSearchHit[] = [];
+  let before: string | null = null;
+  let lastPage: MessageSearchPage | null = null;
+
+  while (collected.length < goal) {
+    const remaining = goal - collected.length;
+    const limit = Math.min(
+      REFRESH_PAGE_LIMIT,
+      Math.max(SEARCH_PAGE_LIMIT, remaining),
+    );
+    const page = await fetchPage({ ...input, before, limit }, signal);
+    if (signal?.aborted) return null;
+    lastPage = page;
+    collected.push(...page.hits);
+    if (!page.next_before || page.next_before === before || !page.hits.length) {
+      break;
+    }
+    before = page.next_before;
+  }
+
+  return lastPage ? { hits: collected, lastPage } : null;
+}
 
 const DAY_MS = 86_400_000;
 const listFormat = new Intl.ListFormat("en-US", {
