@@ -604,14 +604,14 @@ running_services() {
 # Stop everything that can use the database. Services of a newer version count too, so this
 # does not ask the Compose files.
 stop_all() {
-    local list container service containers=()
+    local list container service others=()
     list=$(docker ps --no-trunc --filter "label=com.docker.compose.project=$BUNNY_UI_PROJECT" \
         --format '{{.ID}} {{.Label "com.docker.compose.service"}}') || return 1
     while read -r container service; do
-        [[ -z $container || $service == database ]] || containers+=("$container")
+        [[ -z $container || $service == database ]] || others+=("$container")
     done <<< "$list"
-    if (( ${#containers[@]} )); then
-        docker stop -t 35 "${containers[@]}" > /dev/null || return 1
+    if (( ${#others[@]} )); then
+        docker stop -t 35 "${others[@]}" > /dev/null || return 1
     fi
     remove_jobs
 }
@@ -662,19 +662,53 @@ start_services() {
         journal[stage]=3
         write_values "$state/update" journal || return 1
     fi
-    up_and_wait "$@"
+    up_and_wait "$@" && rm -f -- "$state/stopped"
+}
+
+# Start what ran before stop_and_save, and return 1 if that does not work.
+start_again() {
+    # A stop that was cut off can still go on in Docker, so let it end first.
+    stop_all || true
+    # shellcheck disable=SC2086 # One ID on each line.
+    if [[ -z $were_running ]] || docker start $were_running > /dev/null; then
+        rm -f -- "$state/stopped"
+        return
+    fi
+    printf 'BunnyUI did not start again. To start it, run: %s up\n' "$self" >&2 || true
+    return 1
+}
+
+# Ctrl+C, a closed window, or another signal came after stop_and_save began.
+stop_signals=(INT TERM HUP QUIT PIPE)
+interrupted() {
+    trap '' "${stop_signals[@]}"
+    # A restore that has begun says itself how it goes on.
+    reject_pending_restore
+    if [[ $changing == true ]]; then
+        stop_all || true
+        fail "This command was interrupted, and BunnyUI is stopped. To start it, run: $self up"
+    fi
+    [[ -z $backup_dir || -e $backup_dir/database.dump ]] || rm -rf -- "$backup_dir"
+    if start_again; then fail 'This command was interrupted. Nothing has changed, and BunnyUI runs as before.'; fi
+    fail 'This command was interrupted. The data has not changed.'
 }
 
 # Stop everything, save the data, and note the backup. So nothing is received that the backup
-# does not have. If a step fails, start what ran before, and return 1.
+# does not have. If a step fails, start what ran before, and return 1. The file "stopped" stays
+# until BunnyUI runs again, because nothing can catch a power failure.
 stop_and_save() { # COMMAND THAT NOTES IT
-    local containers
-    containers=$(running_services) || return 1
-    if stop_all && make_backup "$HOME" "$schema" && "$1"; then return; fi
-    # shellcheck disable=SC2086 # One ID on each line.
-    if [[ -n $containers ]] && ! docker start $containers > /dev/null; then
-        printf 'BunnyUI did not start again. To start it, run: %s up\n' "$self" >&2
+    local were_running
+    were_running=$(running_services) || return 1
+    { : > "$state/stopped" && sync -- "$state/stopped" "$state"; } || return 1
+    backup_dir=
+    changing=false
+    trap interrupted "${stop_signals[@]}"
+    if stop_all && make_backup "$HOME" "$schema" && "$1"; then
+        changing=true
+        return
     fi
+    start_again || true
+    trap - "${stop_signals[@]}"
     return 1
 }
 
@@ -682,6 +716,10 @@ stop_and_save() { # COMMAND THAT NOTES IT
 start() {
     local facts saved='' reason
     start_database || fail 'The database did not start. The lines above say why.'
+    # A job of a command that was killed can still work on the database.
+    if [[ -e $state/stopped ]] && ! { stop_all && end_sessions; }; then
+        fail "BunnyUI could not be stopped. Try again with: $self up"
+    fi
     read_data_state || fail 'The database does not answer. Nothing has changed.'
     if [[ -n $schema ]]; then
         facts=$(image_facts "$BUNNY_UI_INSTALL_IMAGE") ||
@@ -769,6 +807,7 @@ remember() {
     fi
     record_installed
     drop_journal
+    trap - "${stop_signals[@]}"
 }
 
 check_host() {
@@ -813,11 +852,21 @@ drop_journal() {
     rm -f -- "$state/update.dump" "$state/update.dump.partial"
 }
 
-mention_journal() {
-    [[ -e $state/update ]] || return 0
-    # A running update holds the lock.
-    if flock --nonblock "$state/install.lock" true; then
+# Say what a command that was cut off has left behind.
+mention_interruption() {
+    [[ -e $state/update || -e $state/stopped || -e $state/restore-pending ]] || return 0
+    # A command that still works on it holds the lock.
+    flock --nonblock "$state/install.lock" true || return 0
+    case "$command" in
+        # These say the rest themselves.
+        backup | update | restore) [[ ! -e $state/restore-pending ]] || return 0 ;;
+    esac
+    if [[ -e $state/restore-pending ]]; then
+        (BUNNY_UI_REPORT='' && reject_pending_restore) || true
+    elif [[ -e $state/update ]]; then
         printf 'An update was interrupted. To finish it, run: %s up\n' "$self" >&2
+    else
+        printf 'BunnyUI was stopped for a change that did not finish. To start it, run: %s up\n' "$self" >&2
     fi
 }
 
@@ -1239,7 +1288,7 @@ case "$command" in
 esac
 
 case "$command" in
-    down | backup | setup-token | ps | logs | config | exec) mention_journal ;;
+    down | backup | update | restore | setup-token | ps | logs | config | exec) mention_interruption ;;
 esac
 
 case "$command" in
@@ -1324,6 +1373,7 @@ case "$command" in
         [[ -d $state ]] || exit 0
         lock_installation
         configure
+        rm -f -- "$state/stopped"
         exec "${compose[@]}" down "$@"
         ;;
     ps | logs | config | exec)

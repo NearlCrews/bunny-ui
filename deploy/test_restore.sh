@@ -102,6 +102,10 @@ save_data() {
     docker exec "$project-database-1" pg_dump -U bunnyui -d bunnyui --schema=public --data-only --inserts \
         "${excluded[@]}" 2>/dev/null | grep '^INSERT' | LC_ALL=C sort > "$work/$1"
 }
+is_migrating() {
+    grep -q migrate <<< "$(docker ps --no-trunc --filter "label=com.docker.compose.project=$project" \
+        --filter label=com.docker.compose.oneoff=True --format '{{.Command}}')"
+}
 same_data() {
     save_data now
     diff "$work/data" "$work/now" | cut -c 1-300 | head -n 20 >&2
@@ -114,7 +118,8 @@ cat > "$work/bin/docker" <<EOT
 #!/usr/bin/env bash
 case " \$* " in
     *' pg_dump '*) $(command -v docker) ps --filter label=com.docker.compose.project=$project \
-        --format '{{.Label "com.docker.compose.service"}}' > "$work/during-backup" ;;
+        --format '{{.Label "com.docker.compose.service"}}' > "$work/during-backup"
+        [[ ! -e $work/slow ]] || { touch "$work/now"; sleep 5; } ;;
     *' ps --no-trunc '*) [[ ! -e $work/no-list ]] || exit 1 ;;
 esac
 exec $(command -v docker) "\$@"
@@ -272,7 +277,7 @@ settled() { # VERSION COMMIT
     is "$(present)" "$2"
     is "$(git -C "$work/checkout" status --porcelain)" ''
     is "$(signed_in)" 200
-    for file in update update.dump restore-pending; do [[ ! -e $BUNNY_UI_STATE_DIR/$file ]]; done
+    for file in update update.dump restore-pending stopped; do [[ ! -e $BUNNY_UI_STATE_DIR/$file ]]; done
 }
 # Older installers left neither of these files.
 rm "$BUNNY_UI_STATE_DIR/settings" "$BUNNY_UI_STATE_DIR/installed"
@@ -341,6 +346,86 @@ touch "$work/no-list"
 PATH=$work/bin:$PATH unchanged 'BunnyUI could not be stopped'
 rm "$work/no-list"
 settled 1 2
+
+step 'An interruption while BunnyUI is stopped starts it again, or says how'
+# Run a command in a terminal of its own, and interrupt it when the file "now" exists.
+interrupt() { # key|window|TERM|KILL COMMAND...
+    rm -f "$work/now"
+    PATH=$work/bin:$PATH python3 - "$work/now" "$1" "$work/checkout/deploy/compose.sh" "${@:2}" > "$work/output" <<'EOT'
+import os, pty, select, signal, sys, time
+
+now, how, *command = sys.argv[1:]
+pid, terminal = pty.fork()
+if pid == 0:
+    os.execv(command[0], command)
+end = time.monotonic() + 300
+sent = False
+while time.monotonic() < end:
+    if not sent and os.path.exists(now):
+        sent = True
+        if how == "key":
+            os.write(terminal, b"\x03")
+        elif how == "window":
+            os.close(terminal)
+            break
+        elif how == "KILL":
+            os.killpg(pid, signal.SIGKILL)
+        else:
+            os.kill(pid, signal.SIGTERM)
+    if select.select([terminal], [], [], 0.1)[0]:
+        try:
+            sys.stdout.buffer.write(os.read(terminal, 65536))
+        except OSError:
+            break
+sys.stdout.flush()
+if not sent or os.waitpid(pid, 0)[1] == 0:
+    sys.exit("The command was not interrupted")
+EOT
+}
+touch "$work/slow"
+for how in key window TERM; do
+    for command in restore up; do
+        if [[ $command == restore ]]; then
+            interrupt "$how" restore "$first"
+        else
+            BUNNY_UI_IMAGE=$registry/bunny-ui:2 interrupt "$how" up
+        fi
+        is "$(cat "$work/during-backup")" database
+        [[ $how == window ]] || says 'Nothing has changed, and BunnyUI runs as before'
+        settled 1 2
+        is "$(schema)" "$head"
+        is "$(find "$HOME" -name '*.partial')" ''
+    done
+done
+for command in restore up; do
+    if [[ $command == restore ]]; then
+        interrupt KILL restore "$first"
+    else
+        BUNNY_UI_IMAGE=$registry/bunny-ui:2 interrupt KILL up
+    fi
+    is "$(running)" database
+    for next in ps backup; do
+        ui "$next"
+        says 'BunnyUI was stopped for a change that did not finish. To start it, run:'
+    done
+    ui up
+    settled 1 2
+    ui ps
+    if grep -q 'did not finish' "$work/output"; then exit 1; fi
+done
+rm "$work/slow"
+# A migration that was cut off never ends later, when the old version runs again.
+for how in key KILL; do
+    (for _ in {1..3000}; do if is_migrating; then break; fi; sleep 0.1; done; touch "$work/now") &
+    BUNNY_UI_IMAGE=$registry/bunny-ui:8 interrupt "$how" up
+    wait "$!"
+    [[ $how == KILL ]] || says 'This command was interrupted, and BunnyUI is stopped. To start it, run:'
+    ui up
+    settled 1 2
+    sleep 16
+    is "$(schema)" "$head"
+done
+same_data
 
 step 'A failed change of the database returns to the version from before'
 returned() { # VERSION CAUSE
@@ -436,10 +521,6 @@ killed_when() { # CONDITION...
         ui "$command"
         says 'An update was interrupted. To finish it, run:'
     done
-}
-is_migrating() {
-    grep -q migrate <<< "$(docker ps --no-trunc --filter "label=com.docker.compose.project=$project" \
-        --filter label=com.docker.compose.oneoff=True --format '{{.Command}}')"
 }
 again_from_old() {
     settled 8 8
