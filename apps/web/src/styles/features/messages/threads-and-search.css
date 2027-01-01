@@ -2,16 +2,7 @@
 .messages-list-head,
 .messages-search-head,
 .thread-search-actions,
-.thread-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-.thread-search-actions {
-  justify-content: flex-end;
-}
+.thread-strip,
 .reply-quote-head,
 .search-hit-top,
 .messages-search-head-actions,
@@ -21,7 +12,16 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-1) var(--space-2);
-  font-size: var(--typography-role-caption-size);
+}
+.thread-search-actions {
+  justify-content: flex-end;
+}
+.thread-search-actions .ui-button,
+.messages-search-head-actions .ui-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
 }
 .reply-quote-btn,
 .search-hit {
@@ -52,7 +52,9 @@
 }
 .reply-quote-meta,
 .reply-quote-body,
-.reply-quote-unreceived {
+.reply-quote-unreceived,
+.reply-quote-head,
+.search-hit-top {
   color: var(--color-text-secondary);
   font-size: var(--typography-role-caption-size);
 }
@@ -69,8 +71,6 @@
 .search-hit-conv {
   color: var(--color-text-link);
   font-weight: 600;
-}
-.reply-quote-action {
   white-space: nowrap;
 }
 .reply-quote-body,
@@ -80,8 +80,6 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
-}
-.search-hit-body {
   white-space: pre-wrap;
 }
 .reply-quote-missing,
@@ -122,6 +120,7 @@
 .chain-banner-text,
 .messages-search {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   min-inline-size: 0;
 }
@@ -136,11 +135,7 @@
 }
 .chain-bar-wrap {
   position: relative;
-}
-.search-input-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
+  min-inline-size: 0;
 }
 .chain-bar {
   display: flex;
@@ -229,6 +224,11 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.search-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
 .search-input-icon {
   position: absolute;
   inset-inline-start: var(--space-3);
@@ -238,6 +238,9 @@
 }
 .search-query-input {
   padding-inline: var(--space-7) var(--space-8);
+}
+.search-query-input::-webkit-search-cancel-button {
+  appearance: none;
 }
 .search-clear-btn {
   position: absolute;
@@ -268,8 +271,6 @@
 .search-hit.is-selected {
   border-color: var(--color-selection-indicator);
   background: var(--color-selection-surface);
-}
-.chain-menu-item.is-active {
   font-weight: 600;
 }
 .reply-quote-btn:hover:not(:disabled),

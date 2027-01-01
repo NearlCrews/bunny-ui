@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { pluralize } from "../../shared/format";
   import Button from "../../ui/Button.svelte";
   import { indexChains, type ReplyChain } from "./chains";
@@ -21,6 +21,7 @@
   let menuOpen = $state(false);
   let menuWrap = $state<HTMLDivElement>();
   let toggleBtn = $state<HTMLButtonElement>();
+  let handledJump = 0;
 
   const chainIndex = $derived(indexChains(store.shown));
   const chains = $derived(chainIndex.chains);
@@ -41,6 +42,28 @@
     if (threadView?.activeChainId && !activeChain) {
       threadView.setChain(null);
     }
+  });
+
+  $effect(() => {
+    const shown = store.shown;
+    untrack(() => searchBridge?.pruneDeleted?.(shown));
+  });
+
+  $effect(() => {
+    const target = searchBridge?.jumpTarget;
+    const currentId = store.conversation?.id;
+    if (!target || !currentId || target.conversationId !== currentId) return;
+    if (target.nonce === handledJump) return;
+    handledJump = target.nonce;
+    untrack(() => {
+      threadView?.setChain(null);
+      searchBridge?.clearJump?.(target.nonce);
+      void store.jumpTo(target.messageId).then((ok) => {
+        if (ok && searchBridge?.matchLabel) {
+          store.setStatus(`${searchBridge.matchLabel}.`);
+        }
+      });
+    });
   });
 
   $effect(() => {
@@ -109,6 +132,38 @@
           In this thread
         </Button>
       </div>
+
+      {#if searchBridge.active}
+        <div class="thread-strip search-match-bar">
+          <p class="search-match-label">{searchBridge.matchLabel}</p>
+          <div class="search-match-actions">
+            <Button
+              variant="quiet"
+              disabled={!searchBridge.canStepPrev}
+              onclick={() => searchBridge.stepPrev()}
+            >
+              Prev
+            </Button>
+            <Button
+              variant="quiet"
+              disabled={!searchBridge.canStepNext}
+              onclick={() => searchBridge.stepNext()}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+        {#if store.state?.after}
+          <div class="thread-strip">
+            <p class="return-bar-text">
+              Showing messages before and after this match.
+            </p>
+            <Button variant="quiet" onclick={() => void store.follow()}>
+              Jump to newest
+            </Button>
+          </div>
+        {/if}
+      {/if}
     {/if}
 
     {#if chains.length > 0 && threadView}

@@ -1,0 +1,22 @@
+# Message reply chains and local search
+
+Status: implemented for Meshtastic messages. Extends [Messages](messages.md) using the shared design tokens and message contracts.
+
+## Reply quotes and chains
+
+- Every message that answers a stored parent renders an interactive quote button inside the bubble using the loaded parent message or its server-supplied `reply_preview`.
+- Pressing the quote button jumps to the answered message in its original place, highlights it, and shows a `Return to reply` strip at the top of the conversation. If the parent is outside the loaded window, the button reads `Load and jump` and loads the surrounding window without merging it into the newest page on subsequent live updates.
+- When `answers_packet` is true and no stored parent exists (`reply_preview` is null), the quote renders as a distinct non-interactive dashed block stating that the original packet was not received by this server.
+- Meshtastic carries one reply ID per message (`reply_to`), so reply chains are assembled from `reply_to` links of loaded messages with cycle protection.
+- When loaded messages contain at least one reply chain, the conversation shows a single-row `Reply chains` bar (`All`, busiest chain quick chip on wide screens, and `Reply chains` disclosure menu) and a `Follow N replies` chip on each chain root or earliest loaded child. Focusing a chain filters the visible list in chronological order without altering full channel order, notes that chains are linked by single Meshtastic reply IDs (and limited to loaded messages when earlier or newer pages exist), and offers `Show all` to return.
+
+## Private local search
+
+- Search opens from `Search` in the conversation list or `In this thread` in an open conversation.
+- Every search request uses `POST /api/v1/messages/search` with the query, scope, sender, date bounds, and cursor in the JSON body. Search words, people, dates, and message IDs never enter URLs, browser history, web storage, document titles, or logs.
+- Search filters include scope (`All conversations` or `In <conversation>`), `Person`, `Date` (`Last 30 days`, `Today`, `Last 7 days`), and `Conversation`.
+- Matched words are highlighted with `<mark>` elements built from plain text segments without HTML interpolation, treating `%`, `_`, and `\` literally.
+- Results page forward with `Load more matches` via `next_before` cursors and disclose channels that do not save message text along with the count of messages in scope that have no saved text.
+- Search failures, including `503 search_timed_out`, show a plain explanation and `Try again`.
+- Selecting a result opens its conversation around that message, marks it with `Selected match` (including for own outgoing messages), highlights matched words, and provides `Prev`, `Next`, `Jump to newest`, and `Back to results`.
+- Withdrawing `messages:read` clears search state and results from memory immediately. When message text is deleted locally or detected on refresh, matching hits are removed so deleted text does not remain on screen.
