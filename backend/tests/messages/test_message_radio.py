@@ -130,9 +130,9 @@ def test_a_direct_message_leaves_once_and_only_its_target_delivers_it(
             ]
             radio.answering = False
             await page.send("Into silence")
-            await page.reaches("Into silence", "sent")
+            await page.reaches("Into silence", "dispatched")
             await asyncio.sleep(1)
-            assert (await page.messages())[-1]["delivery"]["state"] == "sent"
+            assert (await page.messages())[-1]["delivery"]["state"] == "dispatched"
             assert radio.sent_texts() == ["From the web", "Into silence"]
 
     asyncio.run(scenario())
@@ -210,7 +210,7 @@ def test_reconnect_does_not_replay_deleted_text(database: Database, scope: str) 
         async with web(database) as (page, radio), page.source():
             radio.answering = False
             message_id = await page.send("Forget this")
-            await page.reaches("Forget this", "sent")
+            await page.reaches("Forget this", "dispatched")
             async with App(page.b.port) as before:
                 await before.handshake()
                 await eventually(lambda: "Forget this" in before.texts())

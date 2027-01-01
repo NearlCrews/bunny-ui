@@ -3,9 +3,10 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from bunnyui.domain.command_routing import Operation
-from bunnyui.domain.commands import WAITING_STATES, CommandState
+from bunnyui.domain.commands import CommandState
 from bunnyui.domain.messages import ConversationKind, MessageOrigin, TextState
 
 MAX_CONVERSATIONS = 500
@@ -18,7 +19,9 @@ class DeliveryState(StrEnum):
     """What is known about a message that left, or did not leave, through BunnyUI."""
 
     WAITING = "waiting"
-    # The radio took the message. Nobody confirmed that a node received it.
+    # Handed to the radio or broker proxy without proof yet that the radio transmitted it.
+    DISPATCHED = "dispatched"
+    # The radio reported transmission, or another node received or repeated it over RF.
     SENT = "sent"
     # The target confirmed a direct message. A channel message never gets here.
     DELIVERED = "delivered"
@@ -30,14 +33,18 @@ class DeliveryState(StrEnum):
     CANCELED = "canceled"
 
 
-def delivery_state(state: CommandState, operation: Operation) -> DeliveryState:
-    if state in WAITING_STATES:
-        return DeliveryState.WAITING
+def delivery_state(
+    state: CommandState, operation: Operation, *, transmitted: bool = False
+) -> DeliveryState:
     match state:
+        case CommandState.ACCEPTED | CommandState.QUEUED:
+            return DeliveryState.WAITING
         case CommandState.COMPLETED:
             return DeliveryState.DELIVERED
         case CommandState.NO_RESPONSE if operation is Operation.DIRECT_TEXT:
             return DeliveryState.NO_CONFIRMATION
+        case CommandState.NO_RESPONSE:
+            return DeliveryState.SENT if transmitted else DeliveryState.DISPATCHED
         case CommandState.REJECTED:
             return DeliveryState.REFUSED
         case CommandState.OUTCOME_UNKNOWN:
@@ -46,9 +53,43 @@ def delivery_state(state: CommandState, operation: Operation) -> DeliveryState:
             return DeliveryState.EXPIRED
         case CommandState.CANCELED:
             return DeliveryState.CANCELED
-        case _:
-            # Nothing answers a channel message, so its end adds no knowledge.
+        case CommandState.TRANSMITTED | CommandState.GATEWAY_HANDLED:
             return DeliveryState.SENT
+        case CommandState.DISPATCHED | CommandState.BROKER_ACCEPTED:
+            return DeliveryState.SENT if transmitted else DeliveryState.DISPATCHED
+
+
+DeliveryEvidenceKind = Literal[
+    "broker_ack",
+    "broker_copy",
+    "transmit_report",
+    "routing_ack",
+    "routing_error",
+]
+
+
+@dataclass(frozen=True)
+class DeliveryEvidence:
+    """One sanitized command observation shown in delivery history."""
+
+    kind: DeliveryEvidenceKind
+    at: datetime
+    source_id: str
+    source_name: str | None
+    gateway_id: str | None
+    gateway_name: str | None
+    via_mqtt: bool
+    self_origin: bool
+    error_code: str | None
+
+
+@dataclass(frozen=True)
+class CancelAuthority:
+    """Who is reading messages, to decide which waiting commands they may cancel."""
+
+    can_cancel_any: bool
+    actor: str
+    can_cancel_own: bool
 
 
 @dataclass(frozen=True)
@@ -136,6 +177,12 @@ class MessageDelivery:
     reason: str | None
     changed_at: datetime
     source_id: str
+    queued_at: datetime
+    earliest_send_at: datetime | None
+    dispatched_at: datetime | None
+    response_deadline: datetime | None
+    can_cancel: bool
+    evidence: tuple[DeliveryEvidence, ...]
 
 
 @dataclass(frozen=True)
@@ -152,6 +199,7 @@ class MessageDecoding:
 class Message:
     id: str
     sequence: int
+    packet_id: int | None
     sender: MessageNode
     at: datetime
     origin: MessageOrigin

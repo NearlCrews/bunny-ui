@@ -11,6 +11,7 @@ from uuid import uuid7
 
 from bunnyui.domain.command_routing import MAX_TEXT_BYTES
 from bunnyui.domain.message_views import (
+    CancelAuthority,
     Conversation,
     ConversationList,
     Message,
@@ -85,10 +86,18 @@ class PostgresMessageRepository:
             return conversation_view(session, conversation_id, account)
 
     def page(
-        self, conversation_id: str, account: str, before: str | None, limit: int
+        self,
+        conversation_id: str,
+        account: str,
+        before: str | None,
+        limit: int,
+        *,
+        authority: CancelAuthority | None = None,
     ) -> MessagePage:
         with self._database.session("REPEATABLE READ") as session:
-            return message_page(session, conversation_id, account, before, limit)
+            return message_page(
+                session, conversation_id, account, before, limit, authority=authority
+            )
 
     def read(self, conversation_id: str, account: str, sequence: int) -> ReadPosition:
         """Move the read position forward. A device that is behind changes nothing."""
@@ -168,12 +177,16 @@ class PostgresMessageRepository:
         with self._database.session("REPEATABLE READ") as session:
             return message_route(session, conversation_id, source_id, reply_to)
 
-    def sent(self, command_id: str) -> tuple[str, Message]:
+    def sent(
+        self, command_id: str, *, authority: CancelAuthority | None = None
+    ) -> tuple[str, Message]:
         with self._database.session("REPEATABLE READ") as session:
             row = session.scalar(select(MessageRow).where(MessageRow.command_id == command_id))
             if row is None:
                 raise MessageError("message_not_found", 404)
-            return row.conversation_id, message_views(session, row.network_id, (row,))[0]
+            return row.conversation_id, message_views(
+                session, row.network_id, (row,), authority=authority
+            )[0]
 
     def packet(self, conversation_id: str, message_id: str) -> int | None:
         with self._database.session() as session:

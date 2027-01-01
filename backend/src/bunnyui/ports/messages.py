@@ -5,6 +5,7 @@ from typing import Protocol
 
 from bunnyui.domain.command_routing import CommandRadio, CommandTarget
 from bunnyui.domain.message_views import (
+    CancelAuthority,
     Conversation,
     ConversationList,
     Message,
@@ -36,7 +37,13 @@ class MessageRepository(Protocol):
     def conversation(self, conversation_id: str, account: str) -> Conversation: ...
 
     def page(
-        self, conversation_id: str, account: str, before: str | None, limit: int
+        self,
+        conversation_id: str,
+        account: str,
+        before: str | None,
+        limit: int,
+        *,
+        authority: CancelAuthority | None = None,
     ) -> MessagePage: ...
 
     def read(self, conversation_id: str, account: str, sequence: int) -> ReadPosition: ...
@@ -47,7 +54,9 @@ class MessageRepository(Protocol):
 
     def route(self, conversation_id: str, source_id: str, reply_to: str | None) -> MessageRoute: ...
 
-    def sent(self, command_id: str) -> tuple[str, Message]:
+    def sent(
+        self, command_id: str, *, authority: CancelAuthority | None = None
+    ) -> tuple[str, Message]:
         """Return the conversation and the message of a command."""
         ...
 

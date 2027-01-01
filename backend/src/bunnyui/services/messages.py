@@ -15,6 +15,7 @@ from bunnyui.domain.command_routing import (
 )
 from bunnyui.domain.message_views import (
     MAX_MESSAGE_PAGE,
+    CancelAuthority,
     Conversation,
     ConversationList,
     Message,
@@ -61,6 +62,14 @@ def account_id(principal: Principal) -> str:
     return "owner" if principal.kind == "session" else actor_id(principal)
 
 
+def cancel_authority(principal: Principal) -> CancelAuthority:
+    return CancelAuthority(
+        can_cancel_any="radio:command" in principal.permissions,
+        actor=actor_id(principal),
+        can_cancel_own={"messages:send", "messages:read"} <= principal.permissions,
+    )
+
+
 class MessageService:
     def __init__(
         self,
@@ -82,7 +91,13 @@ class MessageService:
         if before is not None:
             identifier(before)
         _range(limit, 1, MAX_MESSAGE_PAGE, "invalid_page_limit")
-        return self._repository.page(conversation_id, account_id(principal), before, limit)
+        return self._repository.page(
+            conversation_id,
+            account_id(principal),
+            before,
+            limit,
+            authority=cancel_authority(principal),
+        )
 
     def read(self, principal: Principal, conversation_id: str, sequence: int) -> ReadPosition:
         require_permissions(principal, READ)
@@ -119,6 +134,7 @@ class MessageService:
         identifier(source_id)
         if reply_to is not None:
             identifier(reply_to)
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
         _check_text(text)
         if tapback and ("\n" in text or len(text.encode()) > MAX_TAPBACK_BYTES):
             raise MessageError("invalid_tapback")
@@ -158,7 +174,9 @@ class MessageService:
         kept = prior.request.message
         if kept is None:
             raise CommandError("idempotency_conflict", 409)
-        found, message = self._repository.sent(prior.request.id)
+        found, message = self._repository.sent(
+            prior.request.id, authority=cancel_authority(principal)
+        )
         # Two messages can have one packet ID, so only the packet names what was answered.
         answered = None if reply_to is None else self._repository.packet(conversation_id, reply_to)
         # Text that is not stored cannot be compared, and its digest would reveal a short one.

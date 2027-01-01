@@ -5,28 +5,30 @@ from datetime import UTC, datetime
 from typing import Any
 
 from bunnyui.domain.analysis_evidence import PRESETS
-from bunnyui.domain.command_routing import Operation
-from bunnyui.domain.commands import CommandState
 from bunnyui.domain.message_views import (
     MAX_CONVERSATIONS,
     MAX_UNREAD,
+    CancelAuthority,
     Conversation,
     ConversationList,
     Message,
     MessageDecoding,
-    MessageDelivery,
     MessageNode,
     MessagePage,
     MessagePolicy,
     MessagePreview,
     MessageRadio,
     MessageReception,
-    delivery_state,
 )
 from bunnyui.domain.messages import ConversationKind, MessageError, MessageOrigin, TextState
 from bunnyui.domain.observations import Protocol
 from bunnyui.domain.sources import mesh_node_id, node_number
 from bunnyui.storage.command_tables import CommandRow
+from bunnyui.storage.message_delivery import (
+    delivery_view,
+    evidence_gateway_nodes,
+    evidence_source_ids,
+)
 from bunnyui.storage.message_ingestion import own_radios, text_enabled
 from bunnyui.storage.message_tables import (
     UNREAD,
@@ -258,7 +260,13 @@ def conversation_view(session: Session, conversation_id: str, account: str) -> C
 
 
 def message_page(
-    session: Session, conversation_id: str, account: str, before: str | None, limit: int
+    session: Session,
+    conversation_id: str,
+    account: str,
+    before: str | None,
+    limit: int,
+    *,
+    authority: CancelAuthority | None = None,
 ) -> MessagePage:
     conversation = conversation_view(session, conversation_id, account)
     statement = select(MessageRow).where(MessageRow.conversation_id == conversation_id)
@@ -277,13 +285,17 @@ def message_page(
     shown = rows[:limit]
     return MessagePage(
         conversation,
-        message_views(session, conversation.network_id, shown),
+        message_views(session, conversation.network_id, shown, authority=authority),
         shown[-1].id if len(rows) > limit else None,
     )
 
 
 def message_views(
-    session: Session, network_id: str, rows: Collection[MessageRow]
+    session: Session,
+    network_id: str,
+    rows: Collection[MessageRow],
+    *,
+    authority: CancelAuthority | None = None,
 ) -> tuple[Message, ...]:
     texts = {
         id: body
@@ -301,22 +313,37 @@ def message_views(
             )
         )
     }
+    source_ids = {
+        item["source_id"] for row in rows for item in row.receptions
+    } | evidence_source_ids(commands.values())
     sources = {
         id: name
         for id, name in session.execute(
             select(SourceConfigurationRow.id, SourceConfigurationRow.settings["name"].astext).where(
-                SourceConfigurationRow.id.in_(
-                    {item["source_id"] for row in rows for item in row.receptions}
-                )
+                SourceConfigurationRow.id.in_(source_ids)
             )
         )
     }
+    gateway_ids = evidence_gateway_nodes(commands.values())
+    gateways = (
+        {
+            id: name
+            for id, name in session.execute(
+                select(NodeProjection.id, NodeProjection.name).where(
+                    NodeProjection.id.in_(gateway_ids)
+                )
+            )
+        }
+        if gateway_ids
+        else {}
+    )
     nodes = _nodes(session, {(network_id, row.sender_id) for row in rows})
     answered = _answered(session, network_id, rows)
     return tuple(
         Message(
             id=row.id,
             sequence=row.sequence,
+            packet_id=row.packet_id,
             sender=nodes[mesh_node_id(network_id, node_number(row.sender_id))],
             at=row.at.astimezone(UTC),
             origin=MessageOrigin(row.origin),
@@ -329,7 +356,16 @@ def message_views(
             verified=row.verified,
             conflicting=row.conflicting,
             receptions=tuple(_reception(item, sources) for item in row.receptions),
-            delivery=_delivery(commands.get(row.command_id)) if row.command_id else None,
+            delivery=delivery_view(
+                commands.get(row.command_id),
+                row.receptions,
+                conflicting=row.conflicting,
+                authority=authority,
+                sources=sources,
+                gateways=gateways,
+            )
+            if row.command_id
+            else None,
             decoding=_decoding(row.decoded_by),
         )
         for row in rows
@@ -369,18 +405,6 @@ def _reception(item: dict[str, Any], sources: dict[str, str]) -> MessageReceptio
         rssi_dbm=item["rssi_dbm"],
         hops_away=item["hops_away"],
         ingest_class=item["ingest_class"],
-    )
-
-
-def _delivery(row: CommandRow | None) -> MessageDelivery | None:
-    if row is None:
-        return None
-    return MessageDelivery(
-        command_id=row.id,
-        state=delivery_state(CommandState(row.state), Operation(row.operation)),
-        reason=row.reason,
-        changed_at=row.changed_at.astimezone(UTC),
-        source_id=row.source_id,
     )
 
 
