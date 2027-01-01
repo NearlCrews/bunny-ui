@@ -1,0 +1,176 @@
+.messages-title {
+  overflow-wrap: anywhere;
+}
+.message-icon-small {
+  inline-size: var(--size-iconSmall);
+  block-size: var(--size-iconSmall);
+}
+.messages-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--size-controlTouch);
+  min-block-size: var(--size-controlTouch);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.messages-icon-btn:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+.messages-icon-btn:hover:not(:disabled) {
+  background: var(--color-background-hover);
+  color: var(--color-text-primary);
+}
+.messages-icon-btn[data-tip]::after {
+  inset-inline: auto 0;
+  transform: none;
+}
+.messages-page [aria-expanded="true"][data-tip]::after {
+  display: none;
+}
+.messages-pick-more {
+  margin: var(--space-2) 0 0;
+  padding-inline: var(--space-2);
+  font-size: var(--typography-role-caption-size);
+}
+.message-drawer {
+  display: grid;
+  gap: var(--space-2);
+  inline-size: 100%;
+  margin-block-start: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--color-background-raised);
+  text-align: start;
+}
+.message-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.message-drawer-title {
+  font-size: var(--typography-role-caption-size);
+  font-weight: 700;
+}
+.message-who-list,
+.message-receptions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.message-who-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.message-who-info {
+  min-inline-size: 0;
+}
+.message-who-sender {
+  font-size: var(--typography-role-caption-size);
+  font-weight: 600;
+}
+.message-who-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.message-facts {
+  margin: 0;
+  font-size: var(--typography-role-caption-size);
+}
+.message-facts > div {
+  padding-block: var(--space-2);
+}
+.message-drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+@media (forced-colors: active) {
+  .message-drawer {
+    border: 1px solid CanvasText;
+  }
+}
+.messages-list .link-rows {
+  margin: 0;
+}
+.messages-list .empty-state h2 {
+  color: var(--color-text-primary);
+  margin-block-end: var(--space-3);
+}
+.messages-network {
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-bodySmall-size);
+  overflow-wrap: anywhere;
+}
+.messages-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-4);
+}
+.messages-row > time {
+  white-space: nowrap;
+}
+.messages-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.messages-unread {
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-round);
+  color: var(--color-action-text);
+  background: var(--color-action-fill);
+  font-size: var(--typography-role-caption-size);
+  font-weight: 600;
+}
+.messages-jobs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.messages-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--size-controlDefault);
+  font-size: var(--typography-role-bodySmall-size);
+  overflow-wrap: anywhere;
+}
+.messages-jobs li {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.messages-jobs > :not(:first-child) {
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+@media (pointer: coarse) {
+  .messages-check {
+    min-block-size: var(--size-controlTouch);
+  }
+}
+@media (forced-colors: active) {
+  .messages-unread {
+    border: 1px solid CanvasText;
+  }
+}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import { isMqttHop } from "../../rendering/scene";
   import { resolveNodeDisplay } from "./labels";
   import type { MeshState } from "./mesh-state.svelte";
@@ -22,6 +22,9 @@
     children: Snippet;
   } = $props();
 
+  let heading: HTMLHeadingElement;
+  onMount(() => mesh.focusRadioHeading(link.id, heading));
+
   const nodes = $derived(new Map(data.nodes.map((item) => [item.id, item])));
   const nameOf = (id: string): string => resolveNodeDisplay(id, nodes).name;
   const pair = $derived(
@@ -35,7 +38,7 @@
   );
 </script>
 
-<h1 id="mesh-inspector-heading" tabindex="-1">
+<h1 id="mesh-inspector-heading" tabindex="-1" bind:this={heading}>
   <bdi>{nameOf(link.transmitter)}</bdi> and
   <bdi>{nameOf(link.receiver)}</bdi>
 </h1>

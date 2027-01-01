@@ -29,6 +29,14 @@ export type {
   MessageSenders,
 } from "../../../../contracts/foundation-client/types.gen";
 
+export interface MessagePageOptions {
+  before?: string | null;
+  after?: string | null;
+  around?: string | null;
+  anchor?: "unread" | null;
+  limit?: number;
+}
+
 const conversationPath = (id: string): string =>
   `/conversations/${encodeURIComponent(id)}`;
 const jobPath = (id: string): string =>
@@ -42,11 +50,24 @@ export const messagesApi = {
       "/conversations",
       write("POST", { source_id, node_id }),
     ),
-  page: (id: string, before?: string | null, signal?: AbortSignal) =>
-    request<MessagePage>(
-      `${conversationPath(id)}/messages?${new URLSearchParams({ limit: "50", ...(before ? { before } : {}) })}`,
-      { signal },
-    ),
+  page: (
+    id: string,
+    options?: string | MessagePageOptions | null,
+    signal?: AbortSignal,
+  ) => {
+    const query: MessagePageOptions =
+      typeof options === "string" ? { before: options } : (options ?? {});
+    const params = new URLSearchParams({
+      limit: String(query.limit ?? 50),
+      ...(query.before ? { before: query.before } : {}),
+      ...(query.after ? { after: query.after } : {}),
+      ...(query.around ? { around: query.around } : {}),
+      ...(query.anchor ? { anchor: query.anchor } : {}),
+    });
+    return request<MessagePage>(`${conversationPath(id)}/messages?${params}`, {
+      signal,
+    });
+  },
   senders: (id: string, signal?: AbortSignal) =>
     request<MessageSenders>(`${conversationPath(id)}/senders`, { signal }),
   send: (id: string, body: SendInput, key: string) =>

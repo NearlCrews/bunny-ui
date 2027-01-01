@@ -12,11 +12,10 @@
     type WorkspaceContext,
     workspaceHref,
   } from "./features/mesh/workspace-context";
-  import { type MessageDrafts, newListForms } from "./features/messages/draft";
+  import type { MessageSessionHolder } from "./features/messages/session";
   import type { RuleRoute } from "./shared/rule-route";
   import type { RuleDrafts, RuleSuggestion } from "./features/rules/draft";
   import { createPacketView } from "./features/mesh/packets/packet-view.svelte";
-  import Settings from "./features/settings/Settings.svelte";
   import {
     backFrom,
     childId,
@@ -73,6 +72,7 @@
   const loadFleet = () => import("./features/fleet/Fleet.svelte");
   const loadAppearance = () => import("./features/settings/Appearance.svelte");
   const loadAccount = () => import("./features/settings/Account.svelte");
+  const loadSettings = () => import("./features/settings/Settings.svelte");
 
   let {
     owner,
@@ -122,8 +122,7 @@
   let advancedOpen = $state(false);
   let ruleName = $state("");
   let ruleDrafts = $state<RuleDrafts>({});
-  let messageDrafts = $state<MessageDrafts>({});
-  let messageForms = $state(newListForms());
+  let messageSession = $state<MessageSessionHolder>({ current: null });
   let analysis = $state<AnalysisSession>(newSession());
   /** What an answer suggested as a rule. The rule builder takes it once. */
   let ruleSuggestion = $state.raw<RuleSuggestion | null>(null);
@@ -700,12 +699,19 @@
           />{/snippet}
       </LazyFeature>
     {:else if route === "settings"}
-      <Settings
-        rows={settingsRows}
-        advanced={advancedRows}
-        bind:open={advancedOpen}
-        onnavigate={navigate}
-      />
+      <LazyFeature
+        id="core.settings"
+        load={loadSettings}
+        title={page.title}
+        heading
+      >
+        {#snippet children({ default: Settings })}<Settings
+            rows={settingsRows}
+            advanced={advancedRows}
+            bind:open={advancedOpen}
+            onnavigate={navigate}
+          />{/snippet}
+      </LazyFeature>
     {:else if route === "messages"}
       <LazyFeature
         id="core.messages"
@@ -717,8 +723,7 @@
             conversationId={childId(path, "messages")}
             {snapshot}
             {permissions}
-            bind:drafts={messageDrafts}
-            bind:forms={messageForms}
+            session={messageSession}
             onnavigate={navigate}
             onvisit={visit}
             onrecheck={refreshAll}

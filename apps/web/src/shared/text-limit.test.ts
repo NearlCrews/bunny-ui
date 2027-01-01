@@ -5,6 +5,8 @@ import {
   countWords,
   fitText,
   limitField,
+  normalizeMessageText,
+  remainingBytesWords,
 } from "./text-limit";
 
 /** What the browser gives after a person typed or pasted. */
@@ -34,6 +36,75 @@ describe("a text with a limit", () => {
     expect(fitText("ab👍", 4, 5)).toEqual({ text: "ab", caret: 2 });
     expect(fitText("ab", 2, 5)).toEqual({ text: "ab", caret: 2 });
     expect(fitText("ab👍👍", 6, 3, characterCount).text).toBe("ab👍");
+  });
+
+  it("keeps compound ZWJ, flag, and skin-tone emoji intact at byte limit", () => {
+    const family = "👨‍👩‍👧‍👦"; // 25 UTF-8 bytes
+    const flag = "🇺🇸"; // 8 UTF-8 bytes
+    const skinTone = "👍🏽"; // 8 UTF-8 bytes
+
+    expect(byteLength(family)).toBe(25);
+    expect(fitText(`ab${family}`, 2 + family.length, 20)).toEqual({
+      text: "ab",
+      caret: 2,
+    });
+    expect(fitText(`ab${flag}`, 2 + flag.length, 9)).toEqual({
+      text: "ab",
+      caret: 2,
+    });
+    expect(fitText(`ab${flag}`, 2 + flag.length, 10)).toEqual({
+      text: `ab${flag}`,
+      caret: 2 + flag.length,
+    });
+    expect(fitText(`a${skinTone}`, 1 + skinTone.length, 5)).toEqual({
+      text: "a",
+      caret: 1,
+    });
+  });
+
+  it("normalizes CRLF, CR, and tabs", () => {
+    expect(normalizeMessageText("one\r\ntwo\rthree\tfour")).toBe(
+      "one\ntwo\nthree four",
+    );
+    expect(normalizeMessageText("plain\nline")).toBe("plain\nline");
+  });
+
+  it("stays quiet below half limit, shows bytes left past half, and explains at limit", () => {
+    expect(remainingBytesWords("a".repeat(99), 200)).toEqual({
+      text: "",
+      tone: "quiet",
+      tooLong: false,
+    });
+    expect(remainingBytesWords("a".repeat(100), 200)).toEqual({
+      text: "100 bytes left",
+      tone: "quiet",
+      tooLong: false,
+    });
+    expect(remainingBytesWords("a".repeat(170), 200)).toEqual({
+      text: "30 bytes left",
+      tone: "warn",
+      tooLong: false,
+    });
+    expect(remainingBytesWords("a".repeat(199), 200)).toEqual({
+      text: "1 byte left",
+      tone: "warn",
+      tooLong: false,
+    });
+    expect(remainingBytesWords("a".repeat(200), 200)).toEqual({
+      text: "Message is full. Emoji and accented letters use more bytes than plain letters.",
+      tone: "full",
+      tooLong: false,
+    });
+    expect(remainingBytesWords("a".repeat(201), 200)).toEqual({
+      text: "Message is too long. Remove 1 byte.",
+      tone: "full",
+      tooLong: true,
+    });
+    expect(remainingBytesWords("a".repeat(204), 200)).toEqual({
+      text: "Message is too long. Remove 4 bytes.",
+      tone: "full",
+      tooLong: true,
+    });
   });
 
   it("lets nothing more into a full field, and keeps the caret", () => {

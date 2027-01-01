@@ -9,6 +9,8 @@ export interface ThreadState {
   messages: Message[];
   /** Where the next earlier page starts, or null when nothing is earlier. */
   before: string | null;
+  /** Where the next newer page starts when viewing history, or null at live end. */
+  after?: string | null;
 }
 
 const order = (first: Message, second: Message): number =>
@@ -50,14 +52,15 @@ export function fromPages(
     ? messages.filter((message) => order(message, oldest) >= 0)
     : messages;
   return kept[0] && kept.length < messages.length
-    ? { messages: kept, before: kept[0].id }
-    : { messages, before };
+    ? { messages: kept, before: kept[0].id, after: null }
+    : { messages, before, after: null };
 }
 
 export const withEarlier = (
   state: ThreadState,
   page: MessagePage,
 ): ThreadState => ({
+  ...state,
   messages: merge(state.messages, page.messages),
   before: page.next_before,
 });
@@ -90,6 +93,13 @@ export function arrange(messages: readonly Message[]): {
 
 export const lastSequence = (messages: readonly Message[]): number =>
   messages.reduce((last, message) => Math.max(last, message.sequence), 0);
+
+export const indexById = (
+  messages: readonly Message[],
+): ReadonlyMap<string, Message> =>
+  new Map(messages.map((message) => [message.id, message]));
+
+export const dateFromMs = (ms: number): Date => new Date(ms);
 
 /** Whether a message counts as unread after a position. One without text never does. */
 export const isNew = (message: Message, after: number): boolean =>

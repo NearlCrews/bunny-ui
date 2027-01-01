@@ -10,17 +10,16 @@
   import { prepareScene } from "../../rendering/scene";
   import { graphSentence } from "./graph-words";
   import MapOptions from "./MapOptions.svelte";
-  import LinePage from "./LinePage.svelte";
   import type { PacketView } from "./packets/packet-view.svelte";
   import type { MeshState } from "./mesh-state.svelte";
   import OutsideNotice from "./OutsideNotice.svelte";
-  import QuietMesh from "./QuietMesh.svelte";
-  import RadioMore from "./radio/RadioMore.svelte";
   import { loadTool } from "./radio/tools";
   import RadioList from "./RadioList.svelte";
   import type { MeshView } from "./query";
   import { RADIO_TOOLS } from "./types";
 
+  const loadLinePage = () => import("./LinePage.svelte");
+  const loadQuietMesh = () => import("./QuietMesh.svelte");
   const loadTraffic = () => import("./MeshTraffic.svelte");
   const loadLinkDetails = () => import("./radio/LinkDetails.svelte");
   const loadPacket = () => import("./radio/PacketPage.svelte");
@@ -191,50 +190,57 @@
                       {mesh}
                       {packets}
                       {data}
+                      {view}
                       node={mesh.node}
                       {frozen}
                       {canManage}
                       {canSend}
                       {canCommand}
+                      bind:detailsOpen
+                      {onvisit}
+                      {onexplain}
                       onconversation={(id) => onvisit(`/messages/${id}`)}
                       {onexpired}
-                    >
-                      <RadioMore
-                        {mesh}
-                        {view}
-                        {onvisit}
-                        node={mesh.node}
-                        bind:open={detailsOpen}
-                        {onexplain}
-                      />
-                    </RadioPage>
+                    />
                   {/if}
                 {/snippet}
               </LazyFeature>
             {:else if mesh.link}
-              <LinePage {mesh} {data} link={mesh.link} {frozen}>
-                <Advanced
-                  label="Advanced connection details"
-                  bind:open={detailsOpen}
-                >
-                  {#if detailsOpen}
-                    {#if onexplain}<div>
-                        <Button onclick={onexplain}>Ask AI about this</Button>
-                      </div>{/if}
-                    <LazyFeature
-                      id="core.workspace.link"
-                      load={loadLinkDetails}
-                      title="Details"
-                    >
-                      {#snippet children({
-                        default: LinkDetails,
-                      })}{#if data && mesh.link && range}
-                          <LinkDetails {data} link={mesh.link} {range} />
-                        {/if}{/snippet}
-                    </LazyFeature>
+              <LazyFeature
+                id="core.workspace.line"
+                load={loadLinePage}
+                title="Connection"
+              >
+                {#snippet children({ default: LinePage })}
+                  {#if data && mesh.link}
+                    <LinePage {mesh} {data} link={mesh.link} {frozen}>
+                      <Advanced
+                        label="Advanced connection details"
+                        bind:open={detailsOpen}
+                      >
+                        {#if detailsOpen}
+                          {#if onexplain}<div>
+                              <Button onclick={onexplain}>
+                                Ask AI about this
+                              </Button>
+                            </div>{/if}
+                          <LazyFeature
+                            id="core.workspace.link"
+                            load={loadLinkDetails}
+                            title="Details"
+                          >
+                            {#snippet children({
+                              default: LinkDetails,
+                            })}{#if data && mesh.link && range}
+                                <LinkDetails {data} link={mesh.link} {range} />
+                              {/if}{/snippet}
+                          </LazyFeature>
+                        {/if}
+                      </Advanced>
+                    </LinePage>
                   {/if}
-                </Advanced>
-              </LinePage>
+                {/snippet}
+              </LazyFeature>
             {:else if mesh.packet}
               <h1 id="mesh-inspector-heading" tabindex="-1">
                 {packetTypeLabel(mesh.packet.packet_type)}
@@ -260,7 +266,18 @@
 
   <div class="mesh-page-list" hidden={mesh.selectionOpen}>
     {#if quiet && data}
-      <QuietMesh {mesh} {data} {frozen} {canManage} {canSend} {onvisit} />
+      <LazyFeature
+        id="core.workspace.quiet"
+        load={loadQuietMesh}
+        {title}
+        heading
+      >
+        {#snippet children({ default: QuietMesh })}
+          {#if data}
+            <QuietMesh {mesh} {data} {frozen} {canManage} {canSend} {onvisit} />
+          {/if}
+        {/snippet}
+      </LazyFeature>
     {:else if view === "map" && data}
       <div id="mesh-node-list-anchor" tabindex="-1">
         <RadioList {mesh} {data} {frozen} onall={() => onview("nodes")} />

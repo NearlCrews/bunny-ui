@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, type Snippet, tick } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { errorMessage, isUnauthorized } from "../../shared/api";
   import { commandCapabilities } from "../../shared/command-reach";
   import { dateTime } from "../../shared/format";
@@ -12,6 +12,8 @@
   import type { MeshState } from "./mesh-state.svelte";
   import NotOnMap from "./NotOnMap.svelte";
   import OutsideNotice from "./OutsideNotice.svelte";
+  import type { MeshView } from "./query";
+  import RadioMore from "./radio/RadioMore.svelte";
   import {
     batteryWords,
     connectionWords,
@@ -25,27 +27,32 @@
     mesh,
     packets,
     data,
+    view,
     node,
     frozen,
     canManage,
     canSend,
     canCommand,
+    detailsOpen = $bindable(false),
+    onvisit,
+    onexplain,
     onconversation,
     onexpired,
-    children,
   }: {
     mesh: MeshState;
     packets: PacketView;
     data: Workspace;
+    view: MeshView;
     node: WorkspaceNode;
     frozen: boolean;
     canManage: boolean;
     canSend: boolean;
     canCommand: boolean;
+    detailsOpen?: boolean;
+    onvisit: (href: string) => void;
+    onexplain?: (() => void) | undefined;
     onconversation: (id: string) => void;
     onexpired: () => void;
-    /** The advanced details. */
-    children: Snippet;
   } = $props();
 
   let opening = $state(false);
@@ -292,4 +299,4 @@
   {/if}
   {#if traceError}<p class="field-error" role="alert">{traceError}</p>{/if}
 {/if}
-{@render children()}
+<RadioMore {mesh} {view} {onvisit} {node} bind:open={detailsOpen} {onexplain} />

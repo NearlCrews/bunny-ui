@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { auditActionLabel, auditResultLabel } from "./audit-labels";
 import {
+  clockTime,
   connectionLabel,
   dateTime,
+  dayLabel,
   evidenceLabel,
   formatDuration,
   packetTypeLabel,
@@ -48,6 +50,27 @@ describe("evidence display boundaries", () => {
       "Jun 15, 2027, 12:00 PM",
     );
     expect(shortTime("2025-12-31T12:00:00", now)).toBe("Dec 31, 2025");
+  });
+
+  it("formats clockTime and dayLabel for today, yesterday, this year, and earlier years", () => {
+    const now = new Date(2026, 11, 31, 19, 30, 0);
+    expect(clockTime(new Date(2026, 11, 31, 19, 49, 0).toISOString())).toBe(
+      "7:49 PM",
+    );
+    expect(dayLabel(new Date(2026, 11, 31, 8, 15, 0).toISOString(), now)).toBe(
+      "Today, Dec 31",
+    );
+    expect(dayLabel(new Date(2026, 11, 30, 23, 55, 0).toISOString(), now)).toBe(
+      "Yesterday, Dec 30",
+    );
+    expect(dayLabel(new Date(2026, 11, 24, 12, 0, 0).toISOString(), now)).toBe(
+      "Dec 24",
+    );
+    expect(dayLabel(new Date(2025, 11, 24, 12, 0, 0).toISOString(), now)).toBe(
+      "Dec 24, 2025",
+    );
+    expect(clockTime("invalid")).toBe("Unknown");
+    expect(dayLabel("invalid", now)).toBe("Unknown date");
   });
 
   it("formats battery percentages, external power, semantic ratios, counts, and SI units cleanly", () => {
