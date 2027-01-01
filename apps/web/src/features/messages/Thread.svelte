@@ -28,6 +28,7 @@
   import MessageList from "./MessageList.svelte";
   import { createThreadStore } from "./thread-store.svelte";
   import type { SearchBridge } from "./thread-store-types";
+  import { provideThreadView } from "./thread-view.svelte";
   import ThreadTopStrips from "./ThreadTopStrips.svelte";
 
   let {
@@ -65,6 +66,7 @@
 
   const id = $props.id();
   const own = untrack(() => conversationId);
+  provideThreadView();
   const clock = createMinuteClock();
   const store = createThreadStore({
     conversationId: own,

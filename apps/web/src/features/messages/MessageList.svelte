@@ -7,6 +7,7 @@
   import MessageItem from "./MessageItem.svelte";
   import { END_DISTANCE } from "./thread-store.svelte";
   import type { MessageContext, ThreadStore } from "./thread-store-types";
+  import { useThreadView } from "./thread-view.svelte";
 
   let {
     store,
@@ -27,10 +28,15 @@
   } = $props();
 
   let endMarker = $state<HTMLSpanElement>();
+  const threadView = useThreadView();
   const rows = $derived(
-    buildThreadRows(store.shown, {
-      firstUnreadId: store.firstNew,
-    }),
+    buildThreadRows(
+      threadView ? threadView.visible(store.shown) : store.shown,
+      {
+        firstUnreadId: store.firstNew,
+        chainFocused: threadView?.chainFocused ?? false,
+      },
+    ),
   );
 
   $effect(() => {
