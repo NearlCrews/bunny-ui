@@ -339,6 +339,19 @@ check_phones() {
             "${settings[phones]}" "$self" "$self" >&2
 }
 
+# Releases up to v0.1.6 have no program for the phones container, so ask the image. Then only the
+# phones wait, and everything else starts.
+check_phone_image() {
+    [[ -n ${BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS:-} ]] || return 0
+    docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+        --entrypoint python "$BUNNY_UI_INSTALL_IMAGE" -c 'import bunnyui.runtime.phone_port' > /dev/null 2>&1 && return
+    [[ -z $phones ]] || fail "This version of BunnyUI is too old for --phones. Nothing has changed. First run: $self update"
+    phones_wait=true
+    configure
+    [[ $command == update ]] ||
+        printf 'Warning: this version of BunnyUI is too old for phones on your home network, so they wait until the next update.\n' >&2
+}
+
 # A proxy on this computer reaches the app from the gateway of its network. Docker can choose
 # another address after a stop, so the word stays in the settings and the address does not.
 find_proxy() {
@@ -746,12 +759,14 @@ keeps_running() {
     done <<< "$after"
 }
 
-# Say which services do not work, with the end of their logs.
-show_failures() {
+# Say which services did not work in this start, with the end of their logs.
+show_failures() { # SECONDS SINCE 1970
     local states id service restarts started status health
     states=$(container_states) || return 0
     while read -r id service restarts started status health; do
         case "$restarts $status $health" in '0 running ' | '0 running healthy' | *' exited '* | *' created '*) continue ;; esac
+        # It was started again before, and works now.
+        if [[ "$status $health" == 'running healthy' ]] && (( $(date --date "$started" +%s) < $1 )); then continue; fi
         printf '\nThe service %s does not work. It was started again %s times. Its last lines:\n' "$service" "$restarts" || true
         docker logs --tail 10 "$id" 2>&1 || true
     done <<< "$states" >&2
@@ -764,8 +779,10 @@ up_and_stay() {
 
 # Start the app alone. Only when it works, start what receives and sends.
 start_services() {
+    local begin
+    begin=$(date +%s)
     if start_each "$@"; then return; fi
-    show_failures
+    show_failures "$begin"
     return 1
 }
 
@@ -834,10 +851,10 @@ stop_and_save() { # COMMAND THAT NOTES IT
     return 1
 }
 
-# An update that was to repair a version was cut off, and does not work either. The way back leads
-# to the last version that worked, so name the way to the newest data too.
+# An update that was to repair a version does not work either. The way back leads to the last version
+# that worked, so name the way to the version and the data just before this update too.
 mention_newest_data() {
-    [[ $finishing == true && ${journal[stage]} == 1 && -e $state/update.first ]] || return 0
+    [[ $finishing == true && -e $state/update.first ]] || return 0
     local way
     if [[ -n ${journal[backup]:-} ]]; then
         way=$(restore_command "${journal[backup]}")
@@ -846,7 +863,7 @@ mention_newest_data() {
         read_values "$state/update.first" previous
         way=$(start_command)
     fi
-    printf 'To keep the newest data instead, run this, and update when a newer release exists: %s\n' "$way" >&2
+    printf 'To return only to the data from just before this update, run this, and update when a newer release exists: %s\n' "$way" >&2
 }
 
 # Start the chosen version. Data never moves to a newer version without a backup.
@@ -1275,6 +1292,7 @@ update() {
     get_image "${installed[app]}"
     check_phones
     configure
+    check_phone_image
     if [[ -n ${BUNNY_UI_INSTALL_PUBLISHER_IMAGE:-} ]]; then get_image "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE"; fi
     if ! read_data_state 2>/dev/null; then
         start_database || fail 'The database did not start. The lines above say why.'
@@ -1438,6 +1456,7 @@ restore() { # BACKUP
     configure
     note_running
     get_images
+    check_phone_image
     mkdir -p -- "$BUNNY_UI_RUNTIME_DIR"
     start_database || fail 'The database did not start. The lines above say why.'
     if ! "${compose[@]}" exec -T database pg_restore --file=/dev/null < "$dump" > /dev/null 2>&1 ||
@@ -1532,6 +1551,7 @@ case "$command" in
             copy_values running previous
         fi
         get_images
+        check_phone_image
         make_secrets
         start "$@"
         remember

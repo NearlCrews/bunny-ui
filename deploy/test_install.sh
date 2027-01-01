@@ -183,7 +183,10 @@ case "$1" in
         if [[ $2 == "$MISSING" ]]; then echo 'manifest unknown' >&2; exit 1; fi
         ;;
     volume) ;;
-    run) echo "$*" >> "$PULLS"; exit 1 ;;
+    run)
+        echo "$*" >> "$PULLS"
+        [[ $* == *'import bunnyui.runtime.phone_port' && -z ${OLD_IMAGE:-} ]]
+        ;;
     image) if [[ ${*: -1} == "$FOREIGN" ]]; then echo "$FOREIGN_ARCH"; else echo "$ENGINE"; fi ;;
     compose) echo "$*" >> "$PULLS"; exit 1 ;;
     *) exit 1 ;;
@@ -285,3 +288,11 @@ grep -Fq 'does not have the address 192.168.1.21. Nothing has changed.' "$state/
 if grep -q '^compose ' "$state/pulls"; then exit 1; fi
 with_addresses '' up --phones 192.168.1.21
 opens
+# An image without the program for phones starts without them.
+for command in up update; do
+    OLD_IMAGE=1 with_addresses '127.0.0.1 192.168.1.20' "$command"
+    starts_without_phones
+done
+OLD_IMAGE=1 with_addresses '127.0.0.1 192.168.1.21' up --phones 192.168.1.21
+grep -Fq 'too old for --phones. Nothing has changed.' "$state/error"
+if grep -q '^compose ' "$state/pulls"; then exit 1; fi

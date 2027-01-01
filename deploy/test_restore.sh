@@ -231,7 +231,7 @@ cp -R -- "$here" "$work/source/deploy"
 printf 'FROM %s\n' "$name-app:1" > "$work/source/deploy/Dockerfile"
 printf 'FROM %s\n' "$name-publisher:1" > "$work/source/publisher/Dockerfile"
 # Each commit changes the installer, a Compose file, and a file that only it has.
-for commit in {1..12}; do
+for commit in {1..13}; do
     echo "# Commit $commit" | tee -a "$work/source/deploy/compose.sh" >> "$work/source/deploy/compose.yaml"
     echo "$commit" > "$work/source/only-$commit"
     # One release brings another database image, and it is the one of version 0.1.6.
@@ -698,7 +698,8 @@ part_repair() {
         's/if role == "connectors": raise/if role in ("app", "connectors"): raise/' runtime/cli.py 9
     make_version 11 'ALTER TABLE message_retention ADD eleven integer' '/raise SystemExit(7)/d' runtime/cli.py 9
     make_version 12 '' 's/^        if role == "migrate":/        if role == "connectors": __import__("time").sleep(10); raise SystemExit(7)\n&/' runtime/cli.py 11
-    for version in 9 10 11 12; do publish "$version" "$version" "$version"; done > /dev/null
+    make_version 13 '' '/raise SystemExit(7)/d' runtime/cli.py 12
+    for version in 9 10 11 12 13; do publish "$version" "$version" "$version"; done > /dev/null
     release 9
     if update; then exit 1; fi
     says 'The new version has started, but a part of it does not work'
@@ -775,7 +776,7 @@ part_repair() {
     [[ -e $BUNNY_UI_STATE_DIR/update.first ]]
     refused 'BunnyUI did not start' up
     says "restore $(<"$BUNNY_UI_STATE_DIR/last-backup")"
-    newest=$(sed -n 's/^To keep the newest data instead, .* when a newer release exists: //p' "$work/output")
+    newest=$(sed -n 's/^To return only to the data from just before this update, .* when a newer release exists: //p' "$work/output")
     # The version of this data is the one whose radios do not start.
     if run_named "$newest"; then exit 1; fi
     says 'The data is restored, but BunnyUI did not start'
@@ -814,6 +815,28 @@ part_repair() {
     run_named "$(reported back)"
     is "$(installed app)" "$registry/bunny-ui@$(digest 11)"
     is "$(days)" 64
+
+    step 'The third release repairs what the second one could not'
+    ui restore "$oldest"
+    git -C "$work/checkout" reset --quiet --hard "$(commit_of 1)"
+    sign_in
+    release 9
+    if update; then exit 1; fi
+    first_backup=$(<"$BUNNY_UI_STATE_DIR/last-backup")
+    sql 'UPDATE message_retention SET days = 64'
+    release 12
+    if update; then exit 1; fi
+    at_stage 3
+    is "$(sed -n 's/^app=//p' "$BUNNY_UI_STATE_DIR/update")" "$registry/bunny-ui@$(digest 12)"
+    # Both ways are named: to the last version that worked, and to the data before this update.
+    is "$(reported back)" "BUNNY_UI_STATE_DIR=$BUNNY_UI_STATE_DIR ./deploy/compose.sh restore $first_backup"
+    says "update when a newer release exists: BUNNY_UI_STATE_DIR=$BUNNY_UI_STATE_DIR ./deploy/compose.sh restore $(saved)"
+    [[ $(saved) != "$first_backup" ]]
+    release 13
+    update
+    settled 13 13
+    is "$(days)" 64
+    is "$(schema)" 29990101_11
 }
 
 part_restore() {
@@ -956,6 +979,23 @@ with socket.create_connection(('$bridge', $phone_port), 5) as app:
     is "$(running)" "$all"
     sed -i "s/^phones=.*/phones=$bridge/" "$BUNNY_UI_STATE_DIR/settings"
     ui up
+    is "$(docker port "$project-phones-1")" "$phone_port/tcp -> $bridge:$phone_port"
+    # Older releases have no program for this container.
+    make_version 9 '' '1i raise ImportError' runtime/phone_port.py
+    publish 9 9 9 > /dev/null
+    BUNNY_UI_IMAGE=$registry/bunny-ui:9 ui up
+    says 'this version of BunnyUI is too old for phones on your home network, so they wait until the next update'
+    is "$(running)" "$all"
+    grep -Fxq "phones=$bridge" "$BUNNY_UI_STATE_DIR/settings"
+    BUNNY_UI_IMAGE=$registry/bunny-ui:9 refused 'too old for --phones. Nothing has changed.' up --phones "$bridge"
+    ui backup
+    older=$(saved)
+    BUNNY_UI_IMAGE=$registry/bunny-ui:1 ui up
+    is "$(running)" 'app connectors database phones publisher worker'
+    ui restore "$older"
+    is "$(docker inspect --format '{{.Config.Image}}' "$project-app-1")" "$registry/bunny-ui@$(digest 9)"
+    [[ $(docker ps --filter "name=$project-phones-1" --quiet) == '' ]]
+    BUNNY_UI_IMAGE=$registry/bunny-ui:1 ui up
     is "$(docker port "$project-phones-1")" "$phone_port/tcp -> $bridge:$phone_port"
     ui up --phones off
     is "$(running)" "$all"
