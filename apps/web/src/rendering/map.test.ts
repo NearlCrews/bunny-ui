@@ -869,6 +869,45 @@ describe("map interaction, framing, clusters, and labels", () => {
     }
   });
 
+  it("frames every own radio with a position, and nothing else", async () => {
+    const at = (id: string, longitude: number, own: boolean) => ({
+      ...scene.nodes[0],
+      id,
+      own,
+      position: { ...scene.nodes[0]?.position, longitude, latitude: 45 },
+    });
+    const nodes = [
+      at("home", 10, true),
+      at("boat", 12, true),
+      at("far", 40, false),
+      { ...at("new", 0, true), position: null },
+    ] as Scene["nodes"];
+    const actions = { report() {}, select() {}, choose() {} };
+    const renderer = createMap(
+      container,
+      { ...scene, nodes, selected: null },
+      actions,
+      "",
+      96,
+    );
+    const map = mocks.MockMap.instances[0];
+    if (!map) throw new Error("Expected owned map instance");
+    map.context = new Context();
+    try {
+      map.emit("style.load");
+      await settle();
+      renderer.frameOwn?.();
+      const call = map.fitBoundsCalls.at(-1);
+      expect(call?.bounds).toEqual([
+        [10, 45],
+        [12, 45],
+      ]);
+      expect(call?.options.maxZoom).toBe(12);
+    } finally {
+      renderer.dispose();
+    }
+  });
+
   it("keeps the picture still while a panel covers a part, and frames the nodes in the rest", async () => {
     const actions = { report() {}, select() {}, choose() {} };
     const renderer = createMap(

@@ -164,6 +164,45 @@ test("explains the lines of the map, and keeps the choice to show all of them", 
   await expect(button).toBeFocused();
 });
 
+test("moves the map to the own radios, and offers it only with a position", async ({
+  page,
+}) => {
+  const mesh = await serve(page, large());
+  await openMap(page);
+  const label = page.locator('.renderer-map-label[data-node-id="own"]');
+  await expect(label).toBeVisible();
+  await openLegend(page);
+  const center = popover(page).getByRole("button", {
+    name: "Center on my radios",
+  });
+  await center.click();
+  await expect(announcement(page)).toHaveText("The map shows your radios.");
+  await expect(popover(page)).toHaveCount(0);
+  await expect(legendButton(page)).toBeFocused();
+  // The radio stands in the middle of the part that the panel leaves clear.
+  const middle = async (target: Locator): Promise<[number, number]> => {
+    const box = await target.boundingBox();
+    if (!box) throw new Error("It must be visible");
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  };
+  const [x, y] = await middle(page.locator(".renderer-clear"));
+  await expect
+    .poll(async () => Math.abs((await middle(label))[0] - x))
+    .toBeLessThan(4);
+  // Its name stands above or below the radio.
+  expect(Math.abs((await middle(label))[1] - y)).toBeLessThan(60);
+
+  await change(page, mesh, {
+    data: {
+      nodes: mesh.data.nodes.map((node) =>
+        node.id === "own" ? { ...node, position: null } : node,
+      ),
+    },
+  });
+  await openLegend(page);
+  await expect(center).toHaveCount(0);
+});
+
 test("shows the lines of a radio that is opened, and keeps them while one of its lines is open", async ({
   page,
 }) => {

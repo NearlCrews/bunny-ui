@@ -489,6 +489,13 @@
         drawing={renderState}
         {traffic}
         ontraffic={setTraffic}
+        onown={mode === "map" &&
+        scene.nodes.some((node) => node.own && node.position)
+          ? () => {
+              renderer?.frameOwn?.();
+              announcement = "The map shows your radios.";
+            }
+          : undefined}
         {onshowall}
         onannounce={(text) => (announcement = text)}
       />{/if}

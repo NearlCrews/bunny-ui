@@ -15,6 +15,7 @@
     drawing,
     traffic,
     ontraffic,
+    onown,
     onshowall,
     onannounce,
     onclose,
@@ -25,6 +26,8 @@
     drawing: RenderState;
     traffic: TrafficVisibility;
     ontraffic: (next: TrafficVisibility) => void;
+    /** Moves the map to the own radios, when one has a position. */
+    onown?: (() => void) | undefined;
     /** Null lets the size of the mesh decide again. */
     onshowall?: (value: boolean | null) => void;
     onannounce: (text: string) => void;
@@ -165,6 +168,15 @@
   </fieldset>{/if}
 {#if status}<p class="metadata">{status}</p>{/if}
 <div class="renderer-group-actions">
+  {#if onown}<Button
+      variant="quiet"
+      onclick={() => {
+        onown();
+        onclose();
+      }}
+    >
+      Center on my radios
+    </Button>{/if}
   {#if switches.length}<Button variant="quiet" disabled={fixed} onclick={reset}>
       Reset
     </Button>{/if}
