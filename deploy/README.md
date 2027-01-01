@@ -12,14 +12,15 @@ cd bunny-ui
 ./deploy/compose.sh up
 ```
 
-The installer pulls the published app and publisher images without a registry login, creates private setup files, starts the services, and waits until they are healthy. It prints the address, and the setup token while there is no owner account.
+The installer pulls the published app and publisher images without a registry login, creates private setup files, starts the services, and waits until they are healthy. It prints the address. While there is no owner account, it prints a link that also carries the setup token. The part after `#` stays in the browser. Before the download, it checks Docker, your right to use it, and the port, and says what is missing.
 
 | Command | What it does |
 | --- | --- |
 | `./deploy/compose.sh up` | Starts BunnyUI. The first start gets the newest release, and later ones keep the installed version |
 | `./deploy/compose.sh update` | Gets the newest release and starts it. See [Updates](#updates) |
-| `./deploy/compose.sh up --usb` | Also lets BunnyUI find radios on USB and on your network. See [Device access](#device-access) |
+| `./deploy/compose.sh up --usb` | Lets BunnyUI find radios on USB and in your network. A new installation does this without the option. See [Device access](#device-access) |
 | `./deploy/compose.sh up --bluetooth` | The same, with Bluetooth |
+| `./deploy/compose.sh up --no-usb` | Turns off the search on USB, in your network, and over Bluetooth |
 | `./deploy/compose.sh up --build` | Builds and starts this checkout instead of a release |
 | `./deploy/compose.sh down` | Stops BunnyUI, and keeps the database and private files |
 | `./deploy/compose.sh backup [DIRECTORY]` | Saves the database and its version in a new private directory, by default in your home directory |
@@ -44,7 +45,7 @@ BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory. It has 
 - **System.** Use the 64-bit version of Raspberry Pi OS, and install Docker with [Docker's steps for Debian](https://docs.docker.com/engine/install/debian/). The installer stops on a 32-bit system.
 - **Release.** Releases up to v0.1.6 are only for x86-64. Until a newer one is out, `./deploy/compose.sh up --build` builds BunnyUI on the Pi. This can take long.
 - **Memory limits.** Raspberry Pi OS turns off the memory limits of containers, and Docker then warns that it ignores them. To turn them on, add `cgroup_enable=memory` to the end of the one line in `/boot/firmware/cmdline.txt`, and restart the Pi.
-- **Radios.** `--usb` finds radios on a USB cable. It does not find a radio board on the GPIO pins.
+- **Radios.** BunnyUI finds radios on a USB cable. It does not find a radio board on the GPIO pins.
 
 ### Updates
 
@@ -206,30 +207,30 @@ Connectors have a private writable runtime directory for source locks and the me
 
 ## Device access
 
-The base Compose configuration exposes no hardware and mounts no host D-Bus socket. In **Add a connection**, use **Wi-Fi** for a radio by network address or choose **Public MQTT server**. The USB and Bluetooth choices need the device access described below.
+The base Compose configuration exposes no hardware and mounts no host D-Bus socket. The search for radios, USB, and Bluetooth need the device access described below. A new installation has all of it except Bluetooth. An installation from before keeps what it had.
 
 ### Radios that a person adds in the interface
 
-`compose.radios.yaml` lets BunnyUI [look for radios](../docs/design/features/adding-a-radio.md) and open the one that the person picks. Turn it on for an installation, or for a fixture:
+`compose.radios.yaml` lets BunnyUI [look for radios](../docs/design/features/adding-a-radio.md) and open the one that the person picks. Turn it on for an earlier installation, or for a fixture:
 
 ```sh
 ./deploy/compose.sh up --usb
 fixture_state=$(uv run --locked python deploy/fixture.py --empty --radios init)
 ```
 
-The installer remembers `--usb` and `--bluetooth` as the directories `finder` and `bluetooth` in the state directory. To turn one off, run `down`, remove its directory, and start again.
+The installer remembers the choice as the directories `finder` and `bluetooth` in the state directory. To turn everything off, run `./deploy/compose.sh up --no-usb`. This removes the finder and the right to open USB ports, also for radios that are already connected, and the file `no-usb` remembers it. `--usb` turns USB and the network on again.
 
 | Part | What it gets |
 | --- | --- |
-| Finder, a new container | The network of the host, a read-only view of `/dev` without any right to a device, and one directory that it shares with the app. No secret, database, or published port |
+| Finder, a container of its own | The network of the host, a read-only view of `/dev` without any right to a device, and one directory that it shares with the app. No secret, database, or published port. Its user ID is 65534, and not yours. With Bluetooth it is yours, because the host decides by the user who may use Bluetooth. See [what it could reach](../docs/architecture/access-model.md) |
 | Connectors | The same view of `/dev`, and two device rules, 166 and 188, which are the USB serial ports `ttyACM` and `ttyUSB` |
 | App | The directory with the socket of the finder |
 
 - **Group.** `BUNNY_UI_SERIAL_GID` is the numeric group that may use serial ports. The installer and the fixture CLI find `dialout` or `uucp`. With neither, it uses the group of the user, and USB radios then stay closed.
 - **View of `/dev`.** It is the whole directory, because a radio can be plugged in later. The file systems that are mounted inside it stay out, so the containers do not see the terminals or the shared memory of the host. This needs Docker Engine 25 or newer.
 - **Tunnel device.** Docker lets every container open `/dev/net/tun`, and a rule cannot take that away. No service has the right to administer a network, so opening it creates nothing.
-- **Console and terminals.** Docker also permits the devices 5:0, 5:1, 5:2, and 136. The open terminals are not in the view, and the first and third lead a container only to terminals of its own. The console, 5:1, is in the view. Its file belongs to root and nobody else may use it, so keep the services on the user that the fixture CLI gives them.
-- **Network search.** It sends one multicast question to the local network, only after a person picks `Wi-Fi`.
+- **Console and terminals.** Docker also permits the devices 5:0, 5:1, 5:2, and 136. The open terminals are not in the view, and the first and third lead a container only to terminals of its own. The console, 5:1, is in the view. Its file belongs to root and nobody else may use it, so never run a service as root.
+- **Network search.** It sends one multicast question to the local network, when an administrator opens **Add a connection** or searches again. It contacts no radio.
 - **Bluetooth.** `compose.bluetooth.yaml` and `compose.radios-bluetooth.yaml` add it. The installer selects them with `--bluetooth`, and needs BlueZ on the host. The fixture CLI does not select these two.
 
 `npm run test:foundation:docker` checks these limits in a container with the same rules and its own device files, and checks that the services have no access to the console. It opens no device of the computer.
