@@ -23,9 +23,13 @@ What changed for people who run BunnyUI. Each version has container images on th
 - The first `./deploy/compose.sh up` gets the newest release. Setting `BUNNY_UI_IMAGE` is no longer necessary. To build the checkout as before, use `up --build`.
 - Later starts keep the installed version, and also work without internet. `./deploy/compose.sh update` gets the newest one.
 - The installer remembers the port, the address, and the trusted proxies that you gave it. `BUNNY_UI_TRUSTED_PROXY_IPS=host` means a proxy on this computer.
-- `up --usb` and `up --bluetooth` let BunnyUI find the radios of your computer. The installer remembers the choice.
+- **Your first radio takes fewer steps.** A new installation looks for radios on USB and in your home network by itself. `up` prints a link for your account, and the next page lists the radios with a **Connect** button.
+- `up --bluetooth` adds Bluetooth, and `up --no-usb` turns the search off. The installer remembers the choice. An earlier installation gets no new access until you run `up --usb`.
+- **Add a connection** searches at once. With `--usb`, this now includes your network, and a new radio on USB connects without the question **Is this your radio?**
+- The installer says what is missing before it downloads anything: Docker, its Compose plugin, the right to use Docker, or a free port.
+- The part that looks for radios no longer runs with your user ID, unless you use Bluetooth.
 - There are now images for 64-bit ARM, next to those for x86-64. BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory, but it has not been tested on one yet.
-- `up` shows the setup token until there is an owner account, and `backup` saves the database with one command.
+- `backup` saves the database with one command.
 
 ### Updates
 

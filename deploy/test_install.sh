@@ -70,8 +70,14 @@ assert used == {sys.argv[1] == "bluetooth"}, used
 }
 mkdir "$state/finder"
 radios usb
+[[ $(stat -c %a "$state/finder") == 770 ]]
 mkdir "$state/bluetooth"
 radios bluetooth
+# The choice against radios wins over the directories.
+touch "$state/no-usb"
+services=$("$installer" config --services)
+if grep -Fxq finder <<< "$services"; then exit 1; fi
+rm "$state/no-usb"
 
 # A setting is remembered in a file that is read, and never executed.
 setting() { # NAME
@@ -129,6 +135,10 @@ if grep -nE '<<< "\$\((docker|query|"\$\{compose)' "$installer"; then exit 1; fi
 
 # An option in the wrong place must not start something else.
 refused 'Put --usb directly after up' "$installer" up --wait-timeout 5 --usb
+refused 'Put --no-usb directly after up' "$installer" up --wait-timeout 5 --no-usb
+for option in --usb --bluetooth; do
+    refused 'Use --no-usb without' "$installer" up --no-usb "$option"
+done
 
 # The state directory identifies a local database, even when the operator switches Docker contexts.
 for command in up update down backup restore ps logs exec; do
@@ -143,6 +153,7 @@ cat > "$state/bin/docker" <<'EOT'
 #!/usr/bin/env bash
 case "$1" in
     context) echo unix:///nonexistent ;;
+    compose) [[ $2 == version ]] ;;
     version) echo "$ENGINE" ;;
     ps) ;;
     pull)
@@ -156,6 +167,9 @@ case "$1" in
 esac
 EOT
 chmod +x "$state/bin/docker"
+# The port check makes one connection, so the tests need a port that is free here.
+port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+export BUNNY_UI_APP_PORT=$port
 app=registry.example/mesh/app:1 publisher=registry.example/mesh/app-publisher:1
 # Start with an engine, a missing image, a foreign image, and its processor. Check the words.
 refused_image() {
@@ -176,6 +190,115 @@ grep -Fxq "linux/amd64 $publisher" "$state/pulls"
 # A failed download on x86-64 says nothing about ARM.
 refused_image amd64 "$app" '' '' 'manifest unknown'
 if grep -Fq ARM "$state/error"; then exit 1; fi
+
+# What is missing is named before a download. This stand-in has an engine only when it is told.
+mkdir "$state/first"
+cat > "$state/first/docker" <<'EOT'
+#!/usr/bin/env bash
+echo "$*" >> "$CALLS"
+case "$*" in
+    'compose version') [[ $HAS != *no-compose* ]] ;;
+    context*) echo "unix://$SOCKET" ;;
+    version*) [[ $HAS != *no-engine* ]] && echo amd64 ;;
+    pull*) [[ $HAS != *no-download* ]] ;;
+    image*Architecture*) echo amd64 ;;
+    image*) echo sha256:0000000000000000000000000000000000000000000000000000000000000000 ;;
+    run*) mkdir -p "$BUNNY_UI_STATE_DIR/secrets"
+        echo false > "$BUNNY_UI_STATE_DIR/secrets/fixture_mode"
+        echo made-up_Token > "$BUNNY_UI_STATE_DIR/secrets/setup_token" ;;
+    *'ps --quiet app') [[ $HAS != *running* ]] || echo 0123456789ab ;;
+    'ps --all --quiet'*finder) [[ $HAS != *finder* ]] || echo ba9876543210 ;;
+    compose*'FROM auth_owner'*) if [[ $HAS == *owner* ]]; then echo 1; else echo 0; fi ;;
+    compose*' up '*database) ;;
+    compose*' up '*) [[ $HAS != *no-start* ]] ;;
+esac
+EOT
+cat > "$state/first/getent" <<'EOT'
+#!/usr/bin/env bash
+[[ $HAS != *no-group* && $2 == dialout ]] && echo dialout:x:20:
+EOT
+chmod +x "$state/first"/*
+calls="$state/calls"
+first() { # HAS OPTION...
+    local has=$1
+    shift
+    : > "$calls"
+    HAS=$has CALLS="$calls" SOCKET=${socket:-/nonexistent} PATH="$state/first:$PATH" \
+        DOCKER_CONTEXT='' DOCKER_HOST='' BUNNY_UI_STATE_DIR="$new" BUNNY_UI_IMAGE=$app "$installer" up "$@"
+}
+new="$state/new"
+before_download() { # MESSAGE HAS OPTION...
+    refused "$1" first "${@:2}"
+    if grep -q '^pull' "$calls"; then exit 1; fi
+}
+before_download 'The Compose plugin of Docker is missing. Nothing has changed. See https://docs.docker.com/' no-compose
+before_download 'Docker does not answer. Nothing has changed. To start it, run: sudo systemctl start docker' no-engine
+socket=/run/user/1000/docker.sock before_download 'run: systemctl --user start docker' no-engine
+python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$state/closed.sock"
+chmod 000 "$state/closed.sock"
+# shellcheck disable=SC2016 # The person runs this text.
+socket="$state/closed.sock" before_download 'sudo usermod -aG docker "$USER"' no-engine
+# A system without the program: only what the installer itself needs is on the path.
+mkdir "$state/none"
+for program in bash env dirname realpath sha256sum id cat stat sort mv; do
+    ln -s "$(type -P "$program")" "$state/none/$program"
+done
+refused 'Docker is not installed. See https://docs.docker.com/' env PATH="$state/none" "$installer" up
+if [[ -e $new ]]; then exit 1; fi
+
+# A port of another program is named before the download. The port of this installation is not.
+python3 - "$port" "$state/listens" <<'EOT' &
+import pathlib, socket, sys, time
+server = socket.create_server(("127.0.0.1", int(sys.argv[1])))
+pathlib.Path(sys.argv[2]).touch()
+time.sleep(60)
+EOT
+listener=$!
+until [[ -e $state/listens ]]; do sleep 0.1; done
+before_download "Port $port is taken. Run: BUNNY_UI_APP_PORT=$((port + 10)) " ''
+refused 'not get' first 'running no-download'
+kill "$listener"
+wait "$listener" || true
+rm -rf -- "$new"
+
+# The choice against radios holds from the first moment, also when the download fails.
+if first no-download --no-usb > /dev/null 2>&1; then exit 1; fi
+[[ -e $new/no-usb && ! -e $new/finder ]]
+first '' > "$state/said"
+if [[ -e $new/finder ]] || grep -Eq 'group|Bluetooth' "$state/said"; then exit 1; fi
+# The option brings them back, and its opposite also removes the running finder.
+first owner --usb > "$state/said"
+[[ ! -e $new/no-usb && -d $new/finder ]]
+grep -Fxq "BunnyUI is ready at http://127.0.0.1:$port" "$state/said"
+if grep -Fq 'setup=' "$state/said"; then exit 1; fi
+mkdir "$new/bluetooth"
+first 'owner finder' --no-usb > /dev/null
+grep -Fxq 'rm --force ba9876543210' "$calls"
+[[ -e $new/no-usb && ! -e $new/bluetooth ]]
+if grep -Fq compose.radios.yaml "$calls"; then exit 1; fi
+rm -rf -- "$new"
+
+# A new installation looks for radios, and its link carries the token.
+BUNNY_UI_PUBLIC_ORIGIN=https://mesh.example.net/ first no-group > "$state/said"
+grep -Fxq '  https://mesh.example.net/#setup=made-up_Token' "$state/said"
+grep -Fq 'no dialout or uucp group' "$state/said"
+grep -Fq compose.radios.yaml "$calls"
+[[ -d $new/finder ]]
+bluetooth_line='Is your radio on Bluetooth? Run: '
+if [[ -S /run/dbus/system_bus_socket && -n $(ls -A /sys/class/bluetooth 2>/dev/null) ]]; then
+    grep -Fq "$bluetooth_line" "$state/said"
+elif grep -Fq "$bluetooth_line" "$state/said"; then
+    exit 1
+fi
+rm -rf -- "$new"
+# An earlier installation gets no new right without a request, and no hint.
+mkdir -m 700 "$new"
+mkdir "$new/secrets"
+echo false > "$new/secrets/fixture_mode"
+first owner > "$state/said"
+if [[ -e $new/finder ]] || grep -Eq 'group|Bluetooth' "$state/said"; then exit 1; fi
+rm -rf -- "$new"
+refused 'up --no-usb' first no-start
 
 # A start that waited for another command uses the version and the settings from after the wait.
 mkdir -m 700 "$state/waiting"

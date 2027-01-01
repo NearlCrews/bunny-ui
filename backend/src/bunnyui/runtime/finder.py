@@ -26,7 +26,7 @@ from bunnyui.runtime.finder_link import (
     finder_path,
     ping,
 )
-from bunnyui.runtime.virtual_node_link import same_user
+from bunnyui.runtime.virtual_node_link import peer_user
 from bunnyui_meshtastic.identify import advertised_id
 from bunnyui_meshtastic_direct.transport import SERVICE_UUID
 from bunnyui_radio_io.search import search_bluetooth
@@ -211,14 +211,14 @@ class FinderConfig:
 
 
 class Finder:
-    def __init__(self, searches: Mapping[str, Search]) -> None:
-        self._searches = searches
+    def __init__(self, searches: Mapping[str, Search], users: frozenset[int]) -> None:
+        self._searches, self._users = searches, users
         # Two people who search at the same time share the hardware, one after the other.
         self._locks = {way: asyncio.Lock() for way in searches}
 
     async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         with suppress(OSError, ValueError, TimeoutError, asyncio.IncompleteReadError):
-            if same_user(writer):
+            if peer_user(writer) in self._users:
                 async with asyncio.timeout(REQUEST_SECONDS):
                     line = await reader.readuntil(b"\n")
                 writer.write(json.dumps(await self._answer(line)).encode() + b"\n")
@@ -246,9 +246,12 @@ class Finder:
 async def run_finder(config: FinderConfig, stop: asyncio.Event) -> None:
     path = finder_path(config.directory)
     path.unlink(missing_ok=True)
-    finder = Finder(config.searches())
+    # The app has the user of the directory. The finder can have another one with fewer rights,
+    # and then it shares only the group of the directory. Its health check has its own user.
+    users = frozenset({os.getuid(), config.directory.stat().st_uid})
+    finder = Finder(config.searches(), users)
     server = await asyncio.start_unix_server(finder.serve, str(path), limit=MAX_REQUEST_BYTES)
-    path.chmod(0o600)
+    path.chmod(0o660)
     try:
         await stop.wait()
     finally:

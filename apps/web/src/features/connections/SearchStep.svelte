@@ -3,7 +3,6 @@
   import { errorMessage } from "../../shared/api";
   import { restoreFocusToHeading } from "../../shared/focus";
   import {
-    type FoundRadio,
     type RadioAddressInput,
     type RadioSearch,
     radioSetupApi,
@@ -12,7 +11,14 @@
   import Button from "../../ui/Button.svelte";
   import PickField from "../../ui/PickField.svelte";
   import PortField from "./PortField.svelte";
-  import { lookAlike, radioDetail, radioTitle, type Way, WAYS } from "./words";
+  import {
+    addressOf,
+    lookAlike,
+    radioDetail,
+    radioTitle,
+    type Way,
+    WAYS,
+  } from "./words";
 
   let {
     way,
@@ -84,9 +90,6 @@
     }
   }
 
-  const choose = ({ transport, endpoint, port }: FoundRadio): Promise<void> =>
-    pick({ transport, endpoint, ...(transport === "tcp" ? { port } : {}) });
-
   async function useAddress(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     addressError = address.trim() ? "" : "Enter an address.";
@@ -123,7 +126,7 @@
               type="button"
               class="link-row"
               aria-busy={pending === radio.endpoint || undefined}
-              onclick={() => void choose(radio)}
+              onclick={() => void pick(addressOf(radio))}
             >
               <strong><bdi>{radioTitle(radio)}</bdi></strong>
               <span class="metadata">{radioDetail(radio)}</span>
@@ -137,8 +140,8 @@
       </p>{/if}
   {:else if result.state === "not_set_up"}
     <p>
-      This installation has no access to it. The deployment guide shows how to
-      allow it.
+      To allow it, run this in the <code>bunny-ui</code> folder:
+      <code>./deploy/compose.sh up --{way === "bluetooth" ? way : "usb"}</code>
     </p>
   {:else if result.state === "unavailable"}
     <p>Nothing was changed. Try again in a moment.</p>

@@ -48,7 +48,7 @@ Setting something up is a short conversation, never a page of options. This cove
 
 - Ask **one question on each step**, and only what BunnyUI needs. `Evidence` [GOV-QUESTION](sources.md#gov-question) [NN-WIZARD](sources.md#nn-wizard) `Owner`
 - **Look before you ask.** If BunnyUI can find a radio, a port, or an address, it shows what it found and asks whether it is right. `Guidance` [HA-DISCOVER](sources.md#ha-discover) [A-SETTINGS](sources.md#a-settings)
-- The person always confirms which radio it is. Finding a radio is not permission to use it. `Project`
+- The person always confirms which radio it is. Finding a radio is not permission to use it. For a new radio on a USB cable, `Connect` beside its name is the confirmation. `Project`
 - Name the button for what happens next, such as `Connect Harbor Light`, not `Next`. `Guidance` [A-WRITING](sources.md#a-writing)
 - **Test the connection before saving.** If it fails, return to the same step with what was entered, and say what to do. `Guidance` [HA-TEST](sources.md#ha-test) `Evidence` [NN-ERROR](sources.md#nn-error)
 - Let people go back, leave, and continue later. Never ask for the same thing twice. `Evidence` [NN-WIZARD](sources.md#nn-wizard) `Standard` [W-REDUNDANT](sources.md#w-redundant) `Guidance` [HA-ONBOARD](sources.md#ha-onboard)
@@ -79,7 +79,7 @@ Most people keep the settings that they are given, so a default is a decision th
 | Theme | The one that the device uses, light or dark | There is nothing to ask, and either theme is one press away. `Owner` |
 | Groups on the map | Radios within 48 pixels of each other. The control shows this as a distance, and it follows the scale of the map | A few clear groups at every zoom. The person can change it on the map. `Owner` |
 | Packets on the map | Off. One map button turns them on, and the browser remembers it | A map that moves by itself distracts, and a phone needs its battery. `Owner` |
-| Looking for radios | Names of USB ports when the page opens. Bluetooth and the network only after the person picks them. Nothing is opened before the person picks a radio | Reading a name disturbs nothing, and the other two reach beyond this computer. `Owner` |
+| Looking for radios | Names of USB ports and one question to the local network when the page opens. Bluetooth only after the person picks it. Nothing is opened before the person picks a radio | Most people then see their radio without a choice. The question contacts no radio, and Bluetooth needs more rights on the computer. `Owner` |
 | A radio that a person adds | It collects at once, joins the only mesh or a new one named `My mesh`, and never transmits by itself | The person has just confirmed which radio it is. |
 | A mesh over MQTT | The public server of the Meshtastic project, the channel `LongFast`, and the region that fits the time zone of the browser | It works without an account, and one field changes it. |
 | A new connection for the phone app | The first radio, the name `<radio> at home`, the first free port, the local network open, and apps may send. The page says who can connect before anything opens | A phone at home works with one button. The review names every place that can connect. |

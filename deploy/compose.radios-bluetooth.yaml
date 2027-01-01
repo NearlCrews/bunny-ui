@@ -3,6 +3,8 @@
 # The socket carries every D-Bus method that the host's policy allows this user, not only Bluetooth.
 services:
   finder:
+    # The host decides by the user who may use Bluetooth, so the finder has the one of the person.
+    user: "${BUNNY_UI_UID:?}:${BUNNY_UI_GID:?}"
     environment:
       BUNNY_UI_BLUETOOTH_ENABLED: "true"
     volumes:

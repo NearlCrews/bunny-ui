@@ -38,7 +38,7 @@ The map shows the present, and its pause button freezes it. A past period can be
 
 The [access model](../../architecture/access-model.md) defines the security rules. The interface does this:
 
-- **First run:** an instance without an owner shows only `Set up BunnyUI`. The steps are the setup token and the owner account, then `What do you want to connect?`. BunnyUI creates the first network by itself and names it after the radio. The radio can be added later, and demo data is offered as a small link.
+- **First run:** an instance without an owner shows only `Set up BunnyUI`. The installer prints a link that carries the setup token, so the steps are the owner account and then `What do you want to connect?`, which already lists the radios nearby. BunnyUI creates the first network by itself. The radio can be added later.
 - **Sign-in:** labeled fields work with password managers and allow paste. A failed sign-in does not say which field was wrong.
 - **Expired session:** a sign-in dialog opens over the current view. After sign-in, the same person returns to the same view with drafts intact.
 - **Settings > Account:** changes the password, and lists the signed-in browsers for an administrator, who can sign out each other one.
