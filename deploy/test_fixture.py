@@ -306,6 +306,7 @@ class FixtureSafetyTests(unittest.TestCase):
         self.assertNotIn("privileged", document)
         for hardening in ("read_only: true", "cap_drop: [ALL]", "no-new-privileges:true"):
             self.assertIn(hardening, finder)
+        self.assertIn('user: "65534:${BUNNY_UI_GID:?}"', finder)
         # The mounts inside /dev hold the open terminals and the shared memory of the host.
         self.assertEqual(document.count("source: /dev\n"), 2)
         self.assertEqual(document.count("recursive: disabled"), 2)
@@ -324,7 +325,7 @@ class FixtureSafetyTests(unittest.TestCase):
             overlay = str(DEPLOY / "compose.radios.yaml")
             self.assertNotIn(overlay, plain.command("up"))
             self.assertIn(overlay, load(named.directory).command("up"))
-            self.assertEqual(named.finder.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(named.finder.stat().st_mode & 0o777, 0o770)
             self.assertEqual(named.environment["BUNNY_UI_SERIAL_GID"], str(serial_group(0)))
 
     def test_the_publisher_image_contains_only_its_program(self) -> None:

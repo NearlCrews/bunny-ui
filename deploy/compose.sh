@@ -172,6 +172,8 @@ choose_publisher() {
 choose_radios() {
     [[ -d $state/finder ]] || return 0
     export BUNNY_UI_FINDER_DIR="$state/finder"
+    # The finder has another user and the same group, also in an earlier installation.
+    chmod 770 -- "$state/finder"
     # The group that may use serial ports has one of these names, depending on the system.
     local group
     group=$(getent group dialout || getent group uucp || printf '::%s' "$BUNNY_UI_GID")
