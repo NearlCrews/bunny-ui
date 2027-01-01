@@ -207,7 +207,8 @@
 }
 .message-highlighted > .message-bubble {
   outline: var(--stroke-selected) solid var(--color-selection-indicator);
-  outline-offset: var(--stroke-focusOffset);
+  /* The history clips what reaches past its edge. */
+  outline-offset: calc(-1 * var(--stroke-selected));
 }
 .message-quote {
   display: -webkit-box;
