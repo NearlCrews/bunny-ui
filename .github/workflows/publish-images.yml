@@ -13,26 +13,35 @@ concurrency:
 
 jobs:
   names:
-    name: Select versioned image names
+    name: Check the release and select its image names
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
     outputs:
       app: ${{ steps.names.outputs.app }}
       publisher: ${{ steps.names.outputs.publisher }}
+      stable: ${{ steps.names.outputs.stable }}
     steps:
-      - name: Select versioned image names
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check the release and select its image names
         id: names
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # The images for one processor add a suffix of up to 6 characters to the tag.
-          if [[ "$GITHUB_REF_TYPE" != tag || "$GITHUB_REF_NAME" == latest || ! "$GITHUB_REF_NAME" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,121}$ ]]; then
-            printf '%s\n' 'Use a versioned release tag that is valid as a Docker tag.' >&2
-            exit 1
-          fi
+          [[ "$GITHUB_REF_TYPE" == tag ]]
+          # Ask GitHub, because a repeated run keeps the event of the first one.
+          prerelease=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq .prerelease)
+          python3 deploy/release.py check "$GITHUB_REF_NAME" "$prerelease" >> "$GITHUB_OUTPUT"
           repository="${GITHUB_REPOSITORY,,}"
-          printf 'app=ghcr.io/%s:%s\n' "$repository" "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
-          printf 'publisher=ghcr.io/%s-publisher:%s\n' "$repository" "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          printf 'app=ghcr.io/%s\n' "$repository" >> "$GITHUB_OUTPUT"
+          printf 'publisher=ghcr.io/%s-publisher\n' "$repository" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build and start the ${{ matrix.architecture }} images
@@ -50,8 +59,8 @@ jobs:
       contents: read
       packages: write
     env:
-      APP_IMAGE: ${{ needs.names.outputs.app }}-${{ matrix.architecture }}
-      PUBLISHER_IMAGE: ${{ needs.names.outputs.publisher }}-${{ matrix.architecture }}
+      APP_IMAGE: ${{ needs.names.outputs.app }}:${{ github.ref_name }}-${{ matrix.architecture }}
+      PUBLISHER_IMAGE: ${{ needs.names.outputs.publisher }}:${{ github.ref_name }}-${{ matrix.architecture }}
     steps:
       - name: Check out the release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,17 +90,16 @@ jobs:
           docker push "$PUBLISHER_IMAGE"
           BUNNY_UI_IMAGE="$APP_IMAGE" ./deploy/test_start.sh --usb
 
-  publish:
-    name: Publish one tag for both processors
+  join:
+    name: Join the images for both processors under the release tag
     needs: [names, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: read
       packages: write
     env:
-      APP_IMAGE: ${{ needs.names.outputs.app }}
-      PUBLISHER_IMAGE: ${{ needs.names.outputs.publisher }}
+      APP_IMAGE: ${{ needs.names.outputs.app }}:${{ github.ref_name }}
+      PUBLISHER_IMAGE: ${{ needs.names.outputs.publisher }}:${{ github.ref_name }}
     steps:
       - name: Join the images in GitHub Container Registry
         shell: bash
@@ -108,39 +116,57 @@ jobs:
             printf -- '- %s (amd64 and arm64)\n' "$image" >> "$GITHUB_STEP_SUMMARY"
           done
 
-  # A check that a release must pass before people get it belongs between these two jobs.
-  latest:
-    name: Tag the current stable release as latest
-    needs: publish
-    if: ${{ !github.event.release.prerelease }}
+  # A check that a release must pass before people get it goes here. Then "promote" needs it too.
+  promote:
+    name: Make this release the stable one
+    needs: [names, join]
+    if: ${{ needs.names.outputs.stable == 'true' }}
     concurrency:
       group: release-images-latest
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write # To mark the release as stable.
       packages: write
+    env:
+      APP_IMAGE: ${{ needs.names.outputs.app }}
+      PUBLISHER_IMAGE: ${{ needs.names.outputs.publisher }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - name: Update both latest tags
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # Each release moves these tags only in its own run, after its own checks.
-          release_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          if [[ "$release_tag" != "$GITHUB_REF_NAME" ]]; then
-            printf 'The current stable release is %s, so this run leaves the latest tags alone.\n' "$release_tag"
-            exit 0
-          fi
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
-          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
-          images=("$repository" "${repository}-publisher")
+      - name: Compare this release with the present one
+        id: compare
+        shell: bash
+        run: |
+          # This stops if somebody deleted the release in the meantime.
+          gh release view "$GITHUB_REF_NAME" --json tagName
+          docker buildx imagetools inspect "$APP_IMAGE:latest" --format '{{json .Image}}' > "$RUNNER_TEMP/app.json"
+          docker buildx imagetools inspect "$PUBLISHER_IMAGE:latest" --format '{{json .Image}}' > "$RUNNER_TEMP/publisher.json"
+          python3 deploy/release.py compare "$GITHUB_REF_NAME" "$RUNNER_TEMP/app.json" "$RUNNER_TEMP/publisher.json" |
+            tee --append "$GITHUB_OUTPUT"
+
+      - name: Leave a newer release in place
+        if: ${{ steps.compare.outputs.promote != 'true' }}
+        shell: bash
+        run: |
+          printf 'The latest tag has a newer release, so %s stays a prerelease.\n' "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Move both latest tags, and mark the release as stable
+        if: ${{ steps.compare.outputs.promote == 'true' }}
+        shell: bash
+        run: |
           printf '%s\n' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
-
-          printf '### Latest stable images (%s)\n\n' "$release_tag" >> "$GITHUB_STEP_SUMMARY"
-          for image in "${images[@]}"; do
-            docker buildx imagetools create --prefer-index=false --tag "$image:latest" "$image:$release_tag"
-            printf -- '- %s\n' "$image:latest" >> "$GITHUB_STEP_SUMMARY"
+          # The publisher goes first, because the notice and the installer look at the app.
+          for image in "$PUBLISHER_IMAGE" "$APP_IMAGE"; do
+            docker buildx imagetools create --prefer-index=false --tag "$image:latest" "$image:$GITHUB_REF_NAME"
           done
+          gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest
+          printf '### %s is now the stable release\n' "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"

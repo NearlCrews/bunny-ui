@@ -34,7 +34,7 @@
     "build:web": "vite build --config apps/web/vite.config.ts",
     "preview:web": "vite preview --config apps/web/vite.config.ts",
     "boundaries": "uv run --locked python scripts/check_boundaries.py",
-    "test:deploy": "uv run --locked python -m unittest deploy.test_fixture deploy.test_processes",
+    "test:deploy": "uv run --locked python -m unittest deploy.test_fixture deploy.test_processes deploy.test_release",
     "verify:foundation:browser": "uv run --locked python scripts/test_foundation_browser.py",
     "test:foundation:docker": "uv run --locked python deploy/fixture.py test",
     "verify:foundation": "uv run --locked python scripts/verify_foundation.py",
