@@ -41,7 +41,7 @@ from bunnyui.storage.retention_tables import MaintenanceStateRow
 from bunnyui.storage.source_tables import SourceSettingsRow
 from sqlalchemy import event, func, select, text, update
 
-from backend.tests.analysis.desk import Desk, answer, answered, called, snapshot
+from backend.tests.analysis.desk import Desk, answer, answered, called, past_october, snapshot
 from backend.tests.analysis.test_mesh_facts import at, settings
 from backend.tests.retention.support import NODE, SOURCE
 
@@ -185,7 +185,7 @@ def test_parallel_starts_never_pass_a_budget(desk: Desk) -> None:
 
 def test_a_budget_starts_again_with_the_utc_day_and_month(desk: Desk) -> None:
     desk.limit(Budgets(MICRO, MICRO, 2 * MICRO))
-    desk.clock.now = desk.clock.now.replace(month=10, day=29, hour=23, minute=50)
+    desk.clock.now = past_october(desk.clock.now, day=29, hour=23, minute=50)
     desk.provider.replies = [answered(cost=None)]
     first = desk.finish(desk.start())
     # Nobody reported this cost, so it counts at its highest value.
@@ -806,7 +806,7 @@ def test_a_request_that_another_process_took_is_not_sent_again(desk: Desk) -> No
 
 
 def test_a_settled_cost_stays_in_its_period(desk: Desk) -> None:
-    desk.clock.now = desk.clock.now.replace(month=10, day=31, hour=23, minute=58)
+    desk.clock.now = past_october(desk.clock.now, day=31, hour=23, minute=58)
     desk.provider.replies = [answered(), called(snapshot()), answered()]
     ended, waiting = desk.finish(desk.start()), desk.start()
     assert desk.repository.standing().spending.month == MICRO + 1_000

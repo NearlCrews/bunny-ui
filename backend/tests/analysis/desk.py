@@ -62,6 +62,14 @@ class Clock:
         self.now += timedelta(**values)
 
 
+def past_october(now: datetime, *, day: int, hour: int, minute: int) -> datetime:
+    """Return an October UTC time before `now`, keeping sessions created at `now` valid."""
+    candidate = now.replace(month=10, day=day, hour=hour, minute=minute, second=0, microsecond=0)
+    if candidate > now - timedelta(days=5):
+        candidate = candidate.replace(year=candidate.year - 1)
+    return candidate
+
+
 type Answering = Callable[[dict[str, Any]], Reply | ModelError]
 
 
