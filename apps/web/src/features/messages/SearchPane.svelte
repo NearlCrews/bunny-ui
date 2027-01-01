@@ -267,7 +267,7 @@
     <div class="search-scope" role="group" aria-label="Search scope">
       <button
         type="button"
-        class={["search-scope-btn", { "is-active": search.scope === "all" }]}
+        class={["search-scope-btn", { "is-chosen": search.scope === "all" }]}
         aria-pressed={search.scope === "all"}
         onclick={() => setScope("all")}
       >
@@ -277,7 +277,7 @@
         type="button"
         class={[
           "search-scope-btn",
-          { "is-active": search.scope === "conversation" },
+          { "is-chosen": search.scope === "conversation" },
         ]}
         aria-pressed={search.scope === "conversation"}
         onclick={() => setScope("conversation")}
@@ -389,7 +389,7 @@
             type="button"
             class={[
               "search-hit",
-              { "is-selected": index === search.selectedIndex },
+              { "is-chosen": index === search.selectedIndex },
             ]}
             aria-current={index === search.selectedIndex ? "true" : undefined}
             onclick={() => searchBridge.selectHit(index)}

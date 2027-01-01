@@ -329,7 +329,7 @@
       {#each tools as tool, index (tool.kind)}
         <button
           type="button"
-          class={["message-act-btn", { "is-active": tool.active }]}
+          class={["message-act-btn", { "is-chosen": tool.active }]}
           data-tool={tool.kind}
           data-tool-index={index}
           aria-label={tool.label}

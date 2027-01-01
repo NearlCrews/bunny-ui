@@ -6,12 +6,12 @@
   import {
     byteLength,
     fitText,
+    fullWords,
     limitField,
     normalizeMessageText,
   } from "../../shared/text-limit";
   import Button from "../../ui/Button.svelte";
   import Icon from "../../ui/Icon.svelte";
-  import TextCount from "../../ui/TextCount.svelte";
   import ComposerPopover, {
     type ComposerMoreTab,
     type MentionCandidate,
@@ -56,12 +56,10 @@
     onjump?: (messageId: string) => void;
   } = $props();
 
-  const MAX_HEIGHT_PX = 168;
-  const MIN_HEIGHT_PX = 44;
-
   let formEl = $state<HTMLFormElement>();
   let textarea = $state<HTMLTextAreaElement>();
   let moreBtn = $state<HTMLButtonElement>();
+  let emojiBtn = $state<HTMLButtonElement>();
   let radioBtn = $state<HTMLButtonElement>();
   let error = $state("");
   let status = $state("");
@@ -69,16 +67,21 @@
   let moreTab = $state<ComposerMoreTab>("emoji");
   let mentionStart = $state(-1);
   let mentionFilter = $state("");
-  let popoverOpener: "more" | "radio" | "textarea" = "more";
+  let popoverOpener = $state<"more" | "emoji" | "radio" | "textarea">("more");
   let desktopFine = $state(false);
 
   const limit = $derived(senders?.max_bytes ?? 200);
   const usedBytes = $derived(byteLength(draft.text));
   const remainingBytes = $derived(Math.max(0, limit - usedBytes));
   const tooLong = $derived(usedBytes > limit);
-  const atLimit = $derived(usedBytes >= limit);
   const radio = $derived(
     senders?.senders.find((item) => item.source_id === draft.sourceId),
+  );
+  const target = $derived(
+    conversation.channel || conversationTitle(conversation),
+  );
+  const invitation = $derived(
+    conversation.kind === "channel" ? "Message everyone on " : "Message ",
   );
   const showRadioButton = $derived(
     Boolean(
@@ -101,14 +104,11 @@
     return radio.reason ? reasonLabel(radio.reason) : "";
   });
 
+  /** The field is as high as its text. The styles say the least and the most. */
   function syncHeight(): void {
     if (!textarea) return;
     textarea.style.height = "auto";
-    const next = Math.max(
-      MIN_HEIGHT_PX,
-      Math.min(textarea.scrollHeight + 2, MAX_HEIGHT_PX),
-    );
-    textarea.style.height = `${next}px`;
+    textarea.style.height = `${textarea.scrollHeight}px`;
   }
 
   onMount(() => {
@@ -161,28 +161,33 @@
   }
 
   function closePopover(restoreFocus = false): void {
-    const target = popoverOpener;
+    const opener = popoverOpener;
     openPopover = null;
     mentionStart = -1;
     mentionFilter = "";
     if (!restoreFocus) return;
     void tick().then(() => {
-      if (target === "more") moreBtn?.focus();
-      else if (target === "radio") radioBtn?.focus();
+      if (opener === "more") moreBtn?.focus();
+      else if (opener === "emoji") emojiBtn?.focus();
+      else if (opener === "radio") radioBtn?.focus();
       else textarea?.focus();
     });
   }
 
-  function togglePopover(kind: "more" | "radio"): void {
+  const opened = (kind: typeof popoverOpener): boolean =>
+    Boolean(openPopover) && popoverOpener === kind;
+
+  function togglePopover(kind: "more" | "emoji" | "radio"): void {
     if (pending) return;
-    if (openPopover === kind) {
+    if (opened(kind)) {
       closePopover(false);
       return;
     }
     popoverOpener = kind;
     mentionStart = -1;
     mentionFilter = "";
-    openPopover = kind;
+    if (kind === "emoji") moreTab = "emoji";
+    openPopover = kind === "radio" ? "radio" : "more";
   }
 
   function handleInput(field: HTMLTextAreaElement): void {
@@ -400,79 +405,92 @@
     </p>
   {/if}
 
-  <div class="messages-composer-row">
-    <button
-      bind:this={moreBtn}
-      type="button"
-      class="messages-more-btn"
-      aria-label="Insert emoji, quick reply, or mention"
-      aria-expanded={openPopover === "more"}
-      aria-controls={`${textId}-popover`}
-      data-tip="Insert emoji, quick reply, or mention"
-      disabled={!canSend || pending}
-      onclick={() => togglePopover("more")}
-    >
-      <Icon name="plus" />
-    </button>
-    <label for={textId} class="sr-only">
-      Message {conversation.kind === "channel" ? "everyone on " : ""}<bdi>
-        {conversation.channel || conversationTitle(conversation)}
-      </bdi>
-    </label>
+  <div class={["messages-frame", { "is-full": remainingBytes === 0 }]}>
+    <label for={textId} class="sr-only">{invitation}<bdi>{target}</bdi></label>
     <textarea
       bind:this={textarea}
       id={textId}
-      class={["messages-input", { "is-full": atLimit || tooLong }]}
+      class="messages-input"
       rows="1"
+      placeholder={invitation + target}
       readonly={pending}
       disabled={!canSend}
       aria-invalid={error || tooLong ? "true" : undefined}
-      aria-describedby={`${textId}-size ${textId}-blocked ${textId}-error`}
+      aria-describedby={`${textId}-size ${textId}-full ${textId}-blocked ${textId}-error`}
       value={draft.text}
       oninput={(event) => handleInput(event.currentTarget)}
       onkeydown={handleKeyDown}></textarea>
-    <Button
-      type="submit"
-      variant="primary"
-      class="messages-send-btn"
-      {pending}
-      disabled={Boolean(blocked) || tooLong}
-      data-tip={desktopFine
-        ? "Enter to send, Shift+Enter for a new line"
-        : undefined}
-    >
-      {pending ? "Sending…" : draft.replyTo ? "Send reply" : "Send"}
-    </Button>
-  </div>
-
-  <div class="messages-composer-sub">
-    {#if showRadioButton}
+    <div class="messages-composer-row">
       <button
-        bind:this={radioBtn}
+        bind:this={moreBtn}
         type="button"
-        class={["messages-radio-btn", { "is-blocked": !radio?.ready }]}
-        aria-expanded={openPopover === "radio"}
+        class="messages-icon-btn"
+        aria-label="Insert emoji, quick reply, or mention"
+        aria-expanded={opened("more")}
         aria-controls={`${textId}-popover`}
-        disabled={pending}
-        onclick={() => togglePopover("radio")}
+        data-tip="Insert emoji, quick reply, or mention"
+        disabled={!canSend || pending}
+        onclick={() => togglePopover("more")}
       >
-        <span>
-          {#if radio}
-            From <bdi>{radio.name}</bdi>{radio.over_mqtt ? " (via MQTT)" : ""}
-          {:else}
-            Previously used radio (unavailable)
-          {/if}
-        </span>
-        <Icon name="down" />
+        <Icon name="plus" />
       </button>
-    {/if}
-    <TextCount
-      id={`${textId}-size`}
-      text={draft.text}
-      {limit}
-      mode="remaining-bytes"
-    />
+      <button
+        bind:this={emojiBtn}
+        type="button"
+        class="messages-icon-btn"
+        aria-label="Insert emoji"
+        aria-expanded={opened("emoji")}
+        aria-controls={`${textId}-popover`}
+        data-tip="Insert emoji"
+        disabled={!canSend || pending}
+        onclick={() => togglePopover("emoji")}
+      >
+        <MessageIcon name="smile" />
+      </button>
+      {#if showRadioButton}
+        <button
+          bind:this={radioBtn}
+          type="button"
+          class={["messages-radio-btn", { "is-blocked": !radio?.ready }]}
+          aria-expanded={opened("radio")}
+          aria-controls={`${textId}-popover`}
+          disabled={pending}
+          onclick={() => togglePopover("radio")}
+        >
+          <span>
+            {#if radio}
+              From <bdi>{radio.name}</bdi>{radio.over_mqtt ? " (via MQTT)" : ""}
+            {:else}
+              Previously used radio (unavailable)
+            {/if}
+          </span>
+          <Icon name="down" />
+        </button>
+      {/if}
+      <!-- The field names this line as its description, so typing does not announce every number. -->
+      <p
+        id={`${textId}-size`}
+        class={["messages-byte-count", { "is-warn": remainingBytes <= 30 }]}
+      >
+        {remainingBytes} left
+      </p>
+      <Button
+        type="submit"
+        variant="primary"
+        class="messages-send-btn"
+        {pending}
+        disabled={Boolean(blocked) || tooLong}
+        data-tip={desktopFine
+          ? "Enter to send, Shift+Enter for a new line"
+          : undefined}
+      >
+        {pending ? "Sending…" : draft.replyTo ? "Send reply" : "Send"}
+      </Button>
+    </div>
   </div>
+  <p id={`${textId}-full`} class="field-error">
+    {fullWords(draft.text, limit)}
+  </p>
 
   <!-- The notice above this form says the pause, with its button. -->
   <p

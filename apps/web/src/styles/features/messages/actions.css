@@ -53,9 +53,9 @@
   min-inline-size: var(--size-controlTouch);
   min-block-size: var(--size-controlTouch);
   padding: 0 var(--space-2);
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--color-background-surface);
+  background: var(--color-background-raised);
   color: var(--color-text-primary);
   font-size: var(--typography-role-caption-size);
   font-weight: 600;
@@ -63,13 +63,7 @@
 }
 .message-act-btn:disabled {
   color: var(--color-text-disabled);
-  border-color: var(--color-border-disabled);
   cursor: default;
-}
-.message-act-btn[aria-expanded="true"],
-.message-act-btn.is-active {
-  background: var(--color-selection-surface);
-  border-color: var(--color-selection-indicator);
 }
 .message-act-btn:hover:not(:disabled) {
   background: var(--color-background-hover);
@@ -170,29 +164,24 @@
   min-inline-size: var(--size-controlTouch);
   min-block-size: var(--size-controlTouch);
   padding: 0 var(--space-3);
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid transparent;
   border-radius: var(--radius-round);
-  background: var(--color-background-surface);
+  background: var(--color-background-raised);
   color: var(--color-text-primary);
   font-size: var(--typography-role-bodySmall-size);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 .message-rx-pill.is-mine {
-  border-color: var(--color-selection-indicator);
   background: var(--color-selection-surface);
   font-weight: 600;
 }
 .message-rx-pill.is-failed {
-  border-color: var(--color-border-danger);
   color: var(--color-text-danger);
   font-weight: 600;
 }
 .message-rx-failed-label {
   font-size: var(--typography-role-caption-size);
-}
-.message-rx-pill[aria-expanded="true"] {
-  border-color: var(--color-border-focus);
 }
 .message-rx-pill:hover {
   background: var(--color-background-hover);
@@ -209,7 +198,6 @@
   inline-size: 100%;
   margin-block-start: var(--space-2);
   padding: var(--space-2);
-  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-panel);
   background: var(--color-background-raised);
 }
@@ -237,7 +225,6 @@
   cursor: default;
 }
 .message-quick-rx-btn[aria-pressed="true"] {
-  border-color: var(--color-selection-indicator);
   background: var(--color-selection-surface);
 }
 .message-quick-rx-dot {
@@ -256,8 +243,6 @@
   background: var(--color-background-hover);
 }
 .message-quick-rx-more {
-  border-style: dashed;
-  border-color: var(--color-border-control);
   color: var(--color-text-link);
 }
 .message-airtime-line {

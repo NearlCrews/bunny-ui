@@ -4,9 +4,9 @@ import {
   characterCount,
   countWords,
   fitText,
+  fullWords,
   limitField,
   normalizeMessageText,
-  remainingBytesWords,
 } from "./text-limit";
 
 /** What the browser gives after a person typed or pasted. */
@@ -69,42 +69,15 @@ describe("a text with a limit", () => {
     expect(normalizeMessageText("plain\nline")).toBe("plain\nline");
   });
 
-  it("stays quiet below half limit, shows bytes left past half, and explains at limit", () => {
-    expect(remainingBytesWords("a".repeat(99), 200)).toEqual({
-      text: "",
-      tone: "quiet",
-      tooLong: false,
-    });
-    expect(remainingBytesWords("a".repeat(100), 200)).toEqual({
-      text: "100 bytes left",
-      tone: "quiet",
-      tooLong: false,
-    });
-    expect(remainingBytesWords("a".repeat(170), 200)).toEqual({
-      text: "30 bytes left",
-      tone: "warn",
-      tooLong: false,
-    });
-    expect(remainingBytesWords("a".repeat(199), 200)).toEqual({
-      text: "1 byte left",
-      tone: "warn",
-      tooLong: false,
-    });
-    expect(remainingBytesWords("a".repeat(200), 200)).toEqual({
-      text: "Message is full. Emoji and accented letters use more bytes than plain letters.",
-      tone: "full",
-      tooLong: false,
-    });
-    expect(remainingBytesWords("a".repeat(201), 200)).toEqual({
-      text: "Message is too long. Remove 1 byte.",
-      tone: "full",
-      tooLong: true,
-    });
-    expect(remainingBytesWords("a".repeat(204), 200)).toEqual({
-      text: "Message is too long. Remove 4 bytes.",
-      tone: "full",
-      tooLong: true,
-    });
+  it("explains a full message, and says nothing before", () => {
+    expect(fullWords("a".repeat(199), 200)).toBe("");
+    expect(fullWords("é".repeat(100), 200)).toMatch(/^Message is full\./);
+    expect(fullWords("a".repeat(201), 200)).toBe(
+      "Message is too long. Remove 1 byte.",
+    );
+    expect(fullWords("a".repeat(204), 200)).toBe(
+      "Message is too long. Remove 4 bytes.",
+    );
   });
 
   it("lets nothing more into a full field, and keeps the caret", () => {

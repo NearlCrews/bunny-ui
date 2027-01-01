@@ -86,36 +86,12 @@ export function countWords(
   };
 }
 
-export type RemainingBytesTone = "quiet" | "warn" | "full";
-
-/** Quiet until past half the byte limit, then shows remaining bytes or full-field explanation. */
-export function remainingBytesWords(
-  text: string,
-  limit: number,
-  threshold = Math.floor(limit / 2),
-  warnAt = 30,
-): { text: string; tone: RemainingBytesTone; tooLong: boolean } {
-  const used = byteLength(text);
-  if (used < threshold) return { text: "", tone: "quiet", tooLong: false };
-  if (used > limit) {
-    const over = used - limit;
-    return {
-      text: `Message is too long. Remove ${over.toLocaleString("en-US")} ${over === 1 ? "byte" : "bytes"}.`,
-      tone: "full",
-      tooLong: true,
-    };
-  }
-  if (used === limit) {
-    return {
-      text: "Message is full. Emoji and accented letters use more bytes than plain letters.",
-      tone: "full",
-      tooLong: false,
-    };
-  }
-  const left = limit - used;
-  return {
-    text: `${left.toLocaleString("en-US")} ${left === 1 ? "byte" : "bytes"} left`,
-    tone: left <= warnAt ? "warn" : "quiet",
-    tooLong: false,
-  };
+/** What a person can do when a message for a radio is full, or nothing before that. */
+export function fullWords(text: string, limit: number): string {
+  const over = byteLength(text) - limit;
+  return over > 0
+    ? `Message is too long. Remove ${over.toLocaleString("en-US")} ${over === 1 ? "byte" : "bytes"}.`
+    : over === 0
+      ? "Message is full. Emoji and accented letters use more bytes than plain letters."
+      : "";
 }
