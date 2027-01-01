@@ -130,6 +130,9 @@ echo 'app=latest' > "$state/installed"
 refused "Line 1 of $state/installed" "$installer" config --quiet
 rm "$state/installed"
 
+# A command inside <<< can fail without a word, and its empty answer would look like a true one.
+if grep -nE '<<< "\$\((docker|query|"\$\{compose)' "$installer"; then exit 1; fi
+
 # An option in the wrong place must not start something else.
 refused 'Put --usb directly after up' "$installer" up --wait-timeout 5 --usb
 refused 'Put --no-usb directly after up' "$installer" up --wait-timeout 5 --no-usb
@@ -157,6 +160,8 @@ case "$1" in
         echo "$DOCKER_DEFAULT_PLATFORM $2" >> "$PULLS"
         if [[ $2 == "$MISSING" ]]; then echo 'manifest unknown' >&2; exit 1; fi
         ;;
+    volume) ;;
+    run) echo "$*" >> "$PULLS"; exit 1 ;;
     image) if [[ ${*: -1} == "$FOREIGN" ]]; then echo "$FOREIGN_ARCH"; else echo "$ENGINE"; fi ;;
     *) exit 1 ;;
 esac
@@ -294,3 +299,28 @@ first owner > "$state/said"
 if [[ -e $new/finder ]] || grep -Eq 'group|Bluetooth' "$state/said"; then exit 1; fi
 rm -rf -- "$new"
 refused 'up --no-usb' first no-start
+
+# A start that waited for another command uses the version and the settings from after the wait.
+mkdir -m 700 "$state/waiting"
+record() { # DIGIT PORT
+    local digest
+    digest=sha256:$(printf '%064d' "$1")
+    printf 'app=registry.example/app@%s\npublisher=registry.example/app-publisher@%s\n' "$digest" "$digest" > "$state/waiting/installed"
+    echo "BUNNY_UI_APP_PORT=$2" > "$state/waiting/settings"
+}
+record 1 4190
+: > "$state/pulls"
+exec 7>"$state/waiting/install.lock"
+flock 7
+(
+    exec 7>&-
+    ENGINE=amd64 MISSING='' FOREIGN='' PULLS="$state/pulls" PATH="$state/bin:$PATH" DOCKER_CONTEXT='' DOCKER_HOST='' \
+        BUNNY_UI_STATE_DIR="$state/waiting" "$installer" up > /dev/null 2>"$state/error"
+) &
+sleep 1
+if [[ -s $state/pulls ]]; then exit 1; fi
+record 2 4191
+exec 7>&-
+if wait "$!"; then exit 1; fi
+grep -Fq "registry.example/app@sha256:$(printf '%064d' 2)" "$state/pulls"
+if grep -Fq "$digest" "$state/pulls"; then exit 1; fi

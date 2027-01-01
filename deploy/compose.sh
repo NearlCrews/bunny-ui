@@ -165,7 +165,7 @@ load_settings() {
     for name in "${settings_names[@]}" BUNNY_UI_ALLOW_INSECURE_HTTP; do
         if [[ -v $name ]]; then given+=("$name=${!name}"); else again+=(-u "$name"); fi
     done
-    again+=("${given[@]}" "$deploy_dir/compose.sh")
+    again+=("${given[@]}" "$BASH" "$deploy_dir/compose.sh")
     read_values "$state/settings" settings
     for name in "${settings_names[@]}"; do
         if [[ ! -v $name ]]; then
@@ -335,13 +335,19 @@ configure() {
     find_proxy
 }
 
+# What this process read before it had the lock can be old: the settings, the version, and its own
+# script, which an update replaces. So begin again with the lock, which the new process keeps.
 lock_installation() { # [OPTION OF FLOCK]
     mkdir -p -- "$state"
     [[ -O $state && $(stat -c %a -- "$state") == 700 ]] ||
         fail 'Use a private installation directory owned by this account.'
-    # An update that runs this installer again already holds the lock.
-    [[ /proc/self/fd/9 -ef $state/install.lock ]] || exec 9>"$state/install.lock"
-    flock "$@" 9
+    if [[ /proc/self/fd/9 -ef $state/install.lock ]]; then
+        flock "$@" 9
+        return
+    fi
+    exec 9>"$state/install.lock"
+    flock "$@" 9 || return 1
+    exec "${again[@]}" "$command" "${arguments[@]}"
 }
 
 # Docker decides which images run here. The kernel can be 64-bit while the system and Docker are not.
@@ -430,11 +436,12 @@ image_name() { # REFERENCE [ID]
 
 # Note the version of the existing containers before a download or a build moves its name.
 note_running() {
-    local service container reference image name
+    local service container details reference image name
     for service in app publisher; do
         container=$(service_container "$service")
         [[ -n $container ]] || continue
-        read -r reference image <<< "$(docker inspect --format '{{.Config.Image}} {{.Image}}' "$container")"
+        details=$(docker inspect --format '{{.Config.Image}} {{.Image}}' "$container")
+        read -r reference image <<< "$details"
         name=$(image_name "$reference" "$image" 2>/dev/null) || continue
         # Another download can take the digest from an image that is still in use.
         if [[ $name == sha256:* && $reference != *-local:* && $reference != sha256:* ]]; then
@@ -497,14 +504,18 @@ is_change_due() { # FACTS
     [[ $schema != "${facts[1]}" || $evidence != "${facts[0]}|t" ]]
 }
 
-# Find the version that can read the present data.
+# Find the version that can read the present data. The one from before this command comes first,
+# because a restore has already chosen another one.
 find_version() { # SCHEMA
+    local name
     version=()
-    if [[ -n ${installed[app]:-} ]] && knows_schema "${installed[app]}" "$1"; then
-        copy_values installed version
-    elif [[ -n ${running[app]:-} ]] && knows_schema "${running[app]}" "$1"; then
-        copy_values running version
-    fi
+    for name in previous installed running; do
+        local -n known=$name
+        if [[ -n ${known[app]:-} ]] && knows_schema "${known[app]}" "$1"; then
+            copy_values "$name" version
+            return
+        fi
+    done
 }
 
 # These tables hold text that waits to be sent, and states that only matter now.
@@ -624,12 +635,13 @@ running_services() {
 # Stop everything that can use the database. Services of a newer version count too, so this
 # does not ask the Compose files.
 stop_all() {
-    local container service containers=()
+    local list container service containers=()
+    list=$(docker ps --no-trunc --filter "label=com.docker.compose.project=$BUNNY_UI_PROJECT" \
+        --format '{{.ID}} {{.Label "com.docker.compose.service"}}') || return 1
     while read -r container service; do
-        [[ $service == database ]] || containers+=("$container")
-    done <<< "$(docker ps --no-trunc --filter "label=com.docker.compose.project=$BUNNY_UI_PROJECT" \
-        --format '{{.ID}} {{.Label "com.docker.compose.service"}}')"
-    if [[ -n ${containers[*]} ]]; then
+        [[ -z $container || $service == database ]] || containers+=("$container")
+    done <<< "$list"
+    if (( ${#containers[@]} )); then
         docker stop -t 35 "${containers[@]}" > /dev/null || return 1
     fi
     remove_jobs
@@ -643,18 +655,20 @@ end_sessions() {
 
 # Whether a container is still getting ready, and none has stopped or started again.
 is_getting_ready() {
-    local container status health count ready=1
+    local list container details status health count ready=1
+    list=$(docker ps --all --quiet --filter "label=com.docker.compose.project=$BUNNY_UI_PROJECT" \
+        --filter 'label=com.docker.compose.oneoff=False') || return 1
     while read -r container; do
         [[ -n $container ]] || continue
-        read -r status count health <<< "$(docker inspect --format \
-            '{{.State.Status}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container")"
+        details=$(docker inspect --format \
+            '{{.State.Status}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container") || return 1
+        read -r status count health <<< "$details"
         case "$status $count $health" in
             exited\ * | running\ *\ healthy | 'running 0 ') ;;
             'running 0 starting' | 'running 0 unhealthy') ready=0 ;;
             *) return 1 ;;
         esac
-    done <<< "$(docker ps --all --quiet --filter "label=com.docker.compose.project=$BUNNY_UI_PROJECT" \
-        --filter 'label=com.docker.compose.oneoff=False')"
+    done <<< "$list"
     return "$ready"
 }
 
@@ -682,14 +696,17 @@ start_services() {
     up_and_wait "$@"
 }
 
-# Stop everything, and save the data before a change. If that fails, all goes on as before.
-save_before_change() {
+# Stop everything, save the data, and note the backup. So nothing is received that the backup
+# does not have. If a step fails, start what ran before, and return 1.
+stop_and_save() { # COMMAND THAT NOTES IT
     local containers
-    containers=$(running_services)
-    if stop_all && make_backup "$HOME" "$schema" && remember_backup; then return; fi
+    containers=$(running_services) || return 1
+    if stop_all && make_backup "$HOME" "$schema" && "$1"; then return; fi
     # shellcheck disable=SC2086 # One ID on each line.
-    [[ -z $containers ]] || docker start $containers > /dev/null || true
-    fail 'The backup failed, so BunnyUI did not change the database. Is the disk full?'
+    if [[ -n $containers ]] && ! docker start $containers > /dev/null; then
+        printf 'BunnyUI did not start again. To start it, run: %s up\n' "$self" >&2
+    fi
+    return 1
 }
 
 # Start the chosen version. Data never moves to a newer version without a backup.
@@ -710,7 +727,8 @@ start() {
                 { stop_all && end_sessions; } || fail "BunnyUI could not be stopped. Try again with: $self up"
             else
                 printf 'This version changes the database, so BunnyUI makes a backup first.\n'
-                save_before_change
+                stop_and_save remember_backup ||
+                    fail 'The backup failed, so BunnyUI did not change the database. Is the disk full?'
                 saved=$backup_dir
             fi
         fi
@@ -1230,8 +1248,15 @@ replace_data() { # FILE
         2>> "$state/restore.log") && grep -Fxq -- "$answer" <<< "$output"
 }
 
+# From here on, only a restore can start BunnyUI.
+note_restore() {
+    pending[source]=$source
+    [[ -z ${backup_dir:-} ]] || pending[backup]=$backup_dir
+    write_values "$state/restore-pending" pending
+}
+
 restore() { # BACKUP
-    local source dump facts wanted
+    local source dump facts wanted backup_dir=''
     source=$(realpath -e -- "$1" 2>/dev/null) || fail "There is no backup at $1."
     dump=$source
     if [[ -d $source ]]; then dump=$source/database.dump; fi
@@ -1244,6 +1269,7 @@ restore() { # BACKUP
     reject_mixed_files
     adopt_settings
     adopt_version
+    copy_values installed previous
     if [[ -d $source ]]; then use_backup_version "$source"; fi
     printf 'Restore only a file that you made. It can change everything in BunnyUI.\n'
     configure
@@ -1260,17 +1286,17 @@ restore() { # BACKUP
     grep -Fxq -- "$wanted" <<< "$facts" ||
         fail "This backup is from a newer version of BunnyUI. Nothing has changed. First run: $self update"
     # The data of an unfinished restore is not worth keeping. The first backup is.
+    schema=
     if [[ -z ${pending[source]:-} && $save_first == true ]]; then
         read_data_state || fail 'The database does not answer. Nothing has changed.'
-        if [[ -n $schema ]]; then
-            printf 'BunnyUI saves the present data first.\n'
-            make_backup "$HOME" "$schema" ||
-                fail 'The backup of the present data failed. Nothing has changed. If the database is damaged, add --no-backup after restore.'
-            pending[backup]=$backup_dir
-        fi
     fi
-    pending[source]=$source
-    write_values "$state/restore-pending" pending
+    if [[ -n $schema ]]; then
+        printf 'BunnyUI stops, and saves the present data first.\n'
+        stop_and_save note_restore ||
+            fail 'The backup of the present data failed, so the data has not changed. Is the disk full? If the database is damaged, add --no-backup after restore.'
+    else
+        note_restore || fail "Cannot write to $state. Nothing has changed."
+    fi
     rm -f -- "$state/restore.log"
     if ! { stop_all && end_sessions && replace_data "$dump" && run_job migrate && run_job restored; }; then
         [[ ! -s $state/restore.log ]] || printf 'Details are in %s\n' "$state/restore.log" >&2
