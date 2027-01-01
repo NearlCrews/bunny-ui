@@ -7,7 +7,13 @@ import type {
 import type { SendAttempt } from "./draft";
 import type { ThreadState } from "./thread";
 
-/** Bridge for search context stepping, populated by W3 SearchPane and ThreadTopStrips. */
+export interface SearchJumpTarget {
+  readonly conversationId: string;
+  readonly messageId: string;
+  readonly nonce: number;
+}
+
+/** Bridge for search context stepping between the search pane and open conversation. */
 export interface SearchBridge {
   readonly active: boolean;
   readonly highlightTerms: readonly string[];
@@ -16,10 +22,14 @@ export interface SearchBridge {
   readonly canStepPrev: boolean;
   readonly canStepNext: boolean;
   readonly matchLabel: string;
+  readonly jumpTarget?: SearchJumpTarget | null;
+  readonly paneVisible?: boolean;
   openInThread(): void;
   backToResults(): void;
   stepPrev(): void;
   stepNext(): void;
+  clearJump?(nonce: number): void;
+  pruneDeleted?(messages: readonly Message[]): void;
 }
 
 /** Per-thread permissions, sending info, and row actions shared by every row in a conversation. */

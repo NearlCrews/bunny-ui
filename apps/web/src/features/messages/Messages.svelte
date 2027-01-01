@@ -27,6 +27,7 @@
   import StorageSettings from "./StorageSettings.svelte";
   import Thread from "./Thread.svelte";
   import { ensureMessageSession, type MessageSessionHolder } from "./session";
+  import { createSearchBridge } from "./search-bridge.svelte";
   import { conversationTitle, nodeName } from "./labels";
   import { preserveRead } from "./thread";
 
@@ -67,6 +68,13 @@
   const title = $derived(
     selected ? conversationTitle(selected) : "Conversation",
   );
+  const searchBridge = createSearchBridge({
+    session: messageState,
+    conversationId: () => conversationId,
+    snapshot: () => snapshot,
+    onvisit,
+    onexpired,
+  });
 
   const refresh = new CoalescedRefresh<"all">({
     backgroundDelay: LIVE_BACKGROUND_DELAY,
@@ -104,6 +112,7 @@
       list = null;
       beforeList = undefined;
       error = "";
+      searchBridge.clear();
     }
   });
   $effect(() => {
@@ -165,20 +174,22 @@
       <section class="page-column messages-list" aria-label="Conversations">
         {#if messageState.search.open}
           <SearchPane
-            session={messageState}
             conversations={list?.conversations ?? []}
             {snapshot}
             activeConversation={selected ?? null}
-            onselect={(targetConversationId) => {
-              messageState.search.openedFromSearch = true;
-              onvisit(`/messages/${targetConversationId}`);
-            }}
-            onclose={() => {
-              messageState.search.open = false;
-            }}
+            {searchBridge}
           />
         {:else}
-          <h1 id="page-heading" tabindex="-1">Messages</h1>
+          <div class="messages-list-head">
+            <h1 id="page-heading" tabindex="-1">Messages</h1>
+            <Button
+              id="messages-search-open"
+              variant="quiet"
+              onclick={() => searchBridge.openAll()}
+            >
+              Search
+            </Button>
+          </div>
           {#if error}<p class="field-error" role="alert">{error}</p>
             <Button onclick={() => refresh.requestPriority("all")}>
               Reload conversations
@@ -226,7 +237,10 @@
               >
                 <StorageSettings
                   policies={list.policies}
-                  onchanged={() => refresh.requestPriority("all")}
+                  onchanged={() => {
+                    searchBridge.noteChanged();
+                    refresh.requestPriority("all");
+                  }}
                   {onexpired}
                 />
                 <DecodingPanel
@@ -261,10 +275,14 @@
                     .join(" and ") || "every radio that has this channel"
                 }.`
               : ""}
+            {searchBridge}
             bind:drafts={messageState.drafts}
             bind:reactions={messageState.reactions}
             onchanged={accept}
-            ondeleted={() => refresh.requestPriority("all")}
+            ondeleted={() => {
+              searchBridge.noteChanged();
+              refresh.requestPriority("all");
+            }}
             {onexpired}
           />
         {/key}
