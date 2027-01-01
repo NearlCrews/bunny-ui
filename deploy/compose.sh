@@ -834,6 +834,21 @@ stop_and_save() { # COMMAND THAT NOTES IT
     return 1
 }
 
+# An update that was to repair a version was cut off, and does not work either. The way back leads
+# to the last version that worked, so name the way to the newest data too.
+mention_newest_data() {
+    [[ $finishing == true && ${journal[stage]} == 1 && -e $state/update.first ]] || return 0
+    local way
+    if [[ -n ${journal[backup]:-} ]]; then
+        way=$(restore_command "${journal[backup]}")
+    else
+        local -A previous=()
+        read_values "$state/update.first" previous
+        way=$(start_command)
+    fi
+    printf 'To keep the newest data instead, run this, and update when a newer release exists: %s\n' "$way" >&2
+}
+
 # Start the chosen version. Data never moves to a newer version without a backup.
 start() {
     local facts saved='' reason
@@ -865,6 +880,7 @@ start() {
     # Another version was asked for, so the one of an unfinished update no longer counts.
     [[ $finishing == true || ${journal[stage]:-0} == 0 ]] || drop_journal
     if ! run_job migrate; then
+        mention_newest_data
         [[ -n $saved ]] || fail 'BunnyUI could not prepare its database. The lines above say why.'
         reason='The change of the database failed, and BunnyUI is stopped.'
         if [[ -z ${version[app]:-} ]] || ! way_back; then
@@ -874,6 +890,7 @@ start() {
     fi
     # A service that is no longer wanted goes, and its port with it.
     if ! start_services --remove-orphans "$@"; then
+        mention_newest_data
         reason='BunnyUI did not start. The lines above say why. If its port is already taken, set another one, such as BUNNY_UI_APP_PORT=4190, and start again.'
         if is_other_version && way_back; then
             reason+=" To return to the version from before, run: $back"

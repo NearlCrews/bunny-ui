@@ -764,6 +764,31 @@ part_repair() {
     is "$(days)" 41
     is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
 
+    step 'A return from a repair that is killed keeps the way to the newest data'
+    git -C "$work/checkout" reset --quiet --hard "$(commit_of 1)"
+    release 9
+    if update; then exit 1; fi
+    sql 'UPDATE message_retention SET days = 64'
+    release 10
+    kill_when grep -Fq 'BunnyUI returns to the version from before' "$work/output"
+    at_stage 1
+    [[ -e $BUNNY_UI_STATE_DIR/update.first ]]
+    refused 'BunnyUI did not start' up
+    says "restore $(<"$BUNNY_UI_STATE_DIR/last-backup")"
+    newest=$(sed -n 's/^To keep the newest data instead, .* when a newer release exists: //p' "$work/output")
+    # The version of this data is the one whose radios do not start.
+    if run_named "$newest"; then exit 1; fi
+    says 'The data is restored, but BunnyUI did not start'
+    is "$(installed app)" "$registry/bunny-ui@$(digest 9)"
+    is "$(schema)" 29990101_9
+    is "$(days)" 64
+    sign_in
+    release 11
+    update
+    settled 11 11
+    is "$(days)" 64
+    ui restore "$oldest"
+
     step 'Without an interruption, an update repairs the version at once'
     git -C "$work/checkout" reset --quiet --hard "$(commit_of 1)"
     sign_in
