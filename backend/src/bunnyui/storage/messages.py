@@ -6,7 +6,7 @@ stored, and a message that is stored later finds the deletion.
 """
 
 from collections.abc import Callable, Collection
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import uuid7
 
 from bunnyui.domain.command_routing import MAX_TEXT_BYTES
@@ -20,6 +20,7 @@ from bunnyui.domain.message_views import (
     MessageAnchor,
     MessagePage,
     MessagePolicy,
+    MessageRetention,
     MessageSearchPage,
     MessageSearchQuery,
     MessageSenders,
@@ -55,6 +56,7 @@ from bunnyui.storage.message_tables import (
     MessageInputRow,
     MessagePolicyRow,
     MessageReadRow,
+    MessageRetentionRow,
     MessageRow,
     MessageTextRow,
 )
@@ -71,6 +73,7 @@ from bunnyui.storage.source_tables import (
     SourceConfigurationRow,
 )
 from bunnyui.storage.sources import release_request
+from bunnyui.storage.summary_endings import update_summary_expiries
 from bunnyui.storage.summary_sharing import stop_sharing_schedules
 from sqlalchemy import ColumnElement, and_, delete, func, select, true, update
 from sqlalchemy.dialects.postgresql import insert
@@ -88,11 +91,13 @@ class PostgresMessageRepository:
         self, account: str, *, before: str | None = None, limit: int = MAX_CONVERSATIONS
     ) -> ConversationList:
         with self._database.session("REPEATABLE READ") as session:
-            return list_conversations(session, account, before=before, limit=limit)
+            cutoff = session.get_one(MessageRetentionRow, 1).cutoff(self._clock())
+            return list_conversations(session, account, cutoff, before=before, limit=limit)
 
     def conversation(self, conversation_id: str, account: str) -> Conversation:
         with self._database.session("REPEATABLE READ") as session:
-            return conversation_view(session, conversation_id, account)
+            cutoff = session.get_one(MessageRetentionRow, 1).cutoff(self._clock())
+            return conversation_view(session, conversation_id, account, cutoff)
 
     def page(
         self,
@@ -108,10 +113,12 @@ class PostgresMessageRepository:
         authority: CancelAuthority | None = None,
     ) -> MessagePage:
         with self._database.session("REPEATABLE READ") as session:
+            cutoff = session.get_one(MessageRetentionRow, 1).cutoff(self._clock())
             return message_page(
                 session,
                 conversation_id,
                 account,
+                cutoff,
                 before=before,
                 after=after,
                 around=around,
@@ -176,6 +183,7 @@ class PostgresMessageRepository:
                 _network(session, network_id)
             where_clauses: list[ColumnElement[bool]] = [
                 MessageRow.sequence > func.coalesce(MessageReadRow.sequence, 0),
+                MessageRow.at > session.get_one(MessageRetentionRow, 1).cutoff(self._clock()),
             ]
             if network_id is not None:
                 where_clauses.append(MessageRow.network_id == network_id)
@@ -244,7 +252,8 @@ class PostgresMessageRepository:
             if session.get(ConversationRow, conversation_id(key)) is None:
                 lock_conversation(session, key, self._clock())
                 announce_messages(session)
-            return conversation_view(session, conversation_id(key), account)
+            cutoff = session.get_one(MessageRetentionRow, 1).cutoff(self._clock())
+            return conversation_view(session, conversation_id(key), account, cutoff)
 
     # Sending
 
@@ -274,7 +283,10 @@ class PostgresMessageRepository:
             row = session.scalar(select(MessageRow).where(MessageRow.command_id == command_id))
             if row is None:
                 raise MessageError("message_not_found", 404)
-            return row.conversation_id, message_views(session, (row,), authority=authority)[0]
+            cutoff = session.get_one(MessageRetentionRow, 1).cutoff(self._clock())
+            return row.conversation_id, message_views(session, (row,), cutoff, authority=authority)[
+                0
+            ]
 
     def packet(self, conversation_id: str, message_id: str) -> int | None:
         with self._database.session() as session:
@@ -285,6 +297,40 @@ class PostgresMessageRepository:
             )
 
     # What is stored
+
+    def retention(self) -> MessageRetention:
+        with self._database.session() as session:
+            row = session.get_one(MessageRetentionRow, 1)
+            return MessageRetention(row.days, row.revision)
+
+    def store_retention(
+        self, revision: int, days: int, actor: str, request_key: str
+    ) -> MessageRetention:
+        action = "message.retention"
+        key = f"{action}:{selection_fingerprint([actor, request_key])}"
+        fingerprint = selection_fingerprint([revision, days])
+        with self._database.session() as session:
+            prior = lookup_request(
+                session, key, fingerprint, expire=release_request, clock=self._clock
+            )
+            if prior is not None:
+                return MessageRetention(int(prior["days"]), int(prior["revision"]))
+            row = session.get_one(MessageRetentionRow, 1, with_for_update=True)
+            _require_revision(row.revision, revision)
+            now = self._clock()
+            old = row.days
+            if days != old:
+                # Preserve what either limit expired, even before a sweep has run.
+                cutoff = max(row.cutoff(now), now - timedelta(days=days))
+                row.expired_through = cutoff
+                update_summary_expiries(session, now, cutoff, old, days)
+                row.days = days
+                row.revision += 1
+                record_change(session, action, "1", actor, f"{old} to {days} days", now)
+            remember_request(
+                session, key, fingerprint, {"days": days, "revision": row.revision}, now
+            )
+            return MessageRetention(days, row.revision)
 
     def store_channel(
         self,

@@ -28,9 +28,10 @@ For normal deliveries (**Handed to radio**, **Sent**, and **Delivered**), only t
 
 ### Choose what BunnyUI saves
 
-- For a channel, open **Advanced: saving and deleting messages** in its conversation. Use **Save messages** to start keeping channel text there. Channel text saving starts off.
+- For a channel, open **Advanced: saving and deleting messages** in its conversation. Channel text is saved by default. Use **Stop saving messages** if you do not want that.
 - For direct messages to or from your own radios, open **Advanced: stored messages and older packets** on the Messages list. Use **Save direct messages** for that mesh. Eligible direct messages are saved by default.
-- Saved text is kept for 30 days. Turning saving off affects future messages. The same menus let you delete text that was already stored. Existing backups can still hold previously saved text.
+- **Settings → Saved messages** shows how long BunnyUI keeps saved text. The default is 30 days, and an administrator can choose up to 90. A shorter time deletes older text for good.
+- Turning saving off affects future messages. The same menus let you delete text that was already stored. Existing backups can still hold previously saved text.
 
 Check the channel before you send. People who share a channel can receive its messages. [Message storage and delivery reference](../../backend/MESSAGES.md#sending)
 

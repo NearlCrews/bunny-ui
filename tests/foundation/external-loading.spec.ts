@@ -502,6 +502,7 @@ test("shows no empty or all-clear text in any view while its reads fail", async 
     "/settings/analysis",
     "/settings/access",
     "/settings/account/browsers",
+    "/settings/messages",
     "/settings/storage",
     "/settings/plugins",
   ]) {

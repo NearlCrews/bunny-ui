@@ -1,4 +1,4 @@
-"""Private local search over 30-day stored message text, with bounded query work."""
+"""Private local search over stored message text, with bounded query work."""
 
 from datetime import datetime
 
@@ -12,16 +12,21 @@ from bunnyui.domain.message_views import (
     MessageSearchQuery,
     UnsearchableChannel,
 )
-from bunnyui.domain.messages import TEXT_LIFETIME, ConversationKind, MessageError, TextState
+from bunnyui.domain.messages import ConversationKind, MessageError, TextState
 from bunnyui.domain.observations import Protocol
 from bunnyui.domain.sources import mesh_node_id, node_number
 from bunnyui.storage.database import sqlstate
 from bunnyui.storage.message_ingestion import native_id
 from bunnyui.storage.message_paging import decode_message_cursor, encode_message_cursor
-from bunnyui.storage.message_tables import ConversationRow, MessageRow, MessageTextRow
+from bunnyui.storage.message_tables import (
+    ConversationRow,
+    MessageRetentionRow,
+    MessageRow,
+    MessageTextRow,
+)
 from bunnyui.storage.message_views import everyone_channels, message_nodes, message_views
 from bunnyui.storage.source_tables import NodeIdentityRow, SourceConfigurationRow
-from sqlalchemy import ColumnElement, func, literal, select, text, tuple_
+from sqlalchemy import ColumnElement, func, literal, or_, select, text, tuple_
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -75,6 +80,8 @@ def _execute_search(
     *,
     authority: CancelAuthority | None,
 ) -> MessageSearchPage:
+    retention = session.get_one(MessageRetentionRow, 1)
+    cutoff = retention.cutoff(now)
     if (
         query.conversation_id is not None
         and session.get(ConversationRow, query.conversation_id) is None
@@ -130,7 +137,7 @@ def _execute_search(
         return MessageSearchPage(
             hits=(),
             next_before=None,
-            retention_days=TEXT_LIFETIME.days,
+            retention_days=retention.days,
             unsearchable_channels=unsearchable_channels,
             unsearchable_channels_truncated=unsearchable_truncated,
             missing_text_count=0,
@@ -142,7 +149,7 @@ def _execute_search(
         .where(
             *scope_filters,
             MessageRow.text_state == TextState.STORED.value,
-            MessageRow.at > now - TEXT_LIFETIME,
+            MessageRow.at > cutoff,
         )
     )
     for term in query.terms:
@@ -167,7 +174,10 @@ def _execute_search(
     missing_subq = (
         select(literal(1))
         .select_from(MessageRow)
-        .where(*scope_filters, MessageRow.text_state != TextState.STORED.value)
+        .where(
+            *scope_filters,
+            or_(MessageRow.text_state != TextState.STORED.value, MessageRow.at <= cutoff),
+        )
         .limit(MAX_MISSING_TEXT_COUNT)
         .subquery()
     )
@@ -175,7 +185,9 @@ def _execute_search(
 
     hits: tuple[MessageSearchHit, ...] = ()
     if shown:
-        rendered = message_views(session, shown, authority=authority, attach_reactions=False)
+        rendered = message_views(
+            session, shown, cutoff, authority=authority, attach_reactions=False
+        )
         conv_ids = {row.conversation_id for row in shown}
         convs = {
             row.id: row
@@ -220,7 +232,7 @@ def _execute_search(
     return MessageSearchPage(
         hits=hits,
         next_before=next_before,
-        retention_days=TEXT_LIFETIME.days,
+        retention_days=retention.days,
         unsearchable_channels=unsearchable_channels,
         unsearchable_channels_truncated=unsearchable_truncated,
         missing_text_count=missing_text_count,

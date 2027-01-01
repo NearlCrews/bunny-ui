@@ -61,7 +61,7 @@ A channel message never shows `Delivered`.
 
 ## Storage and deletion
 
-An administrator finds the storage of a channel under `Advanced: saving and deleting messages` in its conversation, and the storage of direct messages under `Advanced: stored messages and older packets` in the list. While a channel is not stored, a notice in the conversation offers it too. A review says who can read the text and for how long, before a channel starts to store it. Each deletion names what is removed, what stays, and that existing backups keep the text until they expire.
+An administrator finds the storage of a channel under `Advanced: saving and deleting messages` in its conversation, and the storage of direct messages under `Advanced: stored messages and older packets` in the list. Channels store text by default. While a channel does not, a notice in the conversation offers it. A review says who can read the text before a channel starts to store it again. [Saved messages](message-text-retention.md) in Settings sets how long text is kept. Each deletion names what is removed, what stays, and that existing backups keep the text until they expire.
 
 ## Decoding older packets
 

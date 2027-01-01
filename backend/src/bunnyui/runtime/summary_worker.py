@@ -18,6 +18,7 @@ POLL_SECONDS = 1.0
 class SummaryWorker:
     def __init__(self, database: Database, clock: Callable[[], datetime] = utc_now) -> None:
         self._database = database
+        self._clock = clock
         self._summaries = PostgresSummaries(database, clock)
         self._thread: Thread | None = None
 
@@ -46,5 +47,5 @@ class SummaryWorker:
         work = self._summaries.claim_due(CONVERSATION_SUMMARIES)
         if work is None:
             return False
-        self._summaries.prepare(work, read_conversations(self._database, work))
+        self._summaries.prepare(work, read_conversations(self._database, work, self._clock()))
         return True

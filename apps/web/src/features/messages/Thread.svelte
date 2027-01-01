@@ -323,11 +323,10 @@
           An administrator chose not to save direct messages.
         {:else if isAdmin}
           <p>
-            BunnyUI does not save what people write here unless you turn that
-            on.
+            Saving is off for this channel.
           </p>
           <Button onclick={() => (asking = "store")}>
-            Save messages for 30 days
+            Save new messages
           </Button>
         {:else}
           An administrator can choose to save the messages of this channel.

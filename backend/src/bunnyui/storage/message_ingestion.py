@@ -17,7 +17,6 @@ from bunnyui.domain.messages import (
     FILLABLE_TEXT,
     MAX_RECEPTIONS,
     MESSAGE_LIFETIME,
-    TEXT_LIFETIME,
     TEXT_PORT,
     ConversationKey,
     ConversationKind,
@@ -32,6 +31,7 @@ from bunnyui.storage.message_tables import (
     ConversationRow,
     MessageInputRow,
     MessagePolicyRow,
+    MessageRetentionRow,
     MessageRow,
     MessageTextRow,
 )
@@ -39,7 +39,7 @@ from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.position_projection import is_native_node
 from bunnyui.storage.source_tables import ChannelRow, SourceConfigurationRow, SourceHealthRow
 from bunnyui.storage.work_queue import queue_work
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -119,7 +119,7 @@ def text_enabled(
 ) -> bool:
     """Decide whether a conversation stores the text of its next message."""
     if kind == ConversationKind.CHANNEL:
-        return conversation is not None and conversation.store_text
+        return conversation is None or conversation.store_text
     return policy is None or policy.store_direct
 
 
@@ -128,6 +128,26 @@ def purged_before(
 ) -> datetime | None:
     markers = [row.purged_before for row in (policy, conversation) if row is not None]
     return max((value for value in markers if value is not None), default=None)
+
+
+def storage_state(
+    kind: ConversationKind,
+    policy: MessagePolicyRow,
+    conversation: ConversationRow | None,
+    at: datetime | None,
+    cutoff: datetime,
+    *,
+    readable: bool = True,
+) -> TextState:
+    starts = conversation.save_text_after if conversation is not None else None
+    enabled = (
+        readable
+        and text_enabled(kind, policy, conversation)
+        and (starts is None or (at is not None and at > starts))
+    )
+    return text_policy(
+        at, cutoff, enabled=enabled, purged_before=purged_before(policy, conversation)
+    )
 
 
 def admit_text(session: Session, receipt_id: str, delivery: IngestionDelivery) -> None:
@@ -142,16 +162,13 @@ def admit_text(session: Session, receipt_id: str, delivery: IngestionDelivery) -
     if key is None:
         return
     id = conversation_id(key)
-    policy = lock_policy(session, key.network_id)
+    policy, retention = lock_text_policy(session, key.network_id)
     conversation = session.get(
         ConversationRow, id, with_for_update={"read": True}, populate_existing=True
     )
     now = utc_now()
-    state = text_policy(
-        written_at(delivery.observation),
-        now,
-        enabled=text_enabled(key.kind, policy, conversation),
-        purged_before=purged_before(policy, conversation),
+    state = storage_state(
+        key.kind, policy, conversation, written_at(delivery.observation), retention.cutoff(now)
     )
     session.add(
         MessageInputRow(
@@ -166,13 +183,32 @@ def admit_text(session: Session, receipt_id: str, delivery: IngestionDelivery) -
     )
 
 
-def lock_policy(session: Session, network_id: str, *, change: bool = False) -> MessagePolicyRow:
-    """Return the policy of a network under a lock, and create it when it is missing."""
+def _ensure_policy(session: Session, network_id: str) -> None:
     session.execute(
         insert(MessagePolicyRow)
         .values(network_id=network_id, store_direct=True, revision=0)
         .on_conflict_do_nothing()
     )
+
+
+def lock_text_policy(
+    session: Session, network_id: str
+) -> tuple[MessagePolicyRow, MessageRetentionRow]:
+    """Read both policies in one query and serialize storage with policy changes."""
+    _ensure_policy(session, network_id)
+    policy, retention = session.execute(
+        select(MessagePolicyRow, MessageRetentionRow)
+        .join(MessageRetentionRow, true())
+        .where(MessagePolicyRow.network_id == network_id, MessageRetentionRow.id == 1)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    ).one()
+    return policy, retention
+
+
+def lock_policy(session: Session, network_id: str, *, change: bool = False) -> MessagePolicyRow:
+    """Return the policy of a network under a lock, and create it when it is missing."""
+    _ensure_policy(session, network_id)
     return session.scalars(
         select(MessagePolicyRow)
         .where(MessagePolicyRow.network_id == network_id)
@@ -202,7 +238,7 @@ def ensure_conversation(session: Session, key: ConversationKey, at: datetime) ->
             channel=key.channel,
             first_node_id=first,
             second_node_id=second,
-            store_text=False,
+            store_text=key.kind == ConversationKind.CHANNEL,
             revision=0,
             created_at=at,
             latest_at=None,
@@ -322,20 +358,30 @@ def _record(
     at = written or row.received_at
     if at <= now - MESSAGE_LIFETIME:
         return False
-    policy = lock_policy(session, row.network_id)
+    policy, retention = lock_text_policy(session, row.network_id)
+    cutoff = retention.cutoff(now)
     conversation = lock_conversation(session, key, at)
     assert observation.native_sender is not None
     sender = native_id(observation.native_sender)
     outgoing = sender in own_radios(session, row.network_id)
     message = _find(
-        session, row, observation, conversation.id, sender, at, now, decoded=provenance is not None
+        session,
+        row,
+        observation,
+        conversation.id,
+        sender,
+        at,
+        cutoff,
+        decoded=provenance is not None,
     )
     # Neither a later copy nor a later decoding can move the storage cutoff forward.
-    state = text_policy(
+    state = storage_state(
+        key.kind,
+        policy,
+        conversation,
         min(at, message.at) if message is not None else at,
-        now,
-        enabled=written is not None and text_enabled(key.kind, policy, conversation),
-        purged_before=purged_before(policy, conversation),
+        cutoff,
+        readable=written is not None,
     )
     if content is not None and state != TextState.STORED:
         content = replace(content, body=None)
@@ -404,7 +450,7 @@ def _find(
     conversation: str,
     sender: str,
     at: datetime,
-    now: datetime,
+    cutoff: datetime,
     *,
     decoded: bool,
 ) -> MessageRow | None:
@@ -432,7 +478,7 @@ def _find(
                         MessageRow.fingerprint == observation.fingerprint,
                     ),
                     or_(
-                        MessageRow.at <= now - TEXT_LIFETIME,
+                        MessageRow.at <= cutoff,
                         MessageRow.text_state.in_((TextState.DELETED, TextState.EXPIRED)),
                     ),
                 ),

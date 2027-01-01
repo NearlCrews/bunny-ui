@@ -113,6 +113,7 @@ def decode_conversation_cursor(token: str) -> tuple[datetime | None, str]:
 def list_conversations(
     session: Session,
     account: str,
+    cutoff: datetime,
     *,
     before: str | None = None,
     limit: int = MAX_CONVERSATIONS,
@@ -164,7 +165,11 @@ def list_conversations(
                 MessageReadRow.account_id == account,
             ),
         )
-        .where(UNREAD, MessageRow.sequence > func.coalesce(MessageReadRow.sequence, 0))
+        .where(
+            UNREAD,
+            MessageRow.at > cutoff,
+            MessageRow.sequence > func.coalesce(MessageReadRow.sequence, 0),
+        )
         .limit(MAX_UNREAD_TOTAL)
         .subquery()
     )
@@ -173,7 +178,7 @@ def list_conversations(
     return ConversationList(
         policies=tuple(policy_view(network, row) for network, row in networks),
         radios=tuple(MessageRadio(row.id, row.network_id, row.settings["name"]) for row in radios),
-        conversations=conversation_views(session, shown, account),
+        conversations=conversation_views(session, shown, account, cutoff),
         truncated=truncated,
         unread_total=unread_total,
         max_sequence=max_sequence,
@@ -274,6 +279,7 @@ def message_page(
     session: Session,
     conversation_id: str,
     account: str,
+    cutoff: datetime,
     *,
     before: str | None = None,
     after: str | None = None,
@@ -285,7 +291,7 @@ def message_page(
 ) -> MessagePage:
     if sum(item is not None for item in (before, after, around, anchor)) > 1:
         raise MessageError("invalid_page_cursor")
-    conversation = conversation_view(session, conversation_id, account)
+    conversation = conversation_view(session, conversation_id, account, cutoff)
     base_filter: tuple[ColumnElement[bool], ...] = (
         (MessageRow.conversation_id == conversation_id, MessageRow.tapback.is_(False))
         if reactions == "attached"
@@ -297,6 +303,7 @@ def message_page(
             .where(
                 MessageRow.conversation_id == conversation_id,
                 UNREAD,
+                MessageRow.at > cutoff,
                 MessageRow.sequence > conversation.read_sequence,
             )
             .order_by(MessageRow.at.asc(), MessageRow.id.asc())
@@ -392,6 +399,7 @@ def message_page(
         messages=message_views(
             session,
             shown,
+            cutoff,
             authority=authority,
             attach_reactions=reactions == "attached",
         ),

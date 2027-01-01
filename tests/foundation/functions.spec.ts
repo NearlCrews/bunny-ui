@@ -151,6 +151,7 @@ const places: Record<string, [what: string, ...names: (string | RegExp)[]][]> =
       ["a new name", "New Tailscale device name", "Add name"],
     ],
     "/settings/phone/token": [["the token", "New API access token"]],
+    "/settings/messages": [["how long text is kept", "Keep message text for"]],
     "/settings/appearance": [
       ["colors", "Match this device", "Light", "Dark"],
       ["units", "Miles and Fahrenheit", "Kilometers and Celsius"],

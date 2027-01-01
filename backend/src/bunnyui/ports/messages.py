@@ -14,6 +14,7 @@ from bunnyui.domain.message_views import (
     MessageAnchor,
     MessagePage,
     MessagePolicy,
+    MessageRetention,
     MessageSearchPage,
     MessageSearchQuery,
     MessageSenders,
@@ -36,6 +37,12 @@ class MessageRoute:
 
 
 class MessageRepository(Protocol):
+    def retention(self) -> MessageRetention: ...
+
+    def store_retention(
+        self, revision: int, days: int, actor: str, request_key: str
+    ) -> MessageRetention: ...
+
     """An account names whose read position applies. An exact retry of a change repeats nothing."""
 
     def conversations(

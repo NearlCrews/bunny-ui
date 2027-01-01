@@ -10,7 +10,8 @@ from enum import StrEnum
 
 TEXT_PORT = 1
 # Text disappears first. The metadata of a message follows the other history.
-TEXT_LIFETIME = timedelta(days=30)
+DEFAULT_TEXT_RETENTION_DAYS = 30
+TEXT_LIFETIME = timedelta(days=DEFAULT_TEXT_RETENTION_DAYS)
 MESSAGE_LIFETIME = timedelta(days=90)
 # The text of a message that waits for its reception to be projected.
 INPUT_LIFETIME = timedelta(hours=24)
@@ -84,7 +85,11 @@ class ConversationKey:
 
 
 def text_policy(
-    written_at: datetime | None, now: datetime, *, enabled: bool, purged_before: datetime | None
+    written_at: datetime | None,
+    expires_through: datetime,
+    *,
+    enabled: bool,
+    purged_before: datetime | None,
 ) -> TextState:
     """Decide how the text of a message should be stored if available.
 
@@ -95,6 +100,6 @@ def text_policy(
         return TextState.NOT_STORED
     if purged_before is not None and written_at <= purged_before:
         return TextState.DELETED
-    if written_at <= now - TEXT_LIFETIME:
+    if written_at <= expires_through:
         return TextState.EXPIRED
     return TextState.STORED if enabled else TextState.NOT_STORED

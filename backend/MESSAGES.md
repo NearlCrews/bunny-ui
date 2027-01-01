@@ -8,7 +8,7 @@ BunnyUI keeps the channel and direct messages of each Meshtastic network, sends 
 
 | Kind | Text | Default |
 | --- | --- | --- |
-| Channel | Stored after an administrator turns it on for that channel | Off |
+| Channel | Stored, with a switch for each channel | On |
 | Direct, to or from one of the direct radios | Stored, with a switch for each network | On |
 | Direct, between other nodes | Never, and no message appears | None |
 
@@ -18,10 +18,12 @@ A channel is identified by its name within a network. Two radios of one network 
 
 | Data | Kept for |
 | --- | --- |
-| Text | 30 days |
+| Text | 1 to 90 days, set for the installation. Default: 30 days |
 | Sender, time, delivery, receptions, and decoding record | 90 days |
 | Text that waits for the projector | Deleted by the transaction that classifies the message, and after 24 hours at the latest |
 | Text of a queued message whose conversation stores none | Deleted when its command is dispatched or ends |
+
+On upgrade, channels whose saving switch was never set start saving new text. Explicit choices stay in effect. The upgrade does not fill in older text.
 
 Text that is still on its way is not in backups. Stored text is. A deletion does not reach a backup that already exists.
 
@@ -34,13 +36,15 @@ Text never enters an event, a log, an export, an audit record, or the spool of a
 | `GET /api/v1/conversations` | `messages:read` | The networks with their settings, the direct radios, `unread_total` (capped at 1,000), `max_sequence`, and up to 500 conversations ordered newest-first with empty conversations last and keyset pagination via `before` and `limit`. Each conversation carries its unread count, `latest_sequence`, `peer_wrote_last`, `unread_replies_to_own`, and newest non-reaction message. A reaction is not shown there and never counts as unread |
 | `POST /api/v1/conversations` | `messages:send` and `messages:read` | Opens the direct conversation of one radio and one node. It sends nothing |
 | `GET /api/v1/conversations/{id}/messages` | `messages:read` | One page from newest to oldest, with opaque `(at, id)` cursors (`before` and `after`), jump anchors (`around` and `anchor=latest\|unread`), `first_unread_id`, `reply_preview`, and `reactions=listed\|attached` (default `listed` for older clients; `attached` counts only non-reaction messages toward `limit` and attaches reactions to their parent message) |
-| `POST /api/v1/messages/search` | `messages:read` | Searches local 30-day stored non-reaction text with literal `%`, `_`, and `\` matching, optional conversation, sender, and date filters, keyset pagination, and unsearchable channel and missing-text counts. Returns `404 conversation_not_found` for an unknown conversation |
+| `POST /api/v1/messages/search` | `messages:read` | Searches local stored non-reaction text within the configured retention window with literal `%`, `_`, and `\` matching, optional conversation, sender, and date filters, keyset pagination, and unsearchable channel and missing-text counts. Returns `404 conversation_not_found` for an unknown conversation |
 | `POST /api/v1/conversations/{id}/messages` | `messages:send` and `messages:read` | Queues a message, a reply, or a tapback. Normalizes `\r\n` and `\r` line endings to `\n` before checking |
 | `POST /api/v1/commands/{command_id}/cancel` | `messages:send` and `messages:read` for the original sender, or `radio:command` | Cancels a waiting message |
 | `GET /api/v1/conversations/{id}/senders` | `messages:send` and `messages:read` | The radios of the conversation, and why one of them cannot send |
 | `PUT /api/v1/conversations/{id}/read` | `messages:read` | Moves the read position forward |
 | `PUT /api/v1/conversations/read` | `messages:read` | Moves the read position forward across unread conversations (optionally filtered by `network_id` and bounded by `up_to_sequence`) |
 | `PUT /api/v1/conversations/{id}/storage` | `admin` and `messages:read` | Turns the text of a channel on or off |
+| `GET /api/v1/message-retention` | `messages:read` | The installation-wide number of days, revision, and edit capability |
+| `PUT /api/v1/message-retention` | `admin` and `messages:read` | Changes the retention with `days`, `revision`, and an `Idempotency-Key` header |
 | `PUT /api/v1/message-policies/{network_id}` | `admin` and `messages:read` | Turns the text of direct messages on or off |
 | `DELETE /api/v1/messages/{id}/text`, `/conversations/{id}/text`, and `/message-text` | `admin` and `messages:read` | Deletes the text of one message, one conversation, or everything |
 | `GET` and `POST /api/v1/decoding-jobs` | `admin` and `messages:read` | Lists jobs, or starts one |
@@ -48,7 +52,9 @@ Text never enters an event, a log, an export, an audit record, or the spool of a
 
 Changes of storage, deletions, and jobs are audited without any text. Turning storage off keeps the text that is already stored. Read requests take no locks, so a page already being read during a deletion can still show that text for that moment; `messages.changed` tells open views to reload, and every read started after confirmation sees the deletion.
 
-The downgrade from migration 18 refuses while stored text or a message from the browser exists, because the earlier code can read neither. Restore a backup instead.
+Shortening retention immediately hides expired text from conversations, messages, reply previews, and search. The oldest covered message also limits a conversation summary, its request payloads, and its model replies. Maintenance removes expired copies in batches. Lengthening retention applies to text that has not already expired. The audit records the old and new durations.
+
+The downgrade from migration 34 preserves stored text and refuses if the earlier code cannot honor the retention duration or the recorded expiration cutoff. The downgrade from migration 18 refuses while stored text or a message from the browser exists, because the earlier code can read neither. Restore a backup instead.
 
 Every browser session of the owner shares one read position for each conversation. An API credential has its own. Only non-reaction text that arrived live, or that a source delivered late from its spool, counts as unread. Reactions, retained, cached, imported, and decoded messages do not.
 

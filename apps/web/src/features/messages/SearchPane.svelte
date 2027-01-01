@@ -361,8 +361,9 @@
   </form>
 
   <p class="metadata search-scope-note">
-    Searches saved text on this server from the last {searchBridge.retentionDays}
-    days. Text that expired, was deleted, or arrived on channels without saving cannot
+    Searches saved text on this server{searchBridge.retentionDays
+      ? `, from the last ${pluralize(searchBridge.retentionDays, "day")}`
+      : ""}. Text that expired, was deleted, or arrived on channels without saving cannot
     be searched.
   </p>
 

@@ -24,7 +24,6 @@ from bunnyui.domain.messages import (
     MessageError,
     MessageOrigin,
     TextState,
-    text_policy,
 )
 from bunnyui.domain.observations import Protocol
 from bunnyui.domain.sources import mesh_node_id, node_number
@@ -38,10 +37,9 @@ from bunnyui.storage.command_routes import (
 from bunnyui.storage.message_ingestion import (
     announce_messages,
     lock_conversation,
-    lock_policy,
-    purged_before,
+    lock_text_policy,
+    storage_state,
     store_text,
-    text_enabled,
 )
 from bunnyui.storage.message_tables import ConversationRow, MessageRow
 from bunnyui.storage.models import RuntimeState
@@ -247,14 +245,9 @@ def add_sent_message(
             raise CommandError("radio_channel_missing", 409)
         # The packet still leaves. Without a name, its conversation is not known.
         return
-    policy = lock_policy(session, key.network_id)
+    policy, retention = lock_text_policy(session, key.network_id)
     conversation = lock_conversation(session, key, now)
-    state = text_policy(
-        now,
-        now,
-        enabled=text_enabled(key.kind, policy, conversation),
-        purged_before=purged_before(policy, conversation),
-    )
+    state = storage_state(key.kind, policy, conversation, now, retention.cutoff(now))
     row = MessageRow(
         id=str(uuid7()),
         conversation_id=conversation.id,

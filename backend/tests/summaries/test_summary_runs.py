@@ -396,7 +396,8 @@ def add_fixture_message(
 
 
 @pytest.mark.parametrize(
-    "when", ["queued", "asking", "completed", "expires", "changed", "unshared", "unstored"]
+    "when",
+    ["queued", "asking", "completed", "expires", "shortened", "changed", "unshared", "unstored"],
 )
 def test_deleting_the_message_removes_the_payload_reply_and_summary_in_the_same_transaction(
     database: Database, process_accounts: Accounts, clock: Clock, when: str
@@ -415,7 +416,9 @@ def test_deleting_the_message_removes_the_payload_reply_and_summary_in_the_same_
     clock.now += timedelta(hours=1)
     work = app.claim_due()
     assert work is not None
-    prepared = read_conversations(process_accounts.database(database.engine, Account.APP), work)
+    prepared = read_conversations(
+        process_accounts.database(database.engine, Account.APP), work, clock.now
+    )
     assert len(prepared.requests) == 1
     assert prepared.requests[0].messages == ("fictional-message",)
     assert "Three fictional packets" in prepared.requests[0].payload
@@ -442,11 +445,15 @@ def test_deleting_the_message_removes_the_payload_reply_and_summary_in_the_same_
         run = app.history(schedule.id, OWNER)[0]
         assert run.state is SummaryState.STOPPED and run.code == reason
         return
-    cost = {"queued": 0, "asking": prepared.requests[0].worst_case, "completed": 35, "expires": 35}[
-        when
-    ]
+    cost = {
+        "queued": 0,
+        "asking": prepared.requests[0].worst_case,
+        "completed": 35,
+        "expires": 35,
+        "shortened": 35,
+    }[when]
     sent = requests.next_request() if when != "queued" else None
-    if when in {"completed", "expires"}:
+    if when in {"completed", "expires", "shortened"}:
         assert sent is not None
         reply = dumps(
             {
@@ -458,7 +465,22 @@ def test_deleting_the_message_removes_the_payload_reply_and_summary_in_the_same_
         requests.record(sent, Reply({"content": reply}, cost=35))
         app.finish_conversations(work.run_id)
         assert app.history(schedule.id, OWNER)[0].state is SummaryState.COMPLETED
-    if when == "expires":
+    if when == "shortened":
+        clock.now = START + timedelta(days=8)
+        repository = PostgresMessageRepository(
+            process_accounts.database(database.engine, Account.APP), clock
+        )
+        assert repository.store_retention(0, 7, "fixture", "shorten-text").days == 7
+        assert app.history(schedule.id, OWNER)[0].state is SummaryState.EXPIRED
+        with database.session() as session:
+            run = session.get_one(SummaryRunRow, work.run_id)
+            assert run.expires_at == START + timedelta(days=7)
+            assert session.get(MessageTextRow, "fictional-message") is not None
+        assert repository.store_retention(1, 60, "fixture", "lengthen-text").days == 60
+        assert app.history(schedule.id, OWNER)[0].state is SummaryState.EXPIRED
+        with process_accounts.database(database.engine, Account.WORKER).session() as session:
+            sweep_messages(session, clock.now)
+    elif when == "expires":
         with process_accounts.database(database.engine, Account.WORKER).session() as session:
             sweep_messages(session, START + timedelta(days=30))
     else:
@@ -472,13 +494,14 @@ def test_deleting_the_message_removes_the_payload_reply_and_summary_in_the_same_
             requests.permit(sent)
         requests.record(sent, Reply({"content": "Late summary"}, cost=1))
     assert requests.next_request() is None
-    expected = SummaryState.EXPIRED if when == "expires" else SummaryState.DELETED
+    expected = SummaryState.EXPIRED if when in {"expires", "shortened"} else SummaryState.DELETED
     assert app.history(schedule.id, OWNER)[0].state is expected
     with database.session() as session:
         assert session.get(MessageTextRow, "fictional-message") is None
         assert session.scalar(select(SummaryRequestRow)) is None
         assert session.get_one(SummaryRunRow, work.run_id).result is None
-        assert read_spending(session, clock.now, SpendingPurpose.SUMMARY) == Spending(cost, cost)
+        cost_day = START + timedelta(hours=1) if when == "shortened" else clock.now
+        assert read_spending(session, cost_day, SpendingPurpose.SUMMARY) == Spending(cost, cost)
 
 
 def test_sharing_windows_exclude_the_gap_and_remain_off_until_explicitly_enabled(
@@ -664,7 +687,7 @@ def test_partial_coverage_keeps_validated_sections_and_retries_only_unsent_conve
     clock.now += timedelta(hours=1)
     work = app.claim_due()
     assert work is not None
-    prepared = read_conversations(app_db, work)
+    prepared = read_conversations(app_db, work, clock.now)
     assert len(prepared.requests) == 3
     app.prepare(work, prepared)
     sent = requests.next_request()
@@ -695,7 +718,7 @@ def test_partial_coverage_keeps_validated_sections_and_retries_only_unsent_conve
     clock.now = START + timedelta(hours=2)
     next_work = app.claim_due()
     assert next_work is not None
-    pending = read_conversations(app_db, next_work)
+    pending = read_conversations(app_db, next_work, clock.now)
     left = 1 if outcome == "waiting" else 2
     assert [request.messages for request in pending.requests] == [
         request.messages for request in prepared.requests[left:]
@@ -714,7 +737,7 @@ def test_delayed_messages_survive_an_empty_run_and_a_future_lower_sequence(
     clock.now = START + timedelta(hours=1)
     first = app.claim_due()
     assert first is not None
-    app.prepare(first, read_conversations(app_db, first))
+    app.prepare(first, read_conversations(app_db, first, clock.now))
     assert app.history(schedule, OWNER)[0].state is SummaryState.EMPTY
     add_fixture_message(
         database,
@@ -734,7 +757,7 @@ def test_delayed_messages_survive_an_empty_run_and_a_future_lower_sequence(
     clock.now += timedelta(hours=1)
     second = app.claim_due()
     assert second is not None
-    prepared = read_conversations(app_db, second)
+    prepared = read_conversations(app_db, second, clock.now)
     assert [request.messages for request in prepared.requests] == [("delayed-first",)]
     app.prepare(second, prepared)
     sent = requests.next_request()
@@ -744,7 +767,7 @@ def test_delayed_messages_survive_an_empty_run_and_a_future_lower_sequence(
     clock.now += timedelta(hours=1)
     third = app.claim_due()
     assert third is not None
-    final = read_conversations(app_db, third)
+    final = read_conversations(app_db, third, clock.now)
     assert [request.messages for request in final.requests] == [("delayed-second", "future-first")]
 
 
@@ -796,7 +819,7 @@ def test_shared_conversations_rank_before_caps_and_sample_without_losing_omissio
     clock.now += timedelta(hours=1)
     work = app.claim_due()
     assert work is not None
-    prepared = read_conversations(app_db, work)
+    prepared = read_conversations(app_db, work, clock.now)
     assert len(prepared.requests) == 6
     assert len(prepared.requests[0].messages) == 15
     assert all(
@@ -817,7 +840,7 @@ def test_only_omissions_are_incomplete_and_expired_content_leaves_history(
     clock.now += timedelta(hours=1)
     work = app.claim_due()
     assert work is not None
-    app.prepare(work, read_conversations(app_db, work))
+    app.prepare(work, read_conversations(app_db, work, clock.now))
     sent = requests.next_request()
     assert sent is not None
     requests.record(sent, ScriptedSummaryModel().send(sent.payload))
@@ -836,7 +859,7 @@ def test_only_omissions_are_incomplete_and_expired_content_leaves_history(
     add_fixture_message(database, "fictional-channel", "omitted-message", clock.now, body=None)
     skipped = app.claim_due()
     assert skipped is not None
-    app.prepare(skipped, read_conversations(app_db, skipped))
+    app.prepare(skipped, read_conversations(app_db, skipped, clock.now))
     recent = app.history(schedule, OWNER)[0]
     assert recent.state is SummaryState.INCOMPLETE and recent.not_stored == 1
 
@@ -939,7 +962,7 @@ def test_only_transmitted_outgoing_text_is_eligible(
     clock.now += timedelta(hours=1)
     work = app.claim_due()
     assert work is not None
-    prepared = read_conversations(app_db, work)
+    prepared = read_conversations(app_db, work, clock.now)
     assert [request.messages for request in prepared.requests] == [
         ("fictional-message", "message-transmitted")
     ]
@@ -992,7 +1015,7 @@ def test_channel_consent_and_coverage_use_transmission_time(
     clock.now += timedelta(hours=1)
     work = app.claim_due()
     assert work is not None
-    first = read_conversations(app_db, work)
+    first = read_conversations(app_db, work, clock.now)
     [request] = first.requests
     assert request.messages == ("fictional-message", "queued-in-gap")
     wire = loads(request.payload)
@@ -1006,7 +1029,7 @@ def test_channel_consent_and_coverage_use_transmission_time(
     clock.now += timedelta(hours=1)
     follow = app.claim_due()
     assert follow is not None
-    assert [item.messages for item in read_conversations(app_db, follow).requests] == [
+    assert [item.messages for item in read_conversations(app_db, follow, clock.now).requests] == [
         ("late-after-cutoff", "after-cutoff")
     ]
 
@@ -1069,7 +1092,7 @@ def test_direct_acknowledgment_requires_continuous_consent_since_dispatch(
     clock.now += timedelta(hours=1)
     work = app.claim_due()
     assert work is not None
-    [request] = read_conversations(app_db, work).requests
+    [request] = read_conversations(app_db, work, clock.now).requests
     assert request.messages == ("reply-before-ack", "ack-inside-consent")
     wire = loads(request.payload)
     lines = loads(wire["messages"][-1]["content"])["messages"]
@@ -1107,7 +1130,7 @@ def test_replies_and_tapbacks_describe_only_covered_messages(
     clock.now += timedelta(hours=1)
     work = app.claim_due()
     assert work is not None
-    prepared = read_conversations(app_db, work)
+    prepared = read_conversations(app_db, work, clock.now)
     [request] = prepared.requests
     wire = loads(request.payload)
     lines = loads(wire["messages"][-1]["content"])["messages"]

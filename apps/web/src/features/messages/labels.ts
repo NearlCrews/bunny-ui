@@ -95,7 +95,7 @@ const missingText: Labels = {
   not_stored: "Text not saved",
   unavailable: "Text not received",
   deleted: "Text deleted",
-  expired: "Text expired after 30 days",
+  expired: "Text expired",
 };
 
 export const textLabel = (

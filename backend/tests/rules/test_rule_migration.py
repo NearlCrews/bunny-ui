@@ -11,6 +11,7 @@ from bunnyui.storage.migrations import migrate
 from sqlalchemy import select, text
 
 from backend.tests.evidence.support import downgrade
+from backend.tests.messages.support import store_channel
 from backend.tests.rules.bench import ACTOR, SENDER, RuleBench
 from backend.tests.rules.bench import bench as bench
 from backend.tests.rules.support import policy, rule
@@ -64,6 +65,7 @@ def test_a_saved_rule_prevents_the_downgrade(bench: RuleBench) -> None:
 
 
 def test_a_stored_channel_message_prevents_the_downgrade(bench: RuleBench) -> None:
+    store_channel(bench, enabled=False)
     stored = bench.enable()
     bench.observe()
     bench.settle()

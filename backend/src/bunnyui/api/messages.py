@@ -17,11 +17,13 @@ from bunnyui.domain.message_views import (
     MessageAnchor,
     MessagePage,
     MessagePolicy,
+    MessageRetention,
     MessageSearchPage,
     MessageSenders,
     ReactionMode,
     ReadPosition,
 )
+from bunnyui.domain.messages import MESSAGE_LIFETIME
 from bunnyui.services.messages import (
     DELETE_PERMISSIONS,
     READ,
@@ -80,6 +82,11 @@ class ConversationStorageInput(Input):
 class MessagePolicyInput(Input):
     revision: Revision
     store_direct: bool
+
+
+class MessageRetentionInput(Input):
+    revision: Revision
+    days: Annotated[int, Field(ge=1, le=MESSAGE_LIFETIME.days)]
 
 
 def service(context: Context) -> MessageService:
@@ -186,6 +193,24 @@ def router(context: Context) -> APIRouter:
     ) -> Message:
         return service(context).send(
             principal, conversation_id, request_key=idempotency_key(request), **value.model_dump()
+        )
+
+    @routes.get("/message-retention", response_model=MessageRetention, openapi_extra=policy(READ))
+    def retention(principal: Annotated[Principal, Depends(reader)]) -> MessageRetention:
+        return service(context).retention(principal)
+
+    @routes.put(
+        "/message-retention",
+        response_model=MessageRetention,
+        openapi_extra=permissions_policy(STORAGE_PERMISSIONS),
+    )
+    def store_retention(
+        value: MessageRetentionInput,
+        request: Request,
+        principal: Annotated[Principal, Depends(context.require_all(STORAGE_PERMISSIONS))],
+    ) -> MessageRetention:
+        return service(context).store_retention(
+            principal, value.revision, value.days, idempotency_key(request)
         )
 
     @routes.put(

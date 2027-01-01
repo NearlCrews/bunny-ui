@@ -50,7 +50,7 @@ Milestone 6 sends no message text, and that stays true for `Ask mesh`. The owner
 
 - Sharing is off. An administrator turns it on for each channel, and for the direct messages of each network. A new channel or network is never included automatically.
 - An incoming message is shared only if it first arrived while sharing was on. Outgoing text uses the time of the radio's transmission report. If BunnyUI has only the recipient's acknowledgment, sharing must have stayed on from dispatch through that acknowledgment. Turning sharing on again does not add the gap.
-- The switch is separate from storing text. A channel whose text is not stored cannot be summarized. Channel storage is off by default, so a channel summary starts with the messages that arrive after someone turns it on.
+- The switch is separate from storing text. A channel whose text is not stored cannot be summarized. Channel storage is on by default. After someone turns it on again, a channel summary starts with the messages that arrive from then on.
 - Known names, node IDs, keys, and coordinates in the text are replaced with aliases or removed. This is not complete. People write names, places, and phone numbers in ways that no filter finds. The review before turning sharing on says this in plain words.
 - Each message is filtered and checked alone. A message that still holds a known name or identifier is left out and counted, and the run continues. The check of the complete payload stays as the last gate.
 - Other people wrote these messages and have not agreed to this. The review for direct messages says so.
@@ -163,7 +163,7 @@ These are estimates with the OpenRouter prices read on December 25, 2026: 2 USD 
 ## Storage and deletion
 
 - A conversation summary is treated as message text. It needs `messages:read`, and never enters events, logs, exports, or audit records. Backups contain stored summaries as they contain stored text.
-- A conversation summary expires when the oldest message it covers reaches 30 days. The app deletes the payload, reply, and summary text during maintenance and keeps the history of times, counts, and outcomes for 90 days.
+- A conversation summary expires when the oldest message it covers reaches the configured message text retention limit. The app deletes the payload, reply, and summary text during maintenance and keeps the history of times, counts, and outcomes for 90 days.
 - Each run stores the ID of every message whose text entered a payload. The transaction that deletes a message's text also deletes each summary, payload, and reply that names the message, cancels its active run, and drops a request that has not left. A reply that arrives later is discarded, and its cost is kept. The history shows `Deleted with its messages`, and the next run does not cover the period again.
 - That function is the one path for every deletion of text. The deletion of one node's positions and messages, which milestone 7a builds, uses it too.
 - BunnyUI cannot withdraw what a provider already received, and the deletion review says so.

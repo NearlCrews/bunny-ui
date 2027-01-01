@@ -3406,6 +3406,38 @@ export type MessageReception = {
 };
 
 /**
+ * MessageRetention
+ */
+export type MessageRetention = {
+    /**
+     * Can Edit
+     */
+    can_edit?: boolean;
+    /**
+     * Days
+     */
+    days: number;
+    /**
+     * Revision
+     */
+    revision: number;
+};
+
+/**
+ * MessageRetentionInput
+ */
+export type MessageRetentionInput = {
+    /**
+     * Days
+     */
+    days: number;
+    /**
+     * Revision
+     */
+    revision: number;
+};
+
+/**
  * MessageSearchHit
  */
 export type MessageSearchHit = {
@@ -13713,6 +13745,126 @@ export type StoreDirectApiV1MessagePoliciesNetworkIdPutResponses = {
 };
 
 export type StoreDirectApiV1MessagePoliciesNetworkIdPutResponse = StoreDirectApiV1MessagePoliciesNetworkIdPutResponses[keyof StoreDirectApiV1MessagePoliciesNetworkIdPutResponses];
+
+export type RetentionApiV1MessageRetentionGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/message-retention';
+};
+
+export type RetentionApiV1MessageRetentionGetErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type RetentionApiV1MessageRetentionGetError = RetentionApiV1MessageRetentionGetErrors[keyof RetentionApiV1MessageRetentionGetErrors];
+
+export type RetentionApiV1MessageRetentionGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: MessageRetention;
+};
+
+export type RetentionApiV1MessageRetentionGetResponse = RetentionApiV1MessageRetentionGetResponses[keyof RetentionApiV1MessageRetentionGetResponses];
+
+export type StoreRetentionApiV1MessageRetentionPutData = {
+    body: MessageRetentionInput;
+    headers: {
+        /**
+         * UUID retained for this credential and operation for 24 hours.
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/message-retention';
+};
+
+export type StoreRetentionApiV1MessageRetentionPutErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type StoreRetentionApiV1MessageRetentionPutError = StoreRetentionApiV1MessageRetentionPutErrors[keyof StoreRetentionApiV1MessageRetentionPutErrors];
+
+export type StoreRetentionApiV1MessageRetentionPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: MessageRetention;
+};
+
+export type StoreRetentionApiV1MessageRetentionPutResponse = StoreRetentionApiV1MessageRetentionPutResponses[keyof StoreRetentionApiV1MessageRetentionPutResponses];
 
 export type DeleteAllTextApiV1MessageTextDeleteData = {
     body?: never;

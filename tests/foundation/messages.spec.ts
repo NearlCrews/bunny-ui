@@ -844,7 +844,7 @@ test("names every state of a sent message and of a missing text", async ({
   await expect(
     item(page, "Fictional report 1").getByRole("button", { name: "Reply" }),
   ).toHaveCount(0);
-  await expect(history(page)).toContainText("Text expired after 30 days");
+  await expect(history(page)).toContainText("Text expired");
   await expect(item(page, "Fictional report 11")).toContainText(
     "This is the first one that arrived",
   );
@@ -881,7 +881,9 @@ test("stores and deletes text only after an administrator decides", async ({
   const store = page.getByRole("dialog", {
     name: "Save the messages of this channel?",
   });
-  await expect(store).toContainText("for 30 days");
+  await expect(store).toContainText(
+    "Everyone who can read messages here sees it.",
+  );
   await capture(page, "store-1440", false);
   await expectAccessible(page);
   await store.getByRole("button", { name: "Cancel" }).click();

@@ -45,7 +45,8 @@ export interface SearchController extends SearchBridge {
   readonly loadingMore: boolean;
   readonly hasSearched: boolean;
   readonly error: string;
-  readonly retentionDays: number;
+  /** Unknown before the first search. */
+  readonly retentionDays: number | null;
   setPaneMounted(mounted: boolean): void;
   openAll(): void;
   close(): void;
@@ -68,7 +69,7 @@ export function createSearchBridge(
   let loadingMore = $state(false);
   let hasSearched = $state(session.search.hits.length > 0);
   let error = $state("");
-  let retentionDays = $state(30);
+  let retentionDays = $state<number | null>(null);
   let visibleController: AbortController | null = null;
   let deferredRefresh = false;
   // Matches that were kept while another page was open can name text deleted since.

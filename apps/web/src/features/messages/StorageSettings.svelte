@@ -8,13 +8,16 @@
   import { type MessagePolicy, messagesApi } from "../../shared/messages-api";
   import Button from "../../ui/Button.svelte";
   import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
+  import LinkRow from "../../ui/LinkRow.svelte";
 
   let {
     policies,
+    onnavigate,
     onchanged,
     onexpired,
   }: {
     policies: readonly MessagePolicy[];
+    onnavigate: (event: MouseEvent, path: string) => void;
     /** Runs after every attempt, because a failed one may still have arrived. */
     onchanged: () => void;
     onexpired: () => void;
@@ -80,11 +83,19 @@
   }
 </script>
 
+<ul class="link-rows" aria-label="Message storage">
+  <LinkRow
+    title="Saved messages"
+    detail="How long BunnyUI keeps their text"
+    href="/settings/messages"
+    {onnavigate}
+  />
+</ul>
 <section class="page-column" aria-labelledby={id}>
   <h2 {id} tabindex="-1" bind:this={heading}>Direct messages and deletion</h2>
   <p class="field-hint">
-    BunnyUI can save the text of direct messages for 30 days. Each channel has
-    its own setting, on the page of its messages.
+    Choose whether to save direct messages. Each channel has its own switch, on
+    the page of its messages.
   </p>
   {#each policies as policy (policy.network_id)}
     <label class="messages-check">

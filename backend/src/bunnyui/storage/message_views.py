@@ -21,7 +21,13 @@ from bunnyui.domain.message_views import (
     MessageReception,
     ReplyPreview,
 )
-from bunnyui.domain.messages import ConversationKind, MessageError, MessageOrigin, TextState
+from bunnyui.domain.messages import (
+    FILLABLE_TEXT,
+    ConversationKind,
+    MessageError,
+    MessageOrigin,
+    TextState,
+)
 from bunnyui.domain.sources import mesh_node_id, node_number
 from bunnyui.storage.command_tables import CommandRow
 from bunnyui.storage.message_delivery import (
@@ -73,8 +79,14 @@ def message_nodes(session: Session, wanted: Collection[tuple[str, str]]) -> dict
     }
 
 
+def _text_state(state: str, at: datetime, cutoff: datetime) -> TextState:
+    if at <= cutoff and (state == TextState.STORED or state in FILLABLE_TEXT):
+        return TextState.EXPIRED
+    return TextState(state)
+
+
 def _newest(
-    session: Session, ids: Collection[str]
+    session: Session, ids: Collection[str], cutoff: datetime
 ) -> dict[str, tuple[str, bool, str, str | None, str]]:
     """Return the sender, direction, origin, text, and text state of the newest message of each."""
     newest = (
@@ -83,6 +95,7 @@ def _newest(
             MessageRow.sender_id,
             MessageRow.outgoing,
             MessageRow.origin,
+            MessageRow.at,
             MessageRow.text_state,
         )
         .where(MessageRow.conversation_id == ConversationRow.id, MessageRow.tapback.is_(False))
@@ -97,17 +110,20 @@ def _newest(
             newest.c.sender_id,
             newest.c.outgoing,
             newest.c.origin,
+            newest.c.at,
             MessageTextRow.body,
             newest.c.text_state,
         )
         .select_from(ConversationRow)
         .join(newest, true())
-        .outerjoin(MessageTextRow, MessageTextRow.message_id == newest.c.id)
+        .outerjoin(
+            MessageTextRow, and_(MessageTextRow.message_id == newest.c.id, newest.c.at > cutoff)
+        )
         .where(ConversationRow.id.in_(ids))
     )
     return {
-        id: (sender, outgoing, origin, body, state)
-        for id, sender, outgoing, origin, body, state in found
+        id: (sender, outgoing, origin, body, _text_state(state, at, cutoff))
+        for id, sender, outgoing, origin, at, body, state in found
     }
 
 
@@ -132,7 +148,7 @@ def everyone_channels(session: Session, networks: Collection[str]) -> set[str]:
 
 
 def _unread_replies_to_own(
-    session: Session, unread_ids: Collection[str], account: str
+    session: Session, unread_ids: Collection[str], account: str, cutoff: datetime
 ) -> dict[str, int]:
     """Count unread incoming replies to own messages per conversation, in a fixed order."""
     if not unread_ids:
@@ -155,6 +171,7 @@ def _unread_replies_to_own(
         .where(
             MessageRow.conversation_id.in_(unread_ids),
             UNREAD,
+            MessageRow.at > cutoff,
             MessageRow.outgoing.is_(False),
             MessageRow.reply_to.is_not(None),
             MessageRow.sequence > position,
@@ -171,7 +188,7 @@ def _unread_replies_to_own(
     )
     if not reply_rows:
         return {}
-    parents = _answered_candidates(session, reply_rows)
+    parents = _answered_candidates(session, reply_rows, cutoff)
     counts: dict[str, int] = {}
     for row in reply_rows:
         parent = parents.get(row.id)
@@ -183,7 +200,7 @@ def _unread_replies_to_own(
 
 
 def conversation_views(
-    session: Session, rows: Iterable[ConversationRow], account: str
+    session: Session, rows: Iterable[ConversationRow], account: str, cutoff: datetime
 ) -> tuple[Conversation, ...]:
     rows = tuple(rows)
     if not rows:
@@ -204,7 +221,7 @@ def conversation_views(
         )
         for row in rows
     }
-    newest = _newest(session, ids)
+    newest = _newest(session, ids, cutoff)
     nodes = message_nodes(
         session,
         {
@@ -220,7 +237,10 @@ def conversation_views(
     waiting = (
         select(MessageRow.id)
         .where(
-            MessageRow.conversation_id == ConversationRow.id, UNREAD, MessageRow.sequence > position
+            MessageRow.conversation_id == ConversationRow.id,
+            UNREAD,
+            MessageRow.at > cutoff,
+            MessageRow.sequence > position,
         )
         .limit(MAX_UNREAD)
         .correlate(ConversationRow, MessageReadRow)
@@ -255,7 +275,7 @@ def conversation_views(
         )
     }
     unread_ids = [cid for cid, (_, count) in facts.items() if count > 0]
-    replies_to_own = _unread_replies_to_own(session, unread_ids, account)
+    replies_to_own = _unread_replies_to_own(session, unread_ids, account, cutoff)
     latest = {
         row.id: MessagePreview(
             nodes[mesh_node_id(row.network_id, node_number(sender))],
@@ -301,11 +321,13 @@ def conversation_views(
     return tuple(result)
 
 
-def conversation_view(session: Session, conversation_id: str, account: str) -> Conversation:
+def conversation_view(
+    session: Session, conversation_id: str, account: str, cutoff: datetime
+) -> Conversation:
     row = session.get(ConversationRow, conversation_id)
     if row is None:
         raise MessageError("conversation_not_found", 404)
-    return conversation_views(session, (row,), account)[0]
+    return conversation_views(session, (row,), account, cutoff)[0]
 
 
 @dataclass(frozen=True)
@@ -338,7 +360,7 @@ def resolve_parent_id(
 
 
 def _answered_candidates(
-    session: Session, rows: Collection[MessageRow]
+    session: Session, rows: Collection[MessageRow], cutoff: datetime
 ) -> dict[str, _ParentCandidate]:
     """Resolve the parent message of each reply, filtered by conversation in SQL."""
     keys = {
@@ -365,6 +387,7 @@ def _answered_candidates(
             and_(
                 MessageTextRow.message_id == MessageRow.id,
                 MessageRow.text_state == TextState.STORED.value,
+                MessageRow.at > cutoff,
             ),
         )
         .where(
@@ -387,8 +410,8 @@ def _answered_candidates(
             packet_id=item.packet_id,
             at=item.at.astimezone(UTC),
             outgoing=item.outgoing,
-            text_state=item.text_state,
-            body=item.body if item.text_state == TextState.STORED.value else None,
+            text_state=_text_state(item.text_state, item.at, cutoff),
+            body=item.body,
         )
         by_key.setdefault((item.network_id, item.conversation_id, item.packet_id), []).append(
             candidate
@@ -467,6 +490,7 @@ def _attached_reactions(
 def message_views(
     session: Session,
     rows: Collection[MessageRow],
+    cutoff: datetime,
     *,
     authority: CancelAuthority | None = None,
     attach_reactions: bool = False,
@@ -476,13 +500,13 @@ def message_views(
     reactions_by_parent = _attached_reactions(session, rows) if attach_reactions else {}
     reaction_rows = [tap for bucket in reactions_by_parent.values() for tap in bucket]
     all_rows = [*rows, *reaction_rows]
-    answered = _answered_candidates(session, rows)
+    answered = _answered_candidates(session, rows, cutoff)
 
     texts = {
         id: body
         for id, body in session.execute(
             select(MessageTextRow.message_id, MessageTextRow.body).where(
-                MessageTextRow.message_id.in_([row.id for row in all_rows])
+                MessageTextRow.message_id.in_([row.id for row in all_rows if row.at > cutoff])
             )
         )
     }
@@ -529,7 +553,7 @@ def message_views(
     nodes = message_nodes(session, wanted_nodes)
 
     def _build_reaction(row: MessageRow) -> MessageReaction:
-        state = TextState(row.text_state)
+        state = _text_state(row.text_state, row.at, cutoff)
         return MessageReaction(
             id=row.id,
             sequence=row.sequence,
@@ -572,7 +596,7 @@ def message_views(
     result: list[Message] = []
     for row in rows:
         parent = answered.get(row.id)
-        state = TextState(row.text_state)
+        state = _text_state(row.text_state, row.at, cutoff)
         result.append(
             Message(
                 id=row.id,

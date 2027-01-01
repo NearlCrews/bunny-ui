@@ -130,7 +130,7 @@ def test_the_list_shows_the_newest_message_of_each_conversation(api: Api) -> Non
     api.bench.introduce(SENDER)
     hear(api.bench)
     latest = api.conversation(CHANNEL_ID)["latest"]
-    assert (latest["text"], latest["text_state"]) == (None, "not_stored")
+    assert (latest["text"], latest["text_state"]) == (SENTINEL, "stored")
     store_channel(api.bench)
     hear(api.bench, packet_id=9002, body="the newest")
     # A reaction is no message to read in a list.
@@ -228,6 +228,7 @@ def test_parallel_devices_keep_the_furthest_read_position(api: Api) -> None:
 
 
 def test_only_messages_that_can_be_read_count_as_unread(api: Api) -> None:
+    store_channel(api.bench, enabled=False)
     hear(api.bench)
     assert api.conversation(CHANNEL_ID)["unread"] == 0
     store_channel(api.bench)
@@ -241,15 +242,15 @@ def test_only_messages_that_can_be_read_count_as_unread(api: Api) -> None:
 def test_an_administrator_chooses_what_a_channel_stores(api: Api) -> None:
     hear(api.bench)
     path = f"/conversations/{CHANNEL_ID}/storage"
-    assert api.conversation(CHANNEL_ID)["stores_text"] is False
-    saved = api.call("PUT", path, {"revision": 0, "stores_text": True}, key=(key := str(uuid4())))
-    assert (saved.json()["stores_text"], saved.json()["revision"]) == (True, 1)
-    repeated = api.call("PUT", path, {"revision": 0, "stores_text": True}, key=key)
+    assert api.conversation(CHANNEL_ID)["stores_text"] is True
+    saved = api.call("PUT", path, {"revision": 0, "stores_text": False}, key=(key := str(uuid4())))
+    assert (saved.json()["stores_text"], saved.json()["revision"]) == (False, 1)
+    repeated = api.call("PUT", path, {"revision": 0, "stores_text": False}, key=key)
     assert repeated.json() == saved.json()
-    stale = api.call("PUT", path, {"revision": 0, "stores_text": False})
+    stale = api.call("PUT", path, {"revision": 0, "stores_text": True})
     assert (stale.status_code, stale.json()["code"]) == (409, "revision_conflict")
     hear(api.bench, packet_id=9002)
-    assert api.texts(CHANNEL_ID) == [SENTINEL, None]
+    assert api.texts(CHANNEL_ID) == [None, SENTINEL]
 
 
 def test_a_network_can_stop_storing_direct_messages(api: Api) -> None:
@@ -312,7 +313,10 @@ def test_known_channels_appear_before_their_first_message(api: Api) -> None:
     MessageWorker(wall_clock=api.bench.clock).run_if_due(api.bench.projector)
     found = api.get("/conversations")["conversations"]
     assert {item["channel"] for item in found} >= {"LongFast", "Fictional"}
-    assert all(item["latest_at"] is None and not item["stores_text"] for item in found)
+    assert all(
+        item["latest_at"] is None and item["stores_text"] and item["revision"] == 0
+        for item in found
+    )
 
 
 def test_a_direct_conversation_opens_before_its_first_message(api: Api) -> None:
@@ -974,4 +978,4 @@ def test_search_excludes_deleted_expired_unsaved_and_tapback_immediately(api: Ap
     after_del = api.call("POST", "/messages/search", {"query": "lantern"})
     assert after_del.status_code == 200
     assert after_del.json()["hits"] == []
-    assert after_del.json()["missing_text_count"] == 1
+    assert after_del.json()["missing_text_count"] == 2

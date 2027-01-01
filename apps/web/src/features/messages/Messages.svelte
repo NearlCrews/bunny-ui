@@ -382,6 +382,7 @@
             >
               <StorageSettings
                 policies={list.policies}
+                {onnavigate}
                 onchanged={() => {
                   searchBridge.noteChanged();
                   refresh.requestPriority("all");
