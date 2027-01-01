@@ -848,3 +848,54 @@ test("separates failed own reactions as Not sent so they can be retried, and cap
     "Type part of a name after @",
   );
 });
+
+test.describe("on a touch tablet", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 1200, height: 660 },
+  });
+
+  test("opens the actions and the details of the newest message where they can be seen", async ({
+    page,
+  }) => {
+    const service = new MessageService();
+    service.messages[CHANNEL]?.push(
+      message(61, {
+        sender: radio,
+        outgoing: true,
+        origin: "web",
+        text: "Fictional greeting",
+        receptions: [],
+        delivery: delivery({ state: "dispatched" }),
+      }),
+    );
+    await openConversation(page, service, CHANNEL);
+    const newest = history(page)
+      .getByRole("listitem")
+      .filter({ hasText: "Fictional greeting" });
+    await expect(newest).toBeInViewport({ ratio: 1 });
+    await expect(newest.locator("summary")).toHaveCount(0);
+    const time = newest.locator(".message-time");
+    const left = async (): Promise<number> =>
+      Math.round((await time.boundingBox())?.x ?? 0);
+    const start = await left();
+
+    await newest.getByRole("button", { name: /^Actions for message/ }).tap();
+    await expect(newest.getByRole("toolbar")).toBeInViewport({ ratio: 1 });
+    await newest.getByRole("button", { name: "Details", exact: true }).tap();
+    const details = newest.getByRole("region", { name: "Message details" });
+    // Details can be taller than the list, so they start where they can be seen.
+    await expect(
+      details.getByRole("button", { name: "Close details" }),
+    ).toBeInViewport({ ratio: 1 });
+    await expect(time).toBeInViewport({ ratio: 1 });
+    expect(await left()).toBe(start);
+
+    await details.getByRole("button", { name: "Close details" }).tap();
+    await newest.getByRole("button", { name: "React", exact: true }).tap();
+    await expect(
+      newest.getByRole("button", { name: "Thumbs up" }),
+    ).toBeInViewport({ ratio: 1 });
+  });
+});

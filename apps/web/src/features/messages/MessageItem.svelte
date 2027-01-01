@@ -220,6 +220,13 @@
     }
   }
 
+  /** What a press opens under the newest message would otherwise be below the visible part. */
+  async function revealGrowth(row: HTMLElement): Promise<void> {
+    const height = row.offsetHeight;
+    await tick();
+    if (row.offsetHeight > height) row.scrollIntoView({ block: "nearest" });
+  }
+
   function closeDetails(): void {
     detailsOpen = false;
     focusTool("details");
@@ -241,9 +248,11 @@
   {/if}
 {/snippet}
 
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (only follows what the controls inside do) -->
 <li
   id={`msg-${message.id}`}
   tabindex="-1"
+  onclick={(event) => void revealGrowth(event.currentTarget)}
   class={[
     "message",
     {

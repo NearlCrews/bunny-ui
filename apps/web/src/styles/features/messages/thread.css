@@ -38,6 +38,12 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* In a long conversation the touch scroll mark is a speck that looks like a control. */
+@media (pointer: coarse) {
+  .messages-scroll {
+    scrollbar-width: none;
+  }
+}
 .messages-below {
   gap: var(--space-3);
 }
