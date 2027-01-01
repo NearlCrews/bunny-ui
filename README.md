@@ -8,7 +8,7 @@ BunnyUI is a self-hosted map, message center, and activity dashboard for Meshtas
 
 ## Run BunnyUI
 
-You need a 64-bit Linux computer, Git, [Docker Engine, and the Compose plugin](https://docs.docker.com/engine/install/). Your radio needs Meshtastic 2.8 or newer. BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory. It has not been tested on one yet, so [tell us how it went](https://github.com/NearlCrews/bunny-ui/issues).
+You need a 64-bit Linux computer, Git, [Docker Engine, and the Compose plugin](https://docs.docker.com/engine/install/). A Meshtastic radio needs version 2.8 or newer. BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory. It has not been tested on one yet, so [tell us how it went](https://github.com/NearlCrews/bunny-ui/issues).
 
 ```sh
 git clone --depth 1 https://github.com/NearlCrews/bunny-ui.git
@@ -66,7 +66,7 @@ The mesh in these pictures is fictional.
 
 - **Scheduled summaries** for mesh health and conversations you opt in to summarize.
 - **Phone notifications** when a summary is ready, from an installable web app.
-- **Easier self-hosting** with scheduled backups, visible backup status, and a way back after an update.
+- **Easier self-hosting** with scheduled backups and visible backup status.
 - **[Node management](docs/plans/node-management/README.md)** starts with the [radio fleet](docs/user-guide/radio-management.md). The name, display timeout, modem preset, and restart work on the first [tested radio](docs/plans/node-management/implementation.md#tested-radios), and names also work over the mesh. Next come more radios, more settings, and MeshCore administration.
 
 ## Documentation and contributions

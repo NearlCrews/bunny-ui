@@ -1,6 +1,6 @@
 # Install BunnyUI and connect your mesh
 
-You need a 64-bit Linux computer, Git, [Docker Engine, and the Compose plugin](https://docs.docker.com/engine/install/). Your radio needs Meshtastic 2.8 or newer. Use an account that can run `docker` without `sudo`.
+You need a 64-bit Linux computer, Git, [Docker Engine, and the Compose plugin](https://docs.docker.com/engine/install/). A Meshtastic radio needs version 2.8 or newer. Use an account that can run `docker` without `sudo`.
 
 BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory. It has not been tested on one yet, so [tell us how it went](https://github.com/NearlCrews/bunny-ui/issues). The [Raspberry Pi notes](../../deploy/README.md#raspberry-pi) have the details.
 
