@@ -6,6 +6,7 @@
     MessageDelivery,
   } from "../../shared/messages-api";
   import Composer from "./Composer.svelte";
+  import { setDeliveryContext } from "./delivery-trace";
   import { emptyDraft } from "./draft";
   import MessageItem from "./MessageItem.svelte";
 
@@ -32,6 +33,7 @@
   const delivery = (
     state: DeliveryState,
     reason: string | null = null,
+    extra: Partial<MessageDelivery> = {},
   ): MessageDelivery => ({
     command_id: "fictional-command",
     source_id: "fictional-radio",
@@ -40,10 +42,14 @@
     changed_at: at,
     queued_at: at,
     earliest_send_at: null,
-    dispatched_at: null,
-    response_deadline: null,
+    dispatched_at: state === "waiting" ? null : at,
+    response_deadline:
+      state === "dispatched" || state === "no_confirmation"
+        ? "2026-12-24T12:32:00Z"
+        : null,
     can_cancel: state === "waiting",
     evidence: [],
+    ...extra,
   });
   const received: Message = {
     id: "reference",
@@ -108,6 +114,7 @@
   const sent = (
     state: DeliveryState,
     reason: string | null = null,
+    extra: Partial<MessageDelivery> = {},
   ): Message => ({
     ...received,
     sender: radio,
@@ -116,7 +123,7 @@
     text: "Thank you. We start at noon.",
     verified: false,
     receptions: [],
-    delivery: delivery(state, reason),
+    delivery: delivery(state, reason, extra),
   });
   const stories: Array<{
     name: string;
@@ -124,17 +131,42 @@
   }> = [
     {
       name: "Received with grouped reactions",
-      message: { ...received, reactions: sampleReactions },
+      message: {
+        ...received,
+        answers_packet: true,
+        reply_to: "earlier",
+        reply_preview: {
+          id: "earlier",
+          sender: valley,
+          outgoing: false,
+          at: "2026-12-24T12:25:00Z",
+          text: "Is the south footbridge open?",
+          text_state: "stored",
+        },
+        reactions: sampleReactions,
+      },
     },
     {
       name: "Received, text not stored",
       message: { ...received, text: null, text_state: "not_stored" },
     },
-    { name: "Waiting", message: sent("waiting") },
+    {
+      name: "Waiting",
+      message: sent("waiting", null, {
+        earliest_send_at: "2026-12-24T12:35:08Z",
+      }),
+    },
     { name: "Handed to radio", message: sent("dispatched") },
     { name: "Delivered", message: sent("delivered") },
     { name: "Not confirmed", message: sent("no_confirmation") },
-    { name: "Not sent", message: sent("refused", "no_verified_radio_session") },
+    {
+      name: "Refused (airtime limit)",
+      message: sent("refused", "duty_cycle_limit"),
+    },
+    {
+      name: "Refused (missing public key)",
+      message: sent("refused", "pki_unknown_pubkey"),
+    },
     { name: "May have been sent", message: sent("unknown") },
   ];
   const conversation: Conversation = {
@@ -165,6 +197,17 @@
     },
   });
   const story = $derived(stories[selected]);
+
+  setDeliveryContext({
+    kind: "direct",
+    target: "Fictional Ridge",
+    canSend: true,
+    now: new Date("2026-12-24T12:35:00Z"),
+    radioName: () => "Fictional radio",
+    onretry: (item, mode) => {
+      draft = { ...draft, text: item.text ?? "", retryMode: mode };
+    },
+  });
 </script>
 
 <p class="lede">

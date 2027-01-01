@@ -144,8 +144,16 @@ describe("message labels", () => {
   });
 
   it("claims a delivery only for a confirmed message", () => {
+    expect(deliveryLabel(delivery({ state: "dispatched" }))).toBe(
+      "Handed to radio",
+    );
     expect(deliveryLabel(delivery({ state: "delivered" }))).toBe("Delivered");
-    for (const state of ["sent", "no_confirmation", "unknown"] as const)
+    for (const state of [
+      "dispatched",
+      "sent",
+      "no_confirmation",
+      "unknown",
+    ] as const)
       expect(deliveryLabel(delivery({ state }))).not.toMatch(/^Delivered/);
     expect(deliveryDetail(delivery({ state: "unknown" }))).toContain(
       "does not send it again",
@@ -156,9 +164,16 @@ describe("message labels", () => {
       ),
     ).toContain("does not have the public key of this radio");
     expect(
+      deliveryDetail(
+        delivery({ state: "refused", reason: "duty_cycle_limit" }),
+      ),
+    ).toBe(
+      "This radio reached its airtime limit. BunnyUI pauses it for 5 minutes, then you can send the message again.",
+    );
+    expect(
       deliveryDetail(delivery({ state: "refused", reason: "a_new_reason" })),
     ).toBe(
-      "The radio refused this message. Wait a moment, then send it again.",
+      "The radio refused this message (a_new_reason). Open What happened for the code, then decide whether to try again.",
     );
     expect(reasonLabel("a_new_reason")).toBe(
       "The radio cannot send this message now.",

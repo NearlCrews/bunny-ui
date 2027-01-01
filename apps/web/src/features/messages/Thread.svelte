@@ -19,12 +19,19 @@
   import type { MentionCandidate } from "./ComposerPopover.svelte";
   import ConversationStorage from "./ConversationStorage.svelte";
   import {
+    editDraft,
     emptyDraft,
     type MessageDraft,
     type MessageDrafts,
     type SendAttempt,
   } from "./draft";
-  import { nodeName, readersLine, textLabel } from "./labels";
+  import { setDeliveryContext } from "./delivery-trace";
+  import {
+    conversationTitle,
+    nodeName,
+    readersLine,
+    textLabel,
+  } from "./labels";
   import MessageList from "./MessageList.svelte";
   import { createThreadStore } from "./thread-store.svelte";
   import type { SearchBridge } from "./thread-store-types";
@@ -225,6 +232,56 @@
     };
     document.getElementById(`${id}-text`)?.focus();
   }
+
+  function startRetry(
+    message: MessageReaction,
+    mode: "safe" | "duplicate",
+  ): void {
+    if (sending || message.text === null) return;
+    const full = store.byId.get(message.id);
+    const parent = full?.reply_preview
+      ? {
+          id: full.reply_preview.id,
+          name: nodeName(full.reply_preview.sender),
+          snippet: full.reply_preview.text ?? textLabel(full.reply_preview),
+          textState: full.reply_preview.text_state,
+        }
+      : null;
+    drafts[own] = editDraft(current, {
+      text: message.text,
+      retryMode: mode,
+      replyTo: parent,
+    });
+    store.setStatus("Loaded message into editor.");
+    document.getElementById(`${id}-text`)?.focus();
+  }
+
+  setDeliveryContext({
+    get kind() {
+      return store.conversation?.kind ?? "channel";
+    },
+    get target() {
+      return store.conversation
+        ? conversationTitle(store.conversation)
+        : "The other radio";
+    },
+    get canSend() {
+      return canSend;
+    },
+    get now() {
+      return clock.now;
+    },
+    radioName: (sourceId) =>
+      store.senders?.senders.find((item) => item.source_id === sourceId)
+        ?.name ??
+      snapshot?.sources.find((item) => item.id === sourceId)?.name ??
+      radio?.name ??
+      "the radio",
+    gatewayName: (nativeId) =>
+      snapshot?.nodes.find((item) => item.native_id === nativeId)?.name ??
+      undefined,
+    onretry: startRetry,
+  });
 
   async function remove(): Promise<void> {
     if (!isAdmin || !removing || removePending) return;
