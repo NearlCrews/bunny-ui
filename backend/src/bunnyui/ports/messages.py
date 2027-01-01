@@ -12,6 +12,7 @@ from bunnyui.domain.message_views import (
     MessagePage,
     MessagePolicy,
     MessageSenders,
+    ReactionMode,
     ReadPosition,
 )
 
@@ -43,6 +44,7 @@ class MessageRepository(Protocol):
         before: str | None,
         limit: int,
         *,
+        reactions: ReactionMode = "listed",
         authority: CancelAuthority | None = None,
     ) -> MessagePage: ...
 

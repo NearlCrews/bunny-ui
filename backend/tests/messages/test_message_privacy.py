@@ -666,3 +666,45 @@ def test_a_send_during_a_clock_rollback_keeps_a_deletion_marker(api: Api) -> Non
     assert result.status_code == 202
     assert result.json()["text_state"] == "deleted"
     assert tables_with(bench, SENTINEL) == {"radio_command_text"}
+
+
+def test_reply_preview_never_leaks_deleted_expired_or_unsaved_parent_text(api: Api) -> None:
+    bench = api.bench
+    # 1. Expired parent text (stored first, then aged past 30 days and swept).
+    store_channel(bench, enabled=True)
+    hear(bench, packet_id=9404, body="Expired secret")
+    bench.clock.advance(31 * 86_400)
+    with bench.session() as session:
+        sweep_messages(session, bench.clock.now)
+    hear(bench, packet_id=9405, body="Reply to expired", reply_to=9404)
+
+    # 2. Unsaved parent text (channel storage off).
+    store_channel(bench, enabled=False)
+    bench.clock.advance(5)
+    hear(bench, packet_id=9400, body="Unsaved secret")
+    store_channel(bench, enabled=True)
+    bench.clock.advance(5)
+    hear(bench, packet_id=9401, body="Reply to unsaved", reply_to=9400)
+
+    # 3. Deleted parent text.
+    bench.clock.advance(5)
+    hear(bench, packet_id=9402, body="Deleted secret")
+    bench.clock.advance(5)
+    hear(bench, packet_id=9403, body="Reply to deleted", reply_to=9402)
+    deleted_parent = next(m for m in messages(bench) if m.packet_id == 9402)
+    assert api.call("DELETE", f"/messages/{deleted_parent.id}/text").status_code == 204
+
+    page = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10")
+    by_packet = {item["packet_id"]: item for item in page["messages"]}
+    for reply_pkt, expected_state in (
+        (9401, "not_stored"),
+        (9403, "deleted"),
+        (9405, "expired"),
+    ):
+        preview = by_packet[reply_pkt]["reply_preview"]
+        assert preview is not None
+        assert preview["text"] is None
+        assert preview["text_state"] == expected_state
+    raw = str(page)
+    for secret in ("Unsaved secret", "Deleted secret", "Expired secret"):
+        assert secret not in raw

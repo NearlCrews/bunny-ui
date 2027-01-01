@@ -13,6 +13,7 @@ from bunnyui.domain.message_views import (
     MessagePage,
     MessagePolicy,
     MessageSenders,
+    ReactionMode,
     ReadPosition,
 )
 from bunnyui.services.messages import (
@@ -96,8 +97,9 @@ def router(context: Context) -> APIRouter:
         principal: Annotated[Principal, Depends(reader)],
         before: Annotated[str | None, Query(max_length=80)] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_MESSAGE_PAGE)] = 50,
+        reactions: Annotated[ReactionMode, Query()] = "listed",
     ) -> MessagePage:
-        return service(context).page(principal, conversation_id, before, limit)
+        return service(context).page(principal, conversation_id, before, limit, reactions=reactions)
 
     @routes.get(
         "/conversations/{conversation_id}/senders",

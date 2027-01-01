@@ -1,7 +1,7 @@
 """What a person with permission to read messages sees. A representation leaves text out."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 
@@ -13,6 +13,10 @@ MAX_CONVERSATIONS = 500
 MAX_MESSAGE_PAGE = 100
 # A count stops here. A person needs no exact number above it.
 MAX_UNREAD = 100
+MAX_REACTIONS_PER_MESSAGE = 100
+REPLY_CLOCK_SKEW = timedelta(seconds=30)
+
+ReactionMode = Literal["listed", "attached"]
 
 
 class DeliveryState(StrEnum):
@@ -196,6 +200,38 @@ class MessageDecoding:
 
 
 @dataclass(frozen=True)
+class ReplyPreview:
+    """Summary of the parent message that a reply answers, without leaking deleted text."""
+
+    id: str
+    sender: MessageNode
+    outgoing: bool
+    at: datetime
+    text: str | None = field(repr=False)
+    text_state: TextState
+
+
+@dataclass(frozen=True)
+class MessageReaction:
+    """One reaction attached to its parent message."""
+
+    id: str
+    sequence: int
+    packet_id: int | None
+    sender: MessageNode
+    at: datetime
+    origin: MessageOrigin
+    outgoing: bool
+    text: str | None = field(repr=False)
+    text_state: TextState
+    verified: bool
+    conflicting: bool
+    receptions: tuple[MessageReception, ...]
+    delivery: MessageDelivery | None
+    decoding: MessageDecoding | None
+
+
+@dataclass(frozen=True)
 class Message:
     id: str
     sequence: int
@@ -209,12 +245,14 @@ class Message:
     # The packet that this message answers, and its message when that is known.
     answers_packet: bool
     reply_to: str | None
+    reply_preview: ReplyPreview | None
     tapback: bool
     verified: bool
     conflicting: bool
     receptions: tuple[MessageReception, ...]
     delivery: MessageDelivery | None
     decoding: MessageDecoding | None
+    reactions: tuple[MessageReaction, ...] = ()
 
 
 @dataclass(frozen=True)

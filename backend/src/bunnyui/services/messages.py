@@ -22,6 +22,7 @@ from bunnyui.domain.message_views import (
     MessagePage,
     MessagePolicy,
     MessageSenders,
+    ReactionMode,
     ReadPosition,
 )
 from bunnyui.domain.messages import MessageError
@@ -84,7 +85,13 @@ class MessageService:
         return self._repository.conversations(account_id(principal))
 
     def page(
-        self, principal: Principal, conversation_id: str, before: str | None, limit: int
+        self,
+        principal: Principal,
+        conversation_id: str,
+        before: str | None,
+        limit: int,
+        *,
+        reactions: ReactionMode = "listed",
     ) -> MessagePage:
         require_permissions(principal, READ)
         identifier(conversation_id)
@@ -96,6 +103,7 @@ class MessageService:
             account_id(principal),
             before,
             limit,
+            reactions=reactions,
             authority=cancel_authority(principal),
         )
 

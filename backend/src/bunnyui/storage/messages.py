@@ -18,6 +18,7 @@ from bunnyui.domain.message_views import (
     MessagePage,
     MessagePolicy,
     MessageSenders,
+    ReactionMode,
     ReadPosition,
 )
 from bunnyui.domain.messages import (
@@ -92,11 +93,18 @@ class PostgresMessageRepository:
         before: str | None,
         limit: int,
         *,
+        reactions: ReactionMode = "listed",
         authority: CancelAuthority | None = None,
     ) -> MessagePage:
         with self._database.session("REPEATABLE READ") as session:
             return message_page(
-                session, conversation_id, account, before, limit, authority=authority
+                session,
+                conversation_id,
+                account,
+                before,
+                limit,
+                reactions=reactions,
+                authority=authority,
             )
 
     def read(self, conversation_id: str, account: str, sequence: int) -> ReadPosition:
@@ -184,9 +192,7 @@ class PostgresMessageRepository:
             row = session.scalar(select(MessageRow).where(MessageRow.command_id == command_id))
             if row is None:
                 raise MessageError("message_not_found", 404)
-            return row.conversation_id, message_views(
-                session, row.network_id, (row,), authority=authority
-            )[0]
+            return row.conversation_id, message_views(session, (row,), authority=authority)[0]
 
     def packet(self, conversation_id: str, message_id: str) -> int | None:
         with self._database.session() as session:

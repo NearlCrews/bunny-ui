@@ -1,6 +1,7 @@
 """Who may read, count, and delete messages through the HTTP API."""
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from itertools import combinations, pairwise
 from typing import Any
 from uuid import uuid4
@@ -345,3 +346,101 @@ def test_messages_cursor_stays_stable_on_non_message_observations(api: Api) -> N
     after = api.get("/snapshot")
     assert after["cursor"] != before["cursor"]
     assert after["messages_cursor"] == before["messages_cursor"]
+
+
+def test_reply_preview_resolves_parent_from_earlier_page_and_distinguishes_missing_parent(
+    api: Api,
+) -> None:
+    api.bench.introduce(SENDER)
+    store_channel(api.bench)
+    hear(api.bench, packet_id=9100, body="Parent on older page")
+    for idx in range(3):
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9101 + idx, body=f"Filler {idx}")
+    api.bench.clock.advance(10)
+    hear(api.bench, packet_id=9110, body="Reply to older", reply_to=9100)
+    api.bench.clock.advance(10)
+    hear(api.bench, packet_id=9111, body="Reply to missing", reply_to=99999)
+
+    page = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=2")
+    missing_reply, older_reply = page["messages"]
+    parent_row = messages(api.bench)[0]
+
+    assert older_reply["answers_packet"] is True
+    assert older_reply["reply_to"] == parent_row.id
+    preview = older_reply["reply_preview"]
+    assert preview is not None
+    assert preview["id"] == parent_row.id
+    assert preview["text"] == "Parent on older page"
+    assert preview["text_state"] == "stored"
+    assert preview["outgoing"] is False
+    assert preview["sender"]["native_id"] == node(SENDER)
+
+    assert missing_reply["answers_packet"] is True
+    assert missing_reply["reply_to"] is None
+    assert missing_reply["reply_preview"] is None
+
+
+def test_reply_preview_resolves_under_clock_skew_and_packet_id_reuse(api: Api) -> None:
+    store_channel(api.bench)
+    t0 = api.bench.clock.now
+    # Reply recorded 10 seconds earlier than its parent due to source clock skew.
+    hear(api.bench, packet_id=9200, body="Parent with later clock", received_at=t0)
+    hear(
+        api.bench,
+        packet_id=9201,
+        body="Reply 10s earlier",
+        reply_to=9200,
+        received_at=t0 - timedelta(seconds=10),
+    )
+    # Reuse packet_id 9200 a day later, then reply to the reused parent.
+    api.bench.clock.advance(86_500)
+    t1 = api.bench.clock.now
+    hear(api.bench, packet_id=9200, body="Reused parent", payload="reused", received_at=t1)
+    hear(
+        api.bench,
+        packet_id=9202,
+        body="Reply to reused",
+        reply_to=9200,
+        received_at=t1 + timedelta(seconds=5),
+    )
+
+    page = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10")
+    by_text = {item["text"]: item for item in page["messages"]}
+    assert by_text["Reply 10s earlier"]["reply_preview"]["text"] == "Parent with later clock"
+    assert by_text["Reply to reused"]["reply_preview"]["text"] == "Reused parent"
+
+
+def test_reactions_attach_to_parent_even_days_later_and_respect_packet_id_reuse(
+    api: Api,
+) -> None:
+    store_channel(api.bench)
+    t0 = api.bench.clock.now
+    hear(api.bench, packet_id=9300, body="Original parent", received_at=t0)
+    # Two days later, someone reacts to the original parent, then packet_id 9300 is reused.
+    api.bench.clock.advance(2 * 86_400)
+    t1 = api.bench.clock.now
+    hear(api.bench, packet_id=9301, body="👍", reply_to=9300, tapback=True, received_at=t1)
+    api.bench.clock.advance(86_400)
+    t2 = api.bench.clock.now
+    hear(api.bench, packet_id=9300, body="Reused parent", payload="reused", received_at=t2)
+    hear(
+        api.bench,
+        packet_id=9302,
+        body="🔥",
+        reply_to=9300,
+        tapback=True,
+        received_at=t2 + timedelta(seconds=10),
+    )
+
+    # Default reactions=listed preserves legacy behavior (tapbacks in messages, reactions empty).
+    listed = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10")
+    assert len(listed["messages"]) == 4
+    assert all(item["reactions"] == [] for item in listed["messages"])
+
+    # reactions=attached excludes tapbacks from page count and attaches each to its exact parent.
+    attached = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10&reactions=attached")
+    assert len(attached["messages"]) == 2
+    by_text = {item["text"]: item for item in attached["messages"]}
+    assert [r["text"] for r in by_text["Original parent"]["reactions"]] == ["👍"]
+    assert [r["text"] for r in by_text["Reused parent"]["reactions"]] == ["🔥"]
