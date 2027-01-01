@@ -246,16 +246,20 @@
       selectedMatchId={searchBridge?.selectedMessageId ?? null}
       bind:region
       onreply={startReply}
-      onreact={(message, emoji) =>
-        void keepFocus(
-          () => store.react(message, emoji, current.sourceId).then(() => {}),
-          [() => region],
-        )}
-      oncancel={(commandId) =>
-        void keepFocus(
-          () => store.cancel(commandId).then(() => {}),
-          [() => region],
-        )}
+      onreact={async (message, emoji) => {
+        let ok = false;
+        await keepFocus(async () => {
+          ok = await store.react(message, emoji, current.sourceId);
+        }, [() => region]);
+        return ok;
+      }}
+      oncancel={async (commandId) => {
+        let ok = false;
+        await keepFocus(async () => {
+          ok = await store.cancel(commandId);
+        }, [() => region]);
+        return ok;
+      }}
       ondelete={(target) => {
         removeKey = crypto.randomUUID();
         removeError = "";

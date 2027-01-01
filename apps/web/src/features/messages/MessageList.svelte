@@ -55,6 +55,11 @@
     }),
   );
 
+  function reactionsFor(message: Message): readonly Message[] {
+    const attached = (message as Message & { reactions?: Message[] }).reactions;
+    return attached?.length ? attached : (store.tapbacks.get(message.id) ?? []);
+  }
+
   $effect(() => {
     store.setRegion(region);
     return () => store.setRegion(undefined);
@@ -124,7 +129,7 @@
           answered={row.message.reply_to
             ? store.byId.get(row.message.reply_to)
             : undefined}
-          tapbacks={store.tapbacks.get(row.message.id) ?? []}
+          tapbacks={reactionsFor(row.message)}
           grouped={row.grouped}
           highlighted={store.highlightedId === row.message.id ||
             selectedMatchId === row.message.id}
@@ -146,6 +151,7 @@
           oncancel={(commandId) => oncancel(commandId)}
           ondelete={(target) => ondelete(target)}
           onjump={(messageId) => void store.jumpTo(messageId)}
+          onannounce={(text) => store.setStatus(text)}
         />
       {/each}
     </ol>

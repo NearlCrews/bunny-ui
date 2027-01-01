@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { shortTime, timeZoneName } from "../../shared/format";
+  import { onDestroy, tick } from "svelte";
+  import { clockTime } from "../../shared/format";
   import type { Message } from "../../shared/messages-api";
-  import Button from "../../ui/Button.svelte";
-  import { deliveryDetail, deliveryLabel, nodeName, textLabel } from "./labels";
+  import { deliveryLabel, nodeName, textLabel } from "./labels";
   import MessageChainChip from "./MessageChainChip.svelte";
   import MessageDelivery from "./MessageDelivery.svelte";
   import MessageDetails from "./MessageDetails.svelte";
   import MessageIcon from "./MessageIcon.svelte";
   import MessageQuote from "./MessageQuote.svelte";
+  import MessageReactions from "./MessageReactions.svelte";
   import type { ThreadStore } from "./thread-store-types";
 
   let {
@@ -17,13 +18,13 @@
     grouped = false,
     highlighted = false,
     selectedMatch = false,
-    now = new Date(),
+    now: _now = new Date(),
     canAct,
     canCancel,
     canDelete,
     sending = false,
-    radioName: _radioName = "",
-    overMqtt: _overMqtt = false,
+    radioName = "",
+    overMqtt = false,
     highlightTerms = [],
     store,
     isReacting = () => false,
@@ -34,6 +35,7 @@
     oncancel,
     ondelete,
     onjump,
+    onannounce,
   }: {
     message: Message;
     /** The message that this one answers, when it is loaded. */
@@ -60,21 +62,28 @@
     oncancel: (commandId: string) => Promise<boolean> | void;
     ondelete: (target: Message) => void;
     onjump?: (messageId: string) => void;
+    onannounce?: (text: string) => void;
   } = $props();
 
-  const EMOJI = [
-    ["👍", "Thumbs up"],
-    ["👎", "Thumbs down"],
-    ["❤️", "Heart"],
-    ["😂", "Laughter"],
-    ["‼️", "Exclamation"],
-    ["❓", "Question"],
-  ] as const;
+  let selected = $state(false);
+  let trayOpen = $state(false);
+  let detailsOpen = $state(false);
+  let copied = $state(false);
+  let activeToolIndex = $state(0);
+  let toolbarEl = $state<HTMLDivElement>();
+  let reactBtn = $state<HTMLButtonElement>();
+  let detailsBtn = $state<HTMLButtonElement>();
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  onDestroy(() => {
+    if (copyTimer !== undefined) clearTimeout(copyTimer);
+  });
 
   const name = $derived(nodeName(message.sender));
   const delivery = $derived(message.delivery);
-  const time = $derived(
-    `${delivery ? `${deliveryLabel(delivery)}, ` : ""}${shortTime(message.at, now, true)} ${timeZoneName(message.at)}`,
+  const timeText = $derived(clockTime(message.at));
+  const metaLine = $derived(
+    delivery ? `${deliveryLabel(delivery)} · ${timeText}` : timeText,
   );
   // Others know a message only by its packet, which one that never left does not have.
   const answerable = $derived(
@@ -82,6 +91,18 @@
       (!delivery ||
         ["sent", "delivered", "no_confirmation"].includes(delivery.state)),
   );
+  const hasCopy = $derived(message.text !== null);
+  const toolKinds = $derived.by(() => {
+    const list: Array<"react" | "reply" | "copy" | "details"> = [];
+    if (answerable) list.push("react", "reply");
+    if (hasCopy) list.push("copy");
+    list.push("details");
+    return list;
+  });
+  const clampedToolIndex = $derived(
+    Math.min(activeToolIndex, Math.max(0, toolKinds.length - 1)),
+  );
+  const isExpanded = $derived(selected || trayOpen || detailsOpen);
 
   const textParts = $derived.by(() => {
     const text = message.text;
@@ -107,6 +128,74 @@
     if (last < text.length) parts.push({ text: text.slice(last), hit: false });
     return parts.length ? parts : [{ text, hit: false }];
   });
+
+  function toggleSelected(): void {
+    if (selected) {
+      selected = false;
+      trayOpen = false;
+      detailsOpen = false;
+    } else {
+      selected = true;
+    }
+  }
+
+  function onBubbleClick(event: MouseEvent): void {
+    const target = event.target;
+    if (target instanceof Element && target.closest("button, a")) return;
+    toggleSelected();
+  }
+
+  function onToolbarKeyDown(event: KeyboardEvent): void {
+    if (!toolbarEl) return;
+    const buttons = [
+      ...toolbarEl.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+    ];
+    if (!buttons.length) return;
+    const current = buttons.indexOf(
+      document.activeElement as HTMLButtonElement,
+    );
+    let next = -1;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      next = current >= 0 ? (current + 1) % buttons.length : 0;
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      next =
+        current >= 0
+          ? (current - 1 + buttons.length) % buttons.length
+          : buttons.length - 1;
+    } else if (event.key === "Home") {
+      next = 0;
+    } else if (event.key === "End") {
+      next = buttons.length - 1;
+    }
+    if (next < 0) return;
+    event.preventDefault();
+    const targetBtn = buttons[next];
+    if (!targetBtn) return;
+    const kindIndex = Number(targetBtn.dataset.toolIndex ?? "0");
+    activeToolIndex = kindIndex;
+    targetBtn.focus();
+  }
+
+  async function copyMessage(): Promise<void> {
+    if (message.text === null) return;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("unavailable");
+      await navigator.clipboard.writeText(message.text);
+      copied = true;
+      onannounce?.("Message copied.");
+      if (copyTimer !== undefined) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copied = false;
+      }, 1800);
+    } catch {
+      onannounce?.("Message not copied. Select it instead.");
+    }
+  }
+
+  function closeDetails(): void {
+    detailsOpen = false;
+    void tick().then(() => detailsBtn?.focus());
+  }
 </script>
 
 {#snippet conflict()}
@@ -125,6 +214,7 @@
       "message-own": message.outgoing,
       "message-grouped": grouped,
       "message-highlighted": highlighted,
+      "is-selected": isExpanded,
     },
   ]}
 >
@@ -137,7 +227,7 @@
         {#if message.verified}
           <span class="message-tag">
             <MessageIcon name="shield" size="small" />
-            Verified
+            Verified <span class="sr-only">sender</span>
           </span>
         {/if}
         {#if message.decoding}
@@ -154,7 +244,7 @@
       {#if message.verified}
         <span class="message-tag">
           <MessageIcon name="shield" size="small" />
-          Verified
+          Verified <span class="sr-only">sender</span>
         </span>
       {/if}
       {#if message.decoding}
@@ -165,7 +255,9 @@
       {/if}
     </div>
   {/if}
-  <div class="message-bubble">
+
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (keyboard users use the toolbar and Actions button) -->
+  <div class="message-bubble" onclick={onBubbleClick}>
     <MessageQuote {message} {answered} {onjump} />
     {#if message.text === null}
       <p class="metadata">{textLabel(message)}</p>
@@ -179,63 +271,115 @@
       </p>
     {/if}
   </div>
-  {#if tapbacks.length}
-    <ul class="message-tapbacks" aria-label="Reactions">
-      {#each tapbacks as tapback (tapback.id)}<li>
-          {tapback.text ?? "Reaction"}
-          <bdi>{nodeName(tapback.sender)}</bdi>{[
-            "",
-            tapback.text === null ? textLabel(tapback) : "",
-            tapback.delivery && tapback.delivery.state !== "sent"
-              ? deliveryLabel(tapback.delivery)
-              : "",
-            tapback.delivery ? deliveryDetail(tapback.delivery) : "",
-          ]
-            .filter((part, index) => !index || part)
-            .join(", ")}
-          {#if tapback.conflicting}{@render conflict()}{/if}
-          {#if canCancel && tapback.delivery?.state === "waiting"}
-            <Button
-              variant="quiet"
-              pending={isCanceling(tapback.delivery.command_id)}
-              onclick={() =>
-                tapback.delivery && void oncancel(tapback.delivery.command_id)}
-            >
-              Cancel reaction
-            </Button>
-          {/if}
-        </li>{/each}
-    </ul>
-  {/if}
-  <MessageChainChip {message} {store} />
-  <details class="message-details">
-    <!-- The spoken name starts with the visible text, so that voice control finds it. -->
-    <summary aria-label={`${time}. Details of the message from ${name}`}>
-      {time}
-    </summary>
-    {#if answerable}
-      <div class="message-emoji" role="group" aria-label="Answer">
-        <Button
-          variant="quiet"
-          aria-label={`Reply to ${name}`}
+
+  <div class="message-meta">
+    <time class="message-time" datetime={message.at}>{metaLine}</time>
+    <button
+      type="button"
+      class="message-more-trigger"
+      aria-expanded={isExpanded}
+      aria-label={`Actions for message from ${name}`}
+      onclick={toggleSelected}
+    >
+      …
+    </button>
+  </div>
+
+  <div
+    bind:this={toolbarEl}
+    class="message-actions"
+    role="toolbar"
+    tabindex="-1"
+    aria-label={`Actions for message from ${name}`}
+    onkeydown={onToolbarKeyDown}
+  >
+    {#each toolKinds as kind, index (kind)}
+      {#if kind === "react"}
+        <button
+          bind:this={reactBtn}
+          type="button"
+          class="message-act-btn"
+          data-tool-index={index}
+          tabindex={clampedToolIndex === index ? 0 : -1}
+          aria-expanded={trayOpen}
+          onfocus={() => (activeToolIndex = index)}
+          onclick={() => {
+            trayOpen = !trayOpen;
+            if (trayOpen) detailsOpen = false;
+          }}
+        >
+          <MessageIcon name="smile" size="small" />
+          <span>React</span>
+        </button>
+      {:else if kind === "reply"}
+        <button
+          type="button"
+          class="message-act-btn"
+          data-tool-index={index}
+          tabindex={clampedToolIndex === index ? 0 : -1}
           disabled={sending}
+          onfocus={() => (activeToolIndex = index)}
           onclick={onreply}
         >
-          Reply
-        </Button>
-        {#each EMOJI as [emoji, label] (emoji)}<Button
-            variant="quiet"
-            pending={isReacting(emoji)}
-            aria-label={`Send reaction: ${label}`}
-            data-tip={label}
-            onclick={() => void onreact(emoji)}
-          >
-            {emoji}
-          </Button>{/each}
-      </div>
-    {/if}
-    <MessageDetails {message} {tapbacks} {canDelete} {ondelete} />
-  </details>
+          <MessageIcon name="reply" size="small" />
+          <span>Reply</span>
+        </button>
+      {:else if kind === "copy"}
+        <button
+          type="button"
+          class={["message-act-btn", { "is-active": copied }]}
+          data-tool-index={index}
+          tabindex={clampedToolIndex === index ? 0 : -1}
+          onfocus={() => (activeToolIndex = index)}
+          onclick={() => void copyMessage()}
+        >
+          <MessageIcon name={copied ? "check" : "copy"} size="small" />
+          <span>{copied ? "Copied" : "Copy"}</span>
+        </button>
+      {:else}
+        <button
+          bind:this={detailsBtn}
+          type="button"
+          class="message-act-btn"
+          data-tool-index={index}
+          tabindex={clampedToolIndex === index ? 0 : -1}
+          aria-expanded={detailsOpen}
+          onfocus={() => (activeToolIndex = index)}
+          onclick={() => {
+            detailsOpen = !detailsOpen;
+            if (detailsOpen) trayOpen = false;
+          }}
+        >
+          <MessageIcon name="info" size="small" />
+          <span>Details</span>
+        </button>
+      {/if}
+    {/each}
+  </div>
+
+  <MessageReactions
+    messageId={message.id}
+    reactions={tapbacks}
+    bind:trayOpen
+    {radioName}
+    {overMqtt}
+    {canCancel}
+    {canDelete}
+    {isReacting}
+    {isCanceling}
+    {onreact}
+    {oncancel}
+    {ondelete}
+    {onannounce}
+    onclosereact={() => void tick().then(() => reactBtn?.focus())}
+  />
+
+  <MessageChainChip {message} {store} />
+
+  {#if detailsOpen}
+    <MessageDetails {message} {canDelete} {ondelete} onclose={closeDetails} />
+  {/if}
+
   {#if reactionError}
     <p class="field-error message-reaction-error" role="alert">
       {reactionError}

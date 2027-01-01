@@ -291,9 +291,14 @@ test("replies and sends a tapback with the keyboard", async ({ page }) => {
   service.messages[DIRECT] = [message(1), message(2, { sender: valley })];
   await openConversation(page, service, DIRECT);
   const first = item(page, "Fictional report 1").first();
-  await press(first.locator("summary"));
-  const reply = first.getByRole("button", { name: "Reply to Fictional Ridge" });
-  await reply.focus();
+  const toolbar = first.getByRole("toolbar", {
+    name: "Actions for message from Fictional Ridge",
+  });
+  const react = toolbar.getByRole("button", { name: "React", exact: true });
+  const reply = toolbar.getByRole("button", { name: "Reply", exact: true });
+  await react.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(reply).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(composer(page)).toBeFocused();
   await expect(page.locator(".messages-reply")).toContainText(
@@ -302,7 +307,9 @@ test("replies and sends a tapback with the keyboard", async ({ page }) => {
   await press(button(page, "Remove reply"));
   await expect(page.locator(".messages-reply")).toHaveCount(0);
   await expectFocus(page, composer(page));
-  await press(reply);
+  await react.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
   await page.keyboard.type("Understood");
   await button(page, "Send reply").click();
   await expect(item(page, "Understood")).toContainText(
@@ -311,6 +318,7 @@ test("replies and sends a tapback with the keyboard", async ({ page }) => {
   await expect(page.locator(".messages-reply")).toHaveCount(0);
 
   // A second press while the first one is on its way sends nothing.
+  await press(react);
   const thumbsUp = first.getByRole("button", {
     name: "Send reaction: Thumbs up",
   });
@@ -323,11 +331,10 @@ test("replies and sends a tapback with the keyboard", async ({ page }) => {
   await expect(thumbsUp).toBeDisabled();
   await thumbsUp.dispatchEvent("click");
   release();
-  const tapbacks = first.getByRole("list", { name: "Reactions" });
-  await expect(tapbacks).toContainText(
-    "👍 Fictional radio, Waiting to be sent",
-  );
-  await expectFocus(page, thumbsUp);
+  const pill = first.getByRole("button", {
+    name: "👍, 1 reaction, includes yours",
+  });
+  await expect(pill).toBeVisible();
   expect(service.writes.filter((write) => write.call === "send")).toMatchObject(
     [
       { body: { text: "Understood", reply_to: "message-1", tapback: false } },
@@ -336,12 +343,17 @@ test("replies and sends a tapback with the keyboard", async ({ page }) => {
   );
   await expectAccessible(page);
 
-  await press(tapbacks.getByRole("button", { name: "Cancel reaction" }));
-  await expect(tapbacks).toContainText("Canceled");
+  await press(pill);
+  const who = first.getByRole("region", { name: "👍 Who reacted" });
+  await expect(who).toContainText("Fictional radio (you)");
+  await expect(who).toContainText("Waiting to be sent");
+  await press(who.getByRole("button", { name: "Cancel", exact: true }));
+  await expect(pill).toHaveCount(0);
   await expectFocus(page, history(page));
 
   // The answer is lost, so the second attempt is the same request.
   service.nextSend = (route) => route.abort("connectionreset");
+  await press(react);
   const heart = first.getByRole("button", { name: "Send reaction: Heart" });
   await press(heart);
   await expect.poll(() => service.sent().length).toBe(3);
@@ -349,7 +361,7 @@ test("replies and sends a tapback with the keyboard", async ({ page }) => {
   await backLink(page).click();
   service.senders.epoch = "another-restore";
   await page.getByRole("link", { name: /Fictional Ridge/ }).click();
-  await press(first.locator("summary"));
+  await press(react);
   await press(heart);
   await expect.poll(() => service.sent().length).toBe(4);
   expect(service.sent()[3]).toEqual(service.sent()[2]);
@@ -378,9 +390,15 @@ test("explains a tapback that may not have left", async ({ page }) => {
     }),
   ];
   await openConversation(page, service, DIRECT);
-  const tapbacks = page.getByRole("list", { name: "Reactions" });
-  await expect(tapbacks).toContainText("BunnyUI does not send it again");
-  await expect(tapbacks.getByRole("button")).toHaveCount(0);
+  const pill = page.getByRole("button", {
+    name: "👍, 1 reaction, includes yours",
+  });
+  await pill.click();
+  const who = page.getByRole("region", { name: "👍 Who reacted" });
+  await expect(who).toContainText("BunnyUI does not send it again");
+  await expect(
+    who.getByRole("button", { name: "Cancel", exact: true }),
+  ).toHaveCount(0);
 });
 
 test("loads what an expired session refused after the person signs in", async ({
@@ -827,10 +845,11 @@ test("names every state of a sent message and of a missing text", async ({
   await page.setViewportSize({ width: 1440, height: 1000 });
   await backLink(page).click();
   await page.getByRole("link", { name: /Fictional trail/ }).click();
-  await item(page, "Fictional report 1").locator("summary").click();
-  await expect(item(page, "Fictional report 1")).toContainText(
-    "with version 2 of the channel password",
-  );
+  const decoded = item(page, "Fictional report 1");
+  await expect(decoded).toContainText("Decoded later");
+  await decoded.hover();
+  await decoded.getByRole("button", { name: "Details", exact: true }).click();
+  await expect(decoded).toContainText("with version 2 of the channel password");
   await capture(page, "decoded-1440");
   await expectAccessible(page);
 });
@@ -871,7 +890,8 @@ test("stores and deletes text only after an administrator decides", async ({
   await expectFocus(page, button(page, "Save messages"));
 
   const last = item(page, "Fictional report 60");
-  await last.locator("summary").click();
+  await last.hover();
+  await last.getByRole("button", { name: "Details", exact: true }).click();
   await last.getByRole("button", { name: "Delete message" }).click();
   const one = page.getByRole("dialog", { name: "Delete this message?" });
   await one.getByRole("button", { name: "Delete message text" }).click();
@@ -1270,7 +1290,9 @@ test("reads the list again after a deletion, because it shows the newest text", 
 }) => {
   await stopLiveUpdates(page);
   await openConversation(page, new MessageService(), DIRECT);
-  await history(page).locator("summary").click();
+  const first = item(page, "Fictional report 1");
+  await first.hover();
+  await first.getByRole("button", { name: "Details", exact: true }).click();
   await button(page, "Delete message").click();
   const list = page.waitForRequest(
     (request) =>
@@ -1288,7 +1310,9 @@ test("closes a pending deletion when the service revokes administration", async 
   const permissions = ["observe:read", "messages:read", "admin"];
   await withPermissions(page, permissions);
   await openConversation(page, service, DIRECT);
-  await history(page).locator("summary").click();
+  const first = item(page, "Fictional report 1");
+  await first.hover();
+  await first.getByRole("button", { name: "Details", exact: true }).click();
   await button(page, "Delete message").click();
   permissions.pop();
   await page.route("**/api/v1/messages/*/text", (route) =>
@@ -1311,8 +1335,9 @@ test("protects the pending reply and keeps later edits after returning", async (
     await held;
     await service.accept(route);
   };
-  await history(page).locator("summary").click();
-  const reply = button(page, "Reply to Fictional Ridge");
+  const first = item(page, "Fictional report 1");
+  await first.hover();
+  const reply = first.getByRole("button", { name: "Reply", exact: true });
   await reply.click();
   await composer(page).fill("The first draft");
   await button(page, "Send reply").click();
@@ -1356,19 +1381,21 @@ test("keeps reception evidence and deletes just one grouped tapback", async ({
     }),
   ];
   await openConversation(page, service, DIRECT);
-  const tapbacks = page.getByRole("list", { name: "Reactions" });
-  const first = tapbacks.locator(":scope > li").first();
-  await expect(first).toContainText("different text");
-  await item(page, "Fictional report 1").locator("summary").click();
-  const details = page
-    .getByRole("group", { name: "Reaction from Fictional Ridge" })
-    .first();
-  await expect(details.getByText(/SNR 5.5 dB/)).toBeVisible();
-  await details.getByRole("button", { name: "Delete reaction" }).click();
+  const thumbsPill = page.getByRole("button", { name: "👍, 1 reaction" });
+  const heartPill = page.getByRole("button", { name: "❤️, 1 reaction" });
+  await expect(thumbsPill).toBeVisible();
+  await expect(heartPill).toBeVisible();
+  await thumbsPill.click();
+  const who = page.getByRole("region", { name: "👍 Who reacted" });
+  await expect(who).toContainText("different text");
+  await expect(who.getByText(/SNR 5\.5 dB/)).toBeVisible();
+  await who.getByRole("button", { name: "Delete reaction" }).click();
   await button(page, "Delete message text").click();
-  await expect(first).toContainText("Text deleted");
-  await expect(first).not.toContainText("👍");
-  await expect(tapbacks).toContainText("❤️");
+  await expect(thumbsPill).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Text deleted, 1 reaction" }),
+  ).toBeVisible();
+  await expect(heartPill).toBeVisible();
   await expect(history(page)).toContainText("Fictional report 1");
 });
 

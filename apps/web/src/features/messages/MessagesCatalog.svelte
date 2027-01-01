@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Conversation, Message } from "../../shared/messages-api";
   import Composer from "./Composer.svelte";
-  import MessageItem from "./MessageItem.svelte";
   import { emptyDraft } from "./draft";
+  import MessageItem from "./MessageItem.svelte";
 
   const uid = $props.id();
   const at = "2026-12-24T12:30:00Z";
@@ -10,6 +10,12 @@
     id: "fictional-ridge",
     name: "Fictional Ridge",
     native_id: "!00000001",
+    own: false,
+  };
+  const valley = {
+    id: "fictional-valley",
+    name: "Fictional Valley",
+    native_id: "!00000003",
     own: false,
   };
   const radio = {
@@ -47,6 +53,40 @@
       },
     ],
   };
+  const sampleReactions: Message[] = [
+    {
+      ...received,
+      id: "rx-1",
+      sequence: 2,
+      sender: radio,
+      outgoing: true,
+      origin: "web",
+      text: "👍",
+      verified: false,
+      tapback: true,
+      answers_packet: true,
+      reply_to: "reference",
+      receptions: [],
+      delivery: {
+        command_id: "cmd-rx-1",
+        source_id: "fictional-radio",
+        state: "sent",
+        reason: null,
+        changed_at: at,
+      },
+    },
+    {
+      ...received,
+      id: "rx-2",
+      sequence: 3,
+      sender: valley,
+      text: "👍",
+      verified: false,
+      tapback: true,
+      answers_packet: true,
+      reply_to: "reference",
+    },
+  ];
   const sent = (
     state: NonNullable<Message["delivery"]>["state"],
     reason: string | null = null,
@@ -66,8 +106,16 @@
       changed_at: at,
     },
   });
-  const stories: Array<{ name: string; message: Message }> = [
-    { name: "Received", message: received },
+  const stories: Array<{
+    name: string;
+    message: Message;
+    tapbacks?: Message[];
+  }> = [
+    {
+      name: "Received with grouped reactions",
+      message: received,
+      tapbacks: sampleReactions,
+    },
     {
       name: "Received, text not stored",
       message: { ...received, text: null, text_state: "not_stored" },
@@ -93,7 +141,15 @@
     unread: 0,
   };
   let selected = $state(0);
-  let draft = $state({ ...emptyDraft(), sourceId: "fictional-radio" });
+  let draft = $state({
+    ...emptyDraft(),
+    sourceId: "fictional-radio",
+    replyTo: {
+      id: "reference",
+      name: "Fictional Ridge",
+      snippet: "The fictional trail is open.",
+    },
+  });
   const story = $derived(stories[selected]);
 </script>
 
@@ -113,10 +169,11 @@
     <MessageItem
       message={story.message}
       answered={undefined}
-      tapbacks={[]}
-      canAct={false}
+      tapbacks={story.tapbacks ?? []}
+      canAct
       canCancel={false}
       canDelete={false}
+      radioName="Fictional radio"
       onreply={() => {}}
       onreact={() => {}}
       oncancel={() => {}}

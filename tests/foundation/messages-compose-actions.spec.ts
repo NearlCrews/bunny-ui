@@ -5,9 +5,11 @@ import {
   DIRECT,
   MessageService,
   message,
+  radio,
   valley,
 } from "./messages-mock";
 import { expectAccessible } from "./page-checks";
+import { problem } from "./rules-mock";
 
 const signIn = renewedSignIn();
 
@@ -254,4 +256,282 @@ test("switches sending radio from the quiet button, shows MQTT cue, and explains
   await expect.poll(() => service.sent().length).toBe(2);
   expect(service.sent()[1]?.key).toBe(service.sent()[0]?.key);
   await expect(page.getByText(/BunnyUI did not get an answer/)).toHaveCount(0);
+});
+
+test("shows React, Reply, Copy, and Details via keyboard without mouse, copies text, and keeps focus", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const writes: string[] = [];
+    (window as unknown as { __copied: string[] }).__copied = writes;
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text: string) => {
+          writes.push(text);
+        },
+      },
+      configurable: true,
+    });
+  });
+
+  const service = new MessageService();
+  service.messages[CHANNEL] = [
+    message(1, { text: "Bridge clear at mile four." }),
+    message(2, { sender: valley, text: "Copy that." }),
+  ];
+  await openConversation(page, service, CHANNEL);
+
+  const first = page
+    .locator(".message")
+    .filter({ hasText: "Bridge clear at mile four." });
+  const toolbar = first.getByRole("toolbar", {
+    name: "Actions for message from Fictional Ridge",
+  });
+  // Exactly one tab stop inside each message toolbar (roving tabindex).
+  await expect(toolbar.locator("button[tabindex='0']")).toHaveCount(1);
+  await expect(toolbar.locator("button[tabindex='-1']")).toHaveCount(3);
+
+  const reactBtn = toolbar.getByRole("button", { name: "React", exact: true });
+  const replyBtn = toolbar.getByRole("button", { name: "Reply", exact: true });
+  const copyBtn = toolbar.getByRole("button", { name: "Copy", exact: true });
+  const detailsBtn = toolbar.getByRole("button", {
+    name: "Details",
+    exact: true,
+  });
+
+  await reactBtn.focus();
+  await expect(reactBtn).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(replyBtn).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(copyBtn).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(detailsBtn).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(reactBtn).toBeFocused();
+
+  // Copy copies the text, flips label to Copied, and keeps focus on the button.
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  const copiedBtn = toolbar.getByRole("button", {
+    name: "Copied",
+    exact: true,
+  });
+  await expect(copiedBtn).toBeVisible();
+  await expect(copiedBtn).toBeFocused();
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __copied: string[] }).__copied,
+    ),
+  ).toEqual(["Bridge clear at mile four."]);
+
+  // Open Details via keyboard, then close with Escape and restore focus.
+  await page.keyboard.press("ArrowRight");
+  await expect(detailsBtn).toBeFocused();
+  await page.keyboard.press("Enter");
+  const drawer = first.getByRole("region", { name: "Message details" });
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("button", { name: "Close details" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(detailsBtn).toBeFocused();
+
+  // Touch / narrow viewport reveals one visible quiet … button on each message.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const moreBtn = first.getByRole("button", {
+    name: "Actions for message from Fictional Ridge",
+  });
+  await expect(moreBtn).toBeVisible();
+  await expect(moreBtn).toHaveText("…");
+  await moreBtn.click();
+  await expect(reactBtn).toBeVisible();
+});
+
+test("groups reactions with counts, prevents duplicate own reaction, sends custom 16-byte reaction, and shows Who reacted", async ({
+  page,
+}) => {
+  const service = new MessageService();
+  service.messages[CHANNEL] = [
+    message(1, { text: "Ridge weather clear." }),
+    message(2, {
+      sender: radio,
+      outgoing: true,
+      origin: "web",
+      text: "👍",
+      tapback: true,
+      answers_packet: true,
+      reply_to: "message-1",
+      receptions: [],
+      delivery: {
+        command_id: "cmd-rx-1",
+        source_id: "fictional-radio",
+        state: "sent",
+        reason: null,
+        changed_at: "2026-12-24T12:30:00Z",
+      },
+    }),
+    message(3, {
+      sender: valley,
+      text: "👍",
+      tapback: true,
+      answers_packet: true,
+      reply_to: "message-1",
+    }),
+  ];
+  await openConversation(page, service, CHANNEL);
+
+  const first = page
+    .locator(".message")
+    .filter({ hasText: "Ridge weather clear." });
+  const pill = first.getByRole("button", {
+    name: "👍, 2 reactions, includes yours",
+  });
+  await expect(pill).toBeVisible();
+  await expect(pill.locator(".message-rx-self-dot")).toHaveCount(1);
+
+  // Opening React shows airtime line and marks already-sent 👍 without transmitting a duplicate.
+  await first.hover();
+  await first.getByRole("button", { name: "React", exact: true }).click();
+  await expect(first).toContainText("Sent by radio from Fictional radio");
+  const alreadyThumbs = first.getByRole("button", {
+    name: "Already sent Thumbs up",
+  });
+  await expect(alreadyThumbs).toHaveAttribute("aria-pressed", "true");
+  await alreadyThumbs.click();
+  expect(service.sent()).toHaveLength(0);
+  const who = first.getByRole("region", { name: "👍 Who reacted" });
+  await expect(who).toBeVisible();
+  await expect(who).toContainText("Fictional radio (you)");
+  await expect(who).toContainText("Fictional Valley");
+  await expectAccessible(page);
+
+  // Custom reaction enforces 16-byte limit and sends valid custom emoji.
+  await first.getByRole("button", { name: "React", exact: true }).click();
+  await first.getByRole("button", { name: "Any emoji" }).click();
+  const customInput = first.getByRole("textbox", {
+    name: "Any emoji or short reaction",
+  });
+  await customInput.fill("12345678901234567");
+  await expect(first.getByRole("alert")).toHaveText("Too long for a reaction");
+  const customSend = first
+    .locator(".message-custom-rx-row")
+    .getByRole("button", { name: "React", exact: true });
+  await expect(customSend).toBeDisabled();
+
+  await customInput.fill("⛵");
+  await expect(first.getByRole("alert")).toHaveCount(0);
+  await expect(customSend).toBeEnabled();
+  await customSend.click();
+  await expect.poll(() => service.sent().length).toBe(1);
+  expect(service.sent()[0]?.text).toBe("⛵");
+  await expect(
+    first.getByRole("button", { name: "⛵, 1 reaction, includes yours" }),
+  ).toBeVisible();
+});
+
+test("scopes pending state to one reaction or cancel button and shows reaction error inline", async ({
+  page,
+}) => {
+  const service = new MessageService();
+  service.messages[CHANNEL] = [
+    message(1, { text: "First trail note." }),
+    message(2, { sender: valley, text: "Second trail note." }),
+  ];
+  await openConversation(page, service, CHANNEL);
+
+  const first = page
+    .locator(".message")
+    .filter({ hasText: "First trail note." });
+  const second = page
+    .locator(".message")
+    .filter({ hasText: "Second trail note." });
+
+  await first.hover();
+  await first.getByRole("button", { name: "React", exact: true }).click();
+
+  let releaseFirst = (): void => {};
+  const heldFirst = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  service.nextSend = async (route) => {
+    await heldFirst;
+    await problem(route, 503, "radio_busy", "Radio is busy right now.");
+  };
+
+  const thumbsUp = first.getByRole("button", {
+    name: "Send reaction: Thumbs up",
+  });
+  const heart = first.getByRole("button", { name: "Send reaction: Heart" });
+  await thumbsUp.click();
+
+  // Only Thumbs up is disabled; Heart and the second message stay usable.
+  await expect(thumbsUp).toBeDisabled();
+  await expect(heart).toBeEnabled();
+  await second.hover();
+  await expect(
+    second.getByRole("button", { name: "React", exact: true }),
+  ).toBeEnabled();
+
+  releaseFirst();
+  await expect(first.locator(".message-reaction-error")).toContainText(
+    "Radio is busy right now.",
+  );
+  await expect(second.locator(".message-reaction-error")).toHaveCount(0);
+});
+
+test("passes 320 px reflow, light and dark themes, reduced motion, and axe across composer, tray, and drawers", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const service = new MessageService();
+  service.messages[CHANNEL] = [
+    message(1, { text: "Trail check from ridge." }),
+    message(2, {
+      sender: valley,
+      text: "👍",
+      tapback: true,
+      answers_packet: true,
+      reply_to: "message-1",
+    }),
+  ];
+  await openConversation(page, service, CHANNEL);
+
+  for (const theme of ["light", "dark"] as const) {
+    await page.evaluate((value) => {
+      document.documentElement.dataset.theme = value;
+    }, theme);
+    for (const viewport of [
+      { width: 320, height: 800 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport);
+      const first = page
+        .locator(".message")
+        .filter({ hasText: "Trail check from ridge." });
+      if (viewport.width < 768) {
+        const trigger = first.getByRole("button", {
+          name: "Actions for message from Fictional Ridge",
+        });
+        if ((await trigger.getAttribute("aria-expanded")) !== "true")
+          await trigger.click();
+      } else {
+        await first.hover();
+      }
+      const reactBtn = first.getByRole("button", {
+        name: "React",
+        exact: true,
+      });
+      if ((await reactBtn.getAttribute("aria-expanded")) !== "true")
+        await reactBtn.click();
+      await expectAccessible(page);
+      await reactBtn.click();
+
+      const pill = first.getByRole("button", { name: "👍, 1 reaction" });
+      if ((await pill.getAttribute("aria-expanded")) !== "true")
+        await pill.click();
+      await expectAccessible(page);
+      await pill.click();
+    }
+  }
 });

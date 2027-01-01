@@ -1,64 +1,288 @@
-.message-tapbacks,
-.message-receptions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-.message-tapbacks {
+.message-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  margin-block-start: var(--space-2);
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-block-start: var(--space-1);
+  color: var(--color-text-secondary);
   font-size: var(--typography-role-caption-size);
+  font-variant-numeric: tabular-nums;
 }
-.message-tapbacks > li {
-  min-inline-size: 0;
-  padding: var(--space-1) var(--space-3);
+.message-own > .message-meta {
+  justify-content: flex-end;
+}
+.message-more-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--size-controlTouch);
+  min-block-size: var(--size-controlTouch);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-weight: 700;
+  cursor: pointer;
+}
+.message-more-trigger:hover {
+  background: var(--color-background-hover);
+  color: var(--color-text-primary);
+}
+.message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  max-inline-size: 100%;
+  margin-block-start: var(--space-1);
+}
+.message-own > .message-actions {
+  justify-content: flex-end;
+}
+.message-act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-inline-size: var(--size-controlTouch);
+  min-block-size: var(--size-controlTouch);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+  font-size: var(--typography-role-caption-size);
+  font-weight: 600;
+  cursor: pointer;
+}
+.message-act-btn:disabled {
+  color: var(--color-text-disabled);
+  border-color: var(--color-border-disabled);
+  cursor: default;
+}
+.message-act-btn[aria-expanded="true"],
+.message-act-btn.is-active {
+  background: var(--color-selection-surface);
+  border-color: var(--color-selection-indicator);
+}
+.message-act-btn:hover:not(:disabled) {
+  background: var(--color-background-hover);
+}
+@media (min-width: 48rem) and (hover: hover) and (pointer: fine) {
+  .message-more-trigger {
+    display: none;
+  }
+  .message:not(:hover):not(:focus-within):not(.is-selected) > .message-actions {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 47.999rem), (pointer: coarse) {
+  .message:not(.is-selected) > .message-actions {
+    display: none;
+  }
+  .message.is-selected > .message-actions {
+    display: flex;
+  }
+}
+.message-rx-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  max-inline-size: 100%;
+  margin-block-start: var(--space-2);
+}
+.message-own > .message-rx-bar {
+  justify-content: flex-end;
+}
+.message-rx-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-inline-size: var(--size-controlTouch);
+  min-block-size: var(--size-controlTouch);
+  padding: 0 var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-round);
-}
-.message-details {
-  max-inline-size: 100%;
-  font-size: var(--typography-role-caption-size);
-}
-.page-parts .message-details > summary {
-  min-block-size: var(--size-markerTarget);
-  padding-block: var(--space-1);
-  color: var(--color-text-secondary);
-}
-.message-details > summary:hover {
+  background: var(--color-background-surface);
   color: var(--color-text-primary);
-  text-decoration: underline;
+  font-size: var(--typography-role-bodySmall-size);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
 }
-.message-own > .message-details:not([open]) {
-  text-align: end;
+.message-rx-pill.is-mine {
+  border-color: var(--color-selection-indicator);
+  background: var(--color-selection-surface);
+  font-weight: 600;
 }
-.message-details[open] {
+.message-rx-pill[aria-expanded="true"] {
+  border-color: var(--color-border-focus);
+}
+.message-rx-pill:hover {
+  background: var(--color-background-hover);
+}
+.message-rx-self-dot {
+  inline-size: 0.4rem;
+  block-size: 0.4rem;
+  border-radius: var(--radius-round);
+  background: var(--color-selection-indicator);
+}
+.message-rx-tray {
+  display: grid;
+  gap: var(--space-2);
   inline-size: 100%;
+  margin-block-start: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-panel);
+  background: var(--color-background-raised);
 }
-.message-details-part {
-  padding-block-start: var(--space-3);
-  border-block-start: 1px solid var(--color-border-subtle);
-}
-.message-details-part > * + *,
-.message-details[open] > :not(summary) + * {
-  margin-block-start: var(--space-3);
-}
-.message-receptions {
-  gap: var(--space-3);
-}
-.message-emoji {
+.message-rx-strip {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
 }
-.message-emoji .ui-button {
-  padding-inline: var(--space-3);
+.message-quick-rx-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-inline-size: var(--size-controlTouch);
+  min-block-size: var(--size-controlTouch);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+  font-size: 1.2rem;
+  cursor: pointer;
 }
-@media (pointer: coarse) {
-  .page-parts .message-details > summary {
-    min-block-size: var(--size-controlTouch);
+.message-quick-rx-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.message-quick-rx-btn[aria-pressed="true"] {
+  border-color: var(--color-selection-indicator);
+  background: var(--color-selection-surface);
+}
+.message-quick-rx-dot {
+  position: absolute;
+  inset-block-end: 4px;
+}
+.message-quick-rx-btn:first-child[data-tip]::after {
+  inset-inline: 0 auto;
+  transform: none;
+}
+.message-quick-rx-btn:last-child[data-tip]::after {
+  inset-inline: auto 0;
+  transform: none;
+}
+.message-quick-rx-btn:hover:not(:disabled) {
+  background: var(--color-background-hover);
+}
+.message-quick-rx-more {
+  border-style: dashed;
+  border-color: var(--color-border-control);
+  color: var(--color-text-link);
+}
+.message-airtime-line {
+  padding-inline: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+}
+.message-custom-rx-wrap {
+  display: grid;
+  gap: var(--space-1);
+}
+.message-custom-rx-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+}
+.message-custom-rx-input {
+  min-inline-size: 0;
+  min-block-size: var(--size-controlTouch);
+}
+.message-custom-rx-error {
+  color: var(--color-text-danger);
+  font-size: var(--typography-role-caption-size);
+  font-weight: 600;
+}
+.message-custom-rx-error:empty {
+  display: none;
+}
+.message-drawer {
+  display: grid;
+  gap: var(--space-2);
+  inline-size: 100%;
+  margin-block-start: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--color-background-raised);
+  text-align: start;
+}
+.message-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.message-drawer-title {
+  font-size: var(--typography-role-caption-size);
+  font-weight: 700;
+}
+.message-who-list,
+.message-receptions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.message-who-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.message-who-info {
+  min-inline-size: 0;
+}
+.message-who-sender {
+  font-size: var(--typography-role-caption-size);
+  font-weight: 600;
+}
+.message-who-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.message-facts {
+  margin: 0;
+  font-size: var(--typography-role-caption-size);
+}
+.message-facts > div {
+  padding-block: var(--space-2);
+}
+.message-drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+@media (forced-colors: active) {
+  .message-rx-pill,
+  .message-rx-tray,
+  .message-drawer {
+    border: 1px solid CanvasText;
   }
 }
