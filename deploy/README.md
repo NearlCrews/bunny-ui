@@ -58,7 +58,7 @@ If you have version 0.1.6 or older, run `git pull` once before this. Older insta
 The update asks nothing. It changes the files of this folder to those of the new release, and your own changes to other files stay. It has no options, and it stops before any change if something is missing, such as free disk space or a connection to the registry.
 
 - **Your data.** If the new version changes the database, BunnyUI stops, and the update saves a backup in your home directory first.
-- **If the new version does not start,** the update returns to the version, the files, and the data from before. What somebody changed in the new version in these minutes is lost. After the radios have started, nothing returns by itself, and the update prints the command that does.
+- **If the new version does not start,** the update returns to the version, the files, and the data from before. What somebody changed in the new version in these minutes is lost. After the radios have started, nothing returns by itself, and the update prints the command that does. To keep what was received since, wait for a newer release that repairs the problem, and run `update` again.
 - **If the update is interrupted,** such as by a power failure, run `./deploy/compose.sh up`. It finishes the update, or starts the version from before if nothing had changed yet.
 - **If you close the window,** the update goes on. Its messages are in `update.log` in the state directory.
 

@@ -5,7 +5,7 @@ set -euo pipefail
 
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 # Each part makes its own installation, so a part that failed can run again alone.
-parts=(update interrupt return kill restore phones)
+parts=(update interrupt return kill repair restore phones)
 commit_tested=$(git -C "$here" rev-parse --short HEAD)
 [[ -z $(git -C "$here" status --porcelain) ]] || commit_tested+=' with changes'
 chosen=("$@")
@@ -169,7 +169,7 @@ settled() { # VERSION COMMIT
     is "$(present)" "$2"
     is "$(git -C "$work/checkout" status --porcelain)" ''
     is "$(signed_in)" 200
-    for file in update update.dump restore-pending stopped; do [[ ! -e $BUNNY_UI_STATE_DIR/$file ]]; done
+    for file in update update.first update.dump restore-pending stopped; do [[ ! -e $BUNNY_UI_STATE_DIR/$file ]]; done
 }
 returned() { # VERSION CAUSE
     local commit
@@ -182,6 +182,25 @@ returned() { # VERSION CAUSE
     settled 1 "$commit"
     is "$(schema)" "$head"
     same_data
+}
+# Kill an update and everything else as soon as a condition holds, as a power failure does.
+kill_when() { # CONDITION...
+    "$work/checkout/deploy/compose.sh" update > "$work/output" 2>&1 < /dev/null &
+    for _ in {1..3000}; do
+        if "$@" 2>/dev/null; then break; fi
+        sleep 0.05
+    done
+    "$@"
+    kill_update
+    wait "$!" 2>/dev/null || true
+    # Some may be stopping already.
+    while [[ -n $(running) ]]; do
+        docker ps --quiet --filter "label=com.docker.compose.project=$project" | xargs -r docker kill > /dev/null 2>&1 || true
+    done
+    for command in ps setup-token; do
+        ui "$command"
+        says 'An update was interrupted. To finish it, run:'
+    done
 }
 same_data() {
     save_data now
@@ -212,7 +231,7 @@ cp -R -- "$here" "$work/source/deploy"
 printf 'FROM %s\n' "$name-app:1" > "$work/source/deploy/Dockerfile"
 printf 'FROM %s\n' "$name-publisher:1" > "$work/source/publisher/Dockerfile"
 # Each commit changes the installer, a Compose file, and a file that only it has.
-for commit in 1 2 3 4 5 6 7 8 9; do
+for commit in {1..12}; do
     echo "# Commit $commit" | tee -a "$work/source/deploy/compose.sh" >> "$work/source/deploy/compose.yaml"
     echo "$commit" > "$work/source/only-$commit"
     # One release brings another database image, and it is the one of version 0.1.6.
@@ -231,15 +250,16 @@ docker run --detach --name "$name" --publish "127.0.0.1:$registry_port:5000" "$r
 head=$(docker run --rm --entrypoint python "$name-app:1" -c \
     'from bunnyui.storage.database import SCHEMA_REVISION; print(SCHEMA_REVISION)')
 # Each one is the checkout with one change, and with one more migration if it names SQL.
-make_version() { # VERSION SQL [SED_SCRIPT FILE]
-    local change='true' python=backend/src/bunnyui
+make_version() { # VERSION SQL [SED_SCRIPT FILE [VERSION BEFORE]]
+    local change='true' python=backend/src/bunnyui down=$head
+    [[ -z ${5:-} ]] || down=29990101_$5
     if [[ -n $2 ]]; then
         change="sed -i 's/^SCHEMA_REVISION = .*/SCHEMA_REVISION = \"29990101_$1\"/' $python/storage/database.py \
- && printf '%s\n' 'from alembic import op' 'revision = \"29990101_$1\"' 'down_revision = \"$head\"' \
+ && printf '%s\n' 'from alembic import op' 'revision = \"29990101_$1\"' 'down_revision = \"$down\"' \
  'def upgrade():' '    op.execute(\"$2\")' > backend/migrations/versions/29990101_$1.py"
     fi
     [[ -z ${3:-} ]] || change+=" && sed -i '$3' $python/$4"
-    printf 'FROM %s\nUSER 0\nRUN %s\nUSER 10001:10001\n' "$name-app:1" "$change" |
+    printf 'FROM %s\nUSER 0\nRUN %s\nUSER 10001:10001\n' "$name-app:${5:-1}" "$change" |
         docker build --quiet --tag "$name-app:$1" -
 }
 stops_role() { printf 's/^        if role == "migrate":/        if role == "%s": raise SystemExit(7)\\n&/' "$1"; }
@@ -330,6 +350,7 @@ part_update() {
     is "$(signed_in)" 401
     # The dump has no rights, so the migration has to give them again.
     is "$(sql 'SET ROLE bunnyui_app; SELECT count(*) FROM auth_owner')" 1
+    is "$(sql "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND has_function_privilege('bunnyui_app', oid, 'EXECUTE')")" 0
     if sql 'SET ROLE bunnyui_worker; SELECT * FROM auth_owner' 2>/dev/null; then exit 1; fi
     is "$(running)" "$all"
     # The data from before the restore is safe too, and nothing arrives after it was saved.
@@ -430,6 +451,9 @@ import os, pty, select, signal, sys, time
 now, how, *command = sys.argv[1:]
 pid, terminal = pty.fork()
 if pid == 0:
+    # A test that runs in the background would pass on that it ignores Ctrl+C.
+    for number in (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP, signal.SIGTERM):
+        signal.signal(number, signal.SIG_DFL)
     os.execv(command[0], command)
 end = time.monotonic() + 300
 sent = False
@@ -566,26 +590,10 @@ part_kill() {
     if [[ $(git -C "$work/checkout" rev-parse --is-shallow-repository) == true ]]; then
         git -C "$work/checkout" fetch --quiet --unshallow
     fi
-    # Kill everything as soon as a condition holds, as a power failure does.
     killed_when() { # CONDITION...
         git -C "$work/checkout" reset --quiet --hard "$(commit_of 1)"
         release 8
-        "$work/checkout/deploy/compose.sh" update > "$work/output" 2>&1 < /dev/null &
-        for _ in {1..3000}; do
-            if "$@" 2>/dev/null; then break; fi
-            sleep 0.05
-        done
-        "$@"
-        kill_update
-        wait "$!" 2>/dev/null || true
-        # Some may be stopping already.
-        while [[ -n $(running) ]]; do
-            docker ps --quiet --filter "label=com.docker.compose.project=$project" | xargs -r docker kill > /dev/null 2>&1 || true
-        done
-        for command in ps setup-token; do
-            ui "$command"
-            says 'An update was interrupted. To finish it, run:'
-        done
+        kill_when "$@"
     }
     again_from_old() {
         settled 8 8
@@ -622,8 +630,9 @@ part_kill() {
     is "$(sql 'SELECT ready FROM evidence_state')" f
     ui up
     says 'BunnyUI makes a backup first'
-    [[ $(<"$BUNNY_UI_STATE_DIR/last-backup") != "$older" ]]
-    echo "$older" > "$BUNNY_UI_STATE_DIR/last-backup"
+    [[ -s $(saved)/database.dump && $(saved) != "$older" ]]
+    # That backup leads to a version that was not complete, so the way back stays the same.
+    is "$(<"$BUNNY_UI_STATE_DIR/last-backup")" "$older"
     again_from_old
 
     step 'Files that are only partly new never start'
@@ -680,6 +689,106 @@ EOT
     is "$(schema)" 29990101_2
     [[ ! -e $BUNNY_UI_STATE_DIR/update ]]
     ui restore "$newest"
+}
+
+part_repair() {
+    step 'A newer release repairs a version whose radios do not start'
+    make_version 9 'ALTER TABLE message_retention ADD nine integer' "$(stops_role connectors)" runtime/cli.py
+    make_version 10 'UPDATE message_retention SET days = 70' \
+        's/if role == "connectors": raise/if role in ("app", "connectors"): raise/' runtime/cli.py 9
+    make_version 11 'ALTER TABLE message_retention ADD eleven integer' '/raise SystemExit(7)/d' runtime/cli.py 9
+    make_version 12 '' 's/^        if role == "migrate":/        if role == "connectors": __import__("time").sleep(10); raise SystemExit(7)\n&/' runtime/cli.py 11
+    for version in 9 10 11 12; do publish "$version" "$version" "$version"; done > /dev/null
+    release 9
+    if update; then exit 1; fi
+    says 'The new version has started, but a part of it does not work'
+    says 'The service connectors does not work'
+    oldest=$(<"$BUNNY_UI_STATE_DIR/last-backup")
+    way="BUNNY_UI_STATE_DIR=$BUNNY_UI_STATE_DIR ./deploy/compose.sh restore $oldest"
+    is "$(reported back)" "$way"
+    # The version is in use, and this came after its start.
+    sql 'UPDATE message_retention SET days = 64'
+    # Everything that the present, incomplete version needs is still there.
+    still_open() {
+        at_stage 3
+        is "$(sed -n 's/^app=//p' "$BUNNY_UI_STATE_DIR/update")" "$registry/bunny-ui@$(digest 9)"
+        is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
+        is "$(<"$BUNNY_UI_STATE_DIR/last-backup")" "$oldest"
+        [[ ! -e $BUNNY_UI_STATE_DIR/update.first && ! -e $BUNNY_UI_STATE_DIR/update.dump ]]
+        is "$(present)" 9
+        is "$(schema)" 29990101_9
+        is "$(days)" 64
+    }
+    if update; then exit 1; fi
+    says 'No repaired version exists yet, because v0.9.9 is the newest one.'
+    is "$(reported back)" "$way"
+    still_open
+    docker stop "$name" > /dev/null
+    if update; then exit 1; fi
+    says 'BunnyUI cannot see whether a repaired version exists.'
+    docker start "$name" > /dev/null
+    still_open
+
+    step 'A repair that does not work leaves everything as it was'
+    release 10
+    if update; then exit 1; fi
+    says 'The update did not work. The version from before is back with all its data, but a part of it still does not work.'
+    is "$(reported back)" "$way"
+    still_open
+
+    step 'A repair that is killed loses neither the data nor the way back'
+    release 11
+    kill_when at_stage 0
+    [[ -e $BUNNY_UI_STATE_DIR/update.first ]]
+    cp "$BUNNY_UI_STATE_DIR/update.first" "$work/first-journal"
+    refused "$way" up
+    still_open
+    cmp "$work/first-journal" "$BUNNY_UI_STATE_DIR/update"
+    # The moment before: the copy exists, and the new journal does not.
+    cp "$work/first-journal" "$BUNNY_UI_STATE_DIR/update.first"
+    refused "$way" up
+    still_open
+    kill_when at_stage 1
+    is "$(<"$BUNNY_UI_STATE_DIR/last-backup")" "$oldest"
+    cmp "$work/first-journal" "$BUNNY_UI_STATE_DIR/update.first"
+    ui up
+    settled 11 11
+    is "$(days)" 64
+    is "$(schema)" 29990101_11
+    # A start in which nothing is new does not wait.
+    sleep 20
+    SECONDS=0
+    ui up
+    (( SECONDS < 20 )) || { echo "The start took $SECONDS seconds" >&2; exit 1; }
+    ui restore "$oldest"
+    is "$(days)" 41
+    is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
+
+    step 'Without an interruption, an update repairs the version at once'
+    git -C "$work/checkout" reset --quiet --hard "$(commit_of 1)"
+    sign_in
+    release 9
+    if update; then exit 1; fi
+    sql 'UPDATE message_retention SET days = 64'
+    release 11
+    update
+    settled 11 11
+    is "$(days)" 64
+
+    step 'A service that is healthy once and then stops again and again is a failure'
+    release 12
+    if update; then exit 1; fi
+    says 'The new version has started, but a part of it does not work'
+    says 'The service connectors does not work'
+    at_stage 3
+    for _ in 1 2 3; do
+        refused 'BunnyUI did not start' up
+        at_stage 3
+    done
+    is "$(installed app)" "$registry/bunny-ui@$(digest 11)"
+    run_named "$(reported back)"
+    is "$(installed app)" "$registry/bunny-ui@$(digest 11)"
+    is "$(days)" 64
 }
 
 part_restore() {

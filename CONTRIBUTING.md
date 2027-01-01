@@ -27,7 +27,7 @@ For frontend development against a local API, follow the [web development guide]
 | Application UI | `npm run verify:foundation:browser` | Compiled app and generated client with fictional data |
 | Compatibility renderer | `npm run verify:browser` | Chromium checks of the renderer sample |
 | Docker installation | `./deploy/test_install.sh` and `npm run test:deploy` | Compose configuration and deployment harness tests |
-| Update, backup, and restore | `./deploy/test_restore.sh`, or with one or more of the parts `update`, `interrupt`, `return`, `kill`, `restore`, and `phones` | A real installation with fictional releases. Needs Docker and free ports |
+| Update, backup, and restore | `./deploy/test_restore.sh`, or with one or more of the parts `update`, `interrupt`, `return`, `kill`, `repair`, `restore`, and `phones` | A real installation with fictional releases. Needs Docker and free ports |
 | Meshtastic session | `npm run protocol:client` | Compatibility against a loopback fake |
 | MQTT transport and schemas | `npm run test:mqtt:broker` and `npm run mqtt:schemas:check` | Synthetic broker integration and generated schema drift |
 

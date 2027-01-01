@@ -121,7 +121,9 @@ declare -A settings=() installed=() running=() version=() previous=() pending=()
 #               "commit", if these are given. The backup was made before any change.
 #   stage=3     The new installer writes this before it starts anything besides the app. Until
 #               then, nothing was received or sent, and the old installer can return.
-# The new installer removes the file when everything is healthy.
+# The new installer removes the file when everything is healthy. At stage 3, the version is in use but
+# not complete, and a newer release can repair it. That update keeps this file as update.first, and
+# puts it back if it ends before its own stage 1, or returns. So at stage 0, update.first counts.
 update_format=1
 
 # The form that a value must have. An unknown name has none.
@@ -581,9 +583,12 @@ make_backup() { # PARENT SCHEMA
         printf 'This backup does not say which version made it. It can return the data, but not the version.\n'
 }
 
-# A backup with a version can undo the next change. Any other leaves the one before in place.
+# A backup with a version can undo the next change. Any other leaves the one before in place. So
+# does the backup of a version that never started completely, because nobody wants to return to it.
 remember_backup() {
-    [[ -z ${version[app]:-} ]] || printf '%s\n' "$backup_dir" > "$state/last-backup"
+    [[ -n ${version[app]:-} ]] || return 0
+    [[ ! -s $state/last-backup || ${version[app]} == "${previous[app]:-${version[app]}}" ]] || return 0
+    printf '%s\n' "$backup_dir" > "$state/last-backup"
 }
 
 # The command that restores a backup directory. Without a known version, it returns the data.
@@ -706,19 +711,80 @@ up_and_wait() {
     done
 }
 
+# The ID, service, restarts, start, state, and health of every container.
+container_states() {
+    local list
+    list=$(docker ps --all --quiet --filter "label=com.docker.compose.project=$BUNNY_UI_PROJECT" \
+        --filter 'label=com.docker.compose.oneoff=False') || return 1
+    # shellcheck disable=SC2086 # One ID on each line.
+    docker inspect --format '{{.Id}} {{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}} {{.State.StartedAt}} {{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}}' $list
+}
+
+# A program can be healthy for some seconds and then stop, again and again. So look again when
+# the newest container is this old. Where nothing has just started, this takes no time.
+steady_seconds=20
+keeps_running() {
+    local before after line id service restarts started status health now age wait=0
+    before=$(container_states) || return 1
+    now=$(date +%s)
+    while read -r id service restarts started status health; do
+        [[ $status == running ]] || continue
+        age=$((now - $(date --date "$started" +%s)))
+        if (( steady_seconds - age > wait )); then wait=$((steady_seconds - age)); fi
+    done <<< "$before"
+    # The clock of the computer can have changed.
+    sleep "$(( wait < steady_seconds ? wait : steady_seconds ))"
+    after=$(container_states) || return 1
+    while read -r line; do
+        read -r id service restarts started status health <<< "$line"
+        case "$status $health" in
+            'running ' | 'running healthy') grep -Fq "$id $service $restarts $started " <<< "$before" && continue ;;
+            # A service that is not part of this start.
+            exited\ * | created\ *) grep -Fxq "$line" <<< "$before" && continue ;;
+        esac
+        return 1
+    done <<< "$after"
+}
+
+# Say which services do not work, with the end of their logs.
+show_failures() {
+    local states id service restarts started status health
+    states=$(container_states) || return 0
+    while read -r id service restarts started status health; do
+        case "$restarts $status $health" in '0 running ' | '0 running healthy' | *' exited '* | *' created '*) continue ;; esac
+        printf '\nThe service %s does not work. It was started again %s times. Its last lines:\n' "$service" "$restarts" || true
+        docker logs --tail 10 "$id" 2>&1 || true
+    done <<< "$states" >&2
+}
+
+# One early stop is allowed, if everything keeps running after it.
+up_and_stay() {
+    up_and_wait "$@" && { keeps_running || { up_and_wait "$@" && keeps_running; }; }
+}
+
 # Start the app alone. Only when it works, start what receives and sends.
 start_services() {
+    if start_each "$@"; then return; fi
+    show_failures
+    return 1
+}
+
+start_each() {
     # A new installation has no network yet, and a proxy needs its address.
     if [[ ${settings[BUNNY_UI_TRUSTED_PROXY_IPS]:-} == host && -z $BUNNY_UI_TRUSTED_PROXY_IPS ]]; then
         "${compose[@]}" create --no-build app || return 1
         find_proxy
     fi
-    up_and_wait --no-deps app || return 1
-    if [[ $finishing == true ]]; then
+    if [[ $finishing == false ]]; then
+        up_and_wait --no-deps app || return 1
+    else
+        # After this stage, nothing returns by itself, so the full copy has no more use.
+        up_and_stay --no-deps app || return 1
         journal[stage]=3
         write_values "$state/update" journal || return 1
+        drop_copy
     fi
-    up_and_wait "$@" && rm -f -- "$state/stopped"
+    up_and_stay "$@" && rm -f -- "$state/stopped"
 }
 
 # Start what ran before stop_and_save, and return 1 if that does not work.
@@ -899,14 +965,33 @@ load_journal() {
     [[ -e $state/update ]] || return 0
     grep -Fxq "format=$update_format" "$state/update" ||
         fail "An installer of another version began an update, and left $state/update. Nothing has changed."
-    read_values "$state/update" journal
+    # An update that had changed nothing yet was to repair this version, which is still in use.
+    if [[ -e $state/update.first ]] && grep -Fxq stage=0 "$state/update"; then
+        put_back_journal
+        drop_copy
+    fi
+    [[ ! -e $state/update ]] || read_values "$state/update" journal
+}
+
+# End an update that did not work. If it was to repair a version, that one is still not complete.
+put_back_journal() {
+    if [[ -e $state/update.first ]]; then
+        mv -- "$state/update.first" "$state/update"
+    else
+        rm -f -- "$state/update"
+    fi
+    sync -- "$state"
+}
+
+# This full copy also holds text that waits to be sent.
+drop_copy() {
+    rm -f -- "$state/update.dump" "$state/update.dump.partial"
 }
 
 drop_journal() {
-    rm -f -- "$state/update"
-    sync -- "$state"
-    # This full copy also holds text that waits to be sent.
-    rm -f -- "$state/update.dump" "$state/update.dump.partial"
+    rm -f -- "$state/update.first"
+    put_back_journal
+    drop_copy
 }
 
 # Say what a command that was cut off has left behind.
@@ -1072,7 +1157,8 @@ explain_end() {
 go_on_as_before() { # REASON
     # shellcheck disable=SC2086 # One ID on each line.
     if [[ -z $containers ]] || docker start $containers > /dev/null; then
-        drop_journal
+        put_back_journal
+        drop_copy
         fail "$1 Nothing has changed, and BunnyUI runs as before."
     fi
     fail "$1 The data has not changed, but BunnyUI did not start again. To start it, run: $self up"
@@ -1083,7 +1169,13 @@ go_on_as_before() { # REASON
 return_to_old() {
     local failed='The update did not work, and the return to the version from before did not work either. BunnyUI is stopped, and your data is safe.'
     printf '\nThe new version does not work here. BunnyUI returns to the version from before.\n' || true
-    if [[ -n ${journal[backup]:-} ]]; then back=$(restore_command "${journal[backup]}"); else back=$(start_command); fi
+    if [[ -n ${journal[backup]:-} ]]; then
+        back=$(restore_command "${journal[backup]}")
+    elif [[ $unfinished == true ]]; then
+        back="$self up"
+    else
+        back=$(start_command)
+    fi
     failed+=" Run: $back"
     if ! stop_all; then
         report back "$back"
@@ -1099,20 +1191,40 @@ return_to_old() {
         fail "$failed"
     fi
     # From here on, this is the installation from before.
-    rm -f -- "$state/update"
-    sync -- "$state"
+    put_back_journal
+    if [[ $unfinished == true ]]; then
+        drop_copy
+        if ! env -u BUNNY_UI_REPORT "${again[@]}" up; then
+            way_back || true
+            fail "The update did not work. The version from before is back with all its data, but a part of it still does not work.${back:+ To return to the last version that worked, run: $back}"
+        fi
+        fail 'The update did not work. BunnyUI runs the version from before, with all its data.'
+    fi
     start_services --remove-orphans ||
         fail "The update did not work. The version and the data from before are back, but BunnyUI did not start. The lines above say why. Try again with: $self up"
     drop_journal
     fail 'The update did not work. BunnyUI runs the version from before, with all its data.'
 }
 
+# No newer release can repair the version that is in use but not complete, so try to start it again.
+finish_present() { # REASON
+    printf '%s BunnyUI tries to start the present version again.\n' "$1"
+    explained=true
+    exec "${again[@]}" up
+}
+
 update() {
     local target commit name version_name old_name facts containers from='' new_app new_publisher=''
+    # Whether the version in use has never started completely.
+    local unfinished=false
     local -A found=()
     reject_pending_restore
     load_journal
-    if [[ -e $state/update ]]; then
+    if [[ ${journal[stage]:-} == 3 ]]; then
+        # It has received data, so nothing returns to the version before it. Look for a newer one.
+        unfinished=true
+        reject_mixed_files
+    elif [[ -e $state/update ]]; then
         unset BUNNY_UI_IMAGE BUNNY_UI_PUBLISHER_IMAGE
         explained=true
         [[ ${journal[stage]} == 0 ]] || exec "${again[@]}" up
@@ -1129,6 +1241,12 @@ update() {
     adopt_version
     [[ -n ${installed[app]:-} ]] ||
         fail "BunnyUI does not know which version made its data. Nothing has changed. First run: $self up"
+    # The version from before stays the last one that worked.
+    copy_values installed previous
+    if [[ $unfinished == true ]]; then
+        installed=([app]=${journal[app]})
+        [[ -z ${journal[publisher]:-} ]] || installed[publisher]=${journal[publisher]}
+    fi
     target=${BUNNY_UI_IMAGE:-}
     if [[ -z $target ]]; then
         [[ ${installed[app]} != sha256:* ]] ||
@@ -1140,7 +1258,6 @@ update() {
     get_image "${installed[app]}"
     check_phones
     configure
-    copy_values installed previous
     if [[ -n ${BUNNY_UI_INSTALL_PUBLISHER_IMAGE:-} ]]; then get_image "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE"; fi
     if ! read_data_state 2>/dev/null; then
         start_database || fail 'The database did not start. The lines above say why.'
@@ -1150,7 +1267,11 @@ update() {
     check_space
 
     keep_images
-    pull "$target"
+    if [[ $unfinished == true ]]; then
+        (BUNNY_UI_REPORT='' && pull "$target") || finish_present 'BunnyUI cannot see whether a repaired version exists.'
+    else
+        pull "$target"
+    fi
     new_app=$(image_name "$target")
     commit=$(image_label "$target" revision)
     version_name=$(image_label "$target" version)
@@ -1170,6 +1291,7 @@ update() {
         [[ $old_name =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-.*)?$ ]] ||
             fail 'The installed version does not say which release it is. Nothing has changed.'
         if ! is_newer "$version_name" "$old_name"; then
+            [[ $unfinished == false ]] || finish_present "No repaired version exists yet, because $version_name is the newest one."
             if [[ $version_name == "$old_name" ]]; then
                 printf 'BunnyUI already has the newest version, %s.\n' "$old_name"
             else
@@ -1184,10 +1306,17 @@ update() {
     if [[ -n $from ]]; then check_new_installer "$commit"; else check_new_installer HEAD; fi
 
     # Stop, and save the data if the new version changes it.
+    rm -f -- "$state/update.first"
+    if [[ $unfinished == true ]]; then
+        write_values "$state/update.first" journal || fail "Cannot write to $state. Nothing has changed."
+    fi
     journal=([format]=$update_format [stage]=0)
     containers=$(running_services) ||
         fail 'Docker does not answer. Nothing has changed.'
-    write_values "$state/update" journal || fail "Cannot write to $state. Nothing has changed."
+    if ! write_values "$state/update" journal; then
+        rm -f -- "$state/update.first"
+        fail "Cannot write to $state. Nothing has changed."
+    fi
     stop_all || go_on_as_before 'BunnyUI could not be stopped.'
     if is_change_due "$facts"; then
         if ! { make_backup "$HOME" "$schema" && remember_backup &&
