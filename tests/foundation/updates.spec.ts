@@ -176,7 +176,7 @@ test("a badge leads to the changes, and a skip takes it away", async ({
   page,
 }) => {
   const { panel, writes } = await open(page, available, "/map");
-  const settings = page.getByRole("link", { name: "Settings, 1 update" });
+  const settings = page.getByRole("link", { name: "Settings, 1 to look at" });
   await settings.click();
   const rows = panel.getByRole("list", { name: "Settings" }).locator("a");
   await expect(rows.first()).toContainText("BunnyUI 0.1.8 is available");
@@ -213,7 +213,7 @@ test("a badge leads to the changes, and a skip takes it away", async ({
 test("the closed menu says that an update waits", async ({ page }) => {
   await open(page, available, "/map");
   await page.getByRole("button", { name: "Hide menu" }).click();
-  const reopen = page.getByRole("button", { name: "Show menu, 1 update" });
+  const reopen = page.getByRole("button", { name: "Show menu, 1 to look at" });
   await expect(reopen).toBeVisible();
   await captureReference(page, "updates", "closed-menu", false);
   await reopen.click();

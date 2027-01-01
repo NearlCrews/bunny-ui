@@ -59,5 +59,6 @@
 @import "./features/analysis/facts.css";
 @import "./features/storage/storage.css";
 @import "./features/access/access.css";
+@import "./features/devices/devices.css";
 @import "./features/updates/updates.css";
 @import "./features/catalog/catalog.css";

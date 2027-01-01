@@ -31,6 +31,7 @@ export type Route =
   | "account"
   | "password"
   | "browsers"
+  | "devices"
   | "updates"
   | RuleRoute
   | "fleet"
@@ -193,6 +194,12 @@ export const PAGES: Record<Route, Page> = {
     path: "/settings/account/browsers",
     title: "Signed-in browsers",
     parent: "account",
+    tall: true,
+  },
+  devices: {
+    path: "/settings/devices",
+    title: "Other devices",
+    parent: "settings",
     tall: true,
   },
   updates: {

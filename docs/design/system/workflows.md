@@ -42,6 +42,7 @@ The [access model](../../architecture/access-model.md) defines the security rule
 - **Sign-in:** labeled fields work with password managers and allow paste. A failed sign-in does not say which field was wrong.
 - **Expired session:** a sign-in dialog opens over the current view. After sign-in, the same person returns to the same view with drafts intact.
 - **Settings > Account:** changes the password, and lists the signed-in browsers for an administrator, who can sign out each other one.
+- **Settings > Other devices:** joins the tailnet of a person through a link, and shows the address with a QR code. The server sends the title, the sentences, and the link of each step, so the installer can say the same. The page for a first radio leads there while there is no address. A sign-in that ended or ends within 14 days adds a mark to `Settings`.
 - **Settings > Sharing and access:** lists the keys of programs with their name, what they may do, and when they were last used. A new key appears once, with a copy action. `Remove key` names it in its confirmation. Removed keys and the security events of the past day are in the advanced section.
 
 States: setup token rejected, sign-in rejected, too many attempts, session expired, and an insecure connection notice on plain HTTP.

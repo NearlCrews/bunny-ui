@@ -40,6 +40,7 @@
   import { withRetry } from "./shared/with-retry";
   import type { Identity, Snapshot } from "./shared/types";
   import { type UpdateState, updatesApi } from "./shared/updates-api";
+  import { type WebName, webNameApi } from "./shared/web-name-api";
   import { createMessageChangeTracker } from "./shared/message-change";
   import { isUnauthorized, onWritten, request } from "./shared/api";
   import {
@@ -81,7 +82,7 @@
     import("./features/messages/SavedMessages.svelte");
   const loadAppearance = () => import("./features/settings/Appearance.svelte");
   const loadAccount = () => import("./features/settings/Account.svelte");
-  const loadUpdates = () => import("./features/settings/Updates.svelte");
+  const loadInstallation = () => import("./features/settings/installation");
   const loadSettings = () => import("./features/settings/Settings.svelte");
 
   let {
@@ -119,6 +120,8 @@
     onexpired: () => void;
   } = $props();
 
+  /** At another address, this browser already reaches BunnyUI from outside. */
+  const isLocal = /^(127\.|localhost$)/.test(location.hostname);
   const initialRoute = routeFor(location.pathname);
   const initial = isWorkspaceView(initialRoute)
     ? parseWorkspaceUrl(location.search)
@@ -138,6 +141,8 @@
   let unreadMessages = $state(0);
   /** What an administrator can install. Unknown until the first answer. */
   let updates = $state.raw<UpdateState | null>(null);
+  /** The address for other devices, which only an administrator can see. */
+  let webName = $state.raw<WebName | null>(null);
   let wideViewport = $state(matchMedia("(min-width: 48rem)").matches);
   let analysis = $state<AnalysisSession>(newSession());
   /** What an answer suggested as a rule. The rule builder takes it once. */
@@ -207,6 +212,10 @@
   const newVersion = $derived(
     isAdmin && updates?.notice ? updates.releases[0]?.version : undefined,
   );
+  /** How many things in Settings wait for an administrator. */
+  const notices = $derived(
+    Number(!!newVersion) + Number(isAdmin && !!webName?.notice),
+  );
   const places = $derived<PanelLink[]>(
     PLACES.map((place) => ({
       label: PAGES[place].title,
@@ -218,8 +227,8 @@
             badgeLabel: "unread",
           }
         : {}),
-      ...(place === "settings" && newVersion
-        ? { badge: "1", badgeLabel: "update" }
+      ...(place === "settings" && notices
+        ? { badge: String(notices), badgeLabel: "to look at" }
         : {}),
     })),
   );
@@ -308,6 +317,7 @@
         : "Radios that need a look",
     ),
     row("phone", "Use the Meshtastic app with your radio"),
+    ...(isAdmin && webName ? [row("devices", webName.title)] : []),
     ...(permissions.includes("messages:read")
       ? [row("saved-messages", "How long BunnyUI keeps their text")]
       : []),
@@ -597,12 +607,17 @@
   // The service asks GitHub at most every 6 hours, and only while somebody looks.
   $effect(() => {
     if (!isAdmin || !active) return;
-    const read = (): void =>
+    const read = (): void => {
+      // The pages in Settings say what failed.
       void updatesApi.state().then(
         (next) => (updates = next),
-        // The page with the updates says it.
         () => undefined,
       );
+      void webNameApi.state().then(
+        (next) => (webName = next),
+        () => undefined,
+      );
+    };
     read();
     const timer = setInterval(read, 6 * 3_600_000);
     return () => clearInterval(timer);
@@ -749,7 +764,7 @@
     alert={panelAlert}
     alertsHref={hrefOf("alerts")}
     {back}
-    mark={newVersion ? "1 update" : ""}
+    mark={notices ? `${notices} to look at` : ""}
     wide={page.wide && !selectionOpen}
     bind:tall
     bind:minimized
@@ -906,6 +921,7 @@
             step={route === "connect" ? (childId(path, "connect") ?? "") : null}
             {snapshot}
             canManage={isAdmin}
+            offerDevices={isAdmin && webName?.step === "new" && isLocal}
             onnavigate={navigate}
             onvisit={visit}
           />{/snippet}
@@ -1006,7 +1022,7 @@
             onrecheck={refreshAll}
           />{/snippet}
       </LazyFeature>
-    {:else if (route === "access" || route === "new-key" || route === "updates") && !isAdmin}
+    {:else if (route === "access" || route === "new-key" || route === "devices" || route === "updates") && !isAdmin}
       {@render denied("Only an administrator can see this page.")}
     {:else if route === "access" || route === "new-key"}
       <LazyFeature
@@ -1023,16 +1039,17 @@
             {onexpired}
           />{/snippet}
       </LazyFeature>
-    {:else if route === "updates"}
+    {:else if route === "devices" || route === "updates"}
       <LazyFeature
-        id="core.settings.updates"
-        load={loadUpdates}
+        id="core.settings.installation"
+        load={loadInstallation}
         title={page.title}
         heading
       >
-        {#snippet children({ default: Updates })}<Updates
-            bind:updates
-          />{/snippet}
+        {#snippet children({ Devices, Updates })}
+          {#if route === "devices"}<Devices bind:webName />
+          {:else}<Updates bind:updates />{/if}
+        {/snippet}
       </LazyFeature>
     {:else if route === "storage"}
       {#if canOpenStorage}

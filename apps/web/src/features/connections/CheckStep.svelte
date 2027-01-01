@@ -23,6 +23,7 @@
     id,
     sure,
     radios,
+    offerDevices,
     begin,
     onnavigate,
     onvisit,
@@ -31,6 +32,7 @@
     /** The person already said that this is the radio. */
     sure: boolean;
     radios: number;
+    offerDevices: boolean;
     begin: (address: RadioAddressInput) => Promise<void>;
     onnavigate: (event: MouseEvent, href: string) => void;
     onvisit: (path: string) => void;
@@ -194,7 +196,7 @@
 {/snippet}
 
 {#if view === "connected" && check?.source_id}
-  <ResultStep sourceId={check.source_id} {radios} {onnavigate} />
+  <ResultStep sourceId={check.source_id} {radios} {offerDevices} {onnavigate} />
 {:else}
   <div class="page-column connection-step">
     <h1 id="page-heading" tabindex="-1">{title}</h1>

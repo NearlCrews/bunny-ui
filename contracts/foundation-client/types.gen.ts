@@ -7519,7 +7519,7 @@ export type Statistics = {
  *
  * What a person can do next. Everything else is a detail of the message.
  */
-export type Step = 'off' | 'new' | 'stopped' | 'approve' | 'again' | 'wait' | 'ready';
+export type Step = 'off' | 'new' | 'stopped' | 'approve' | 'again' | 'wait' | 'leave' | 'ready';
 
 /**
  * StorageConfiguration
@@ -8872,10 +8872,6 @@ export type WeatherState = {
  */
 export type WebName = {
     /**
-     * Account
-     */
-    account?: string | null;
-    /**
      * Address
      */
     address?: string | null;
@@ -8884,14 +8880,6 @@ export type WebName = {
      */
     command?: string | null;
     /**
-     * Expires At
-     */
-    expires_at?: string | null;
-    /**
-     * Expires Soon
-     */
-    expires_soon?: boolean;
-    /**
      * Label
      */
     label?: string;
@@ -8899,16 +8887,20 @@ export type WebName = {
     /**
      * Message
      */
-    message?: string | null;
+    message?: string;
+    /**
+     * Notice
+     */
+    notice?: boolean;
     /**
      * Revision
      */
     revision?: number;
-    /**
-     * Sign In Url
-     */
-    sign_in_url?: string | null;
     step: Step;
+    /**
+     * Title
+     */
+    title: string;
 };
 
 /**

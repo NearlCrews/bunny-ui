@@ -13683,6 +13683,7 @@
           "approve",
           "again",
           "wait",
+          "leave",
           "ready"
         ],
         "title": "Step",
@@ -16163,17 +16164,6 @@
       "WebName": {
         "description": "The name as the page shows it, with the sentences that belong to its step.",
         "properties": {
-          "account": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account"
-          },
           "address": {
             "anyOf": [
               {
@@ -16196,23 +16186,6 @@
             ],
             "title": "Command"
           },
-          "expires_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expires At"
-          },
-          "expires_soon": {
-            "default": false,
-            "title": "Expires Soon",
-            "type": "boolean"
-          },
           "label": {
             "default": "bunnyui",
             "title": "Label",
@@ -16229,38 +16202,31 @@
             ]
           },
           "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "notice": {
+            "default": false,
+            "title": "Notice",
+            "type": "boolean"
           },
           "revision": {
             "default": 0,
             "title": "Revision",
             "type": "integer"
           },
-          "sign_in_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sign In Url"
-          },
           "step": {
             "$ref": "#/components/schemas/Step"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
           }
         },
         "required": [
-          "step"
+          "step",
+          "title"
         ],
         "title": "WebName",
         "type": "object"

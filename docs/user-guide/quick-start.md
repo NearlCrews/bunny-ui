@@ -39,15 +39,28 @@ To add another radio later, open **Settings → Connections → Add a connection
 
 For a private MQTT server or a MeshCore radio, see [Connect a radio, server, or phone app](connections.md).
 
+## Open BunnyUI on your phone
+
+[Tailscale](https://tailscale.com) is a private network for your own devices, and free for personal use. BunnyUI can join it with its own address. Nobody on the public internet can open that address, and you still sign in to BunnyUI.
+
+1. After your first radio, select **Open it on your phone too**. Later, find it under **Settings → Other devices**.
+2. Keep the name `bunnyui` or choose another, and select **Continue with Tailscale**.
+3. Select **Open Tailscale**, sign in or create an account, and approve BunnyUI there. If your network still lacks a setting, BunnyUI names it and links to it.
+4. On your phone, install the Tailscale app, and sign in with the same account. Then scan the code that BunnyUI shows.
+
+Use the whole address, such as `https://bunnyui.YOUR-NETWORK.ts.net`. The name and the name of your Tailscale network appear in a public list of certificates.
+
+Tailscale ends the sign-in of BunnyUI after 180 days. To keep the address, follow the link to your machines at Tailscale, and choose **Disable key expiry** for BunnyUI. To approve it again after the end, open BunnyUI on the computer that runs it.
+
 ## Open BunnyUI from another computer
 
-BunnyUI answers only on the computer that runs it, so nobody else on the network can reach it. For a quick look from another computer, open a tunnel there and keep it running. Replace `you@host` with your account and the name of the computer that runs BunnyUI:
+Without Tailscale, BunnyUI answers only on the computer that runs it, so nobody else on the network can reach it. For a quick look from another computer, open a tunnel there and keep it running. Replace `you@host` with your account and the name of the computer that runs BunnyUI:
 
 ```sh
 ssh -L 4180:127.0.0.1:4180 you@host
 ```
 
-Then open [http://127.0.0.1:4180](http://127.0.0.1:4180/) on that computer. For phones and daily use, set up [HTTPS through a proxy](../../deploy/README.md#https-through-a-trusted-proxy).
+Then open [http://127.0.0.1:4180](http://127.0.0.1:4180/) on that computer. For daily use without Tailscale, set up [HTTPS through a proxy](../../deploy/README.md#https-through-a-trusted-proxy).
 
 ## Stop, update, and back up
 

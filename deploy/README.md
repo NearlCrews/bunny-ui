@@ -36,7 +36,7 @@ The installer pulls the published app and publisher images without a registry lo
 
 The installer remembers the port, the browser origin, and the trusted proxies in the file `settings` of the state directory, after a start that worked. Set a variable to an empty value to forget it. The file `installed` names the version that runs, and `up` stays on that version until you update. Both are plain lists of names and values, and nothing in them is executed.
 
-The app answers only on this computer. See [HTTPS through a trusted proxy](#https-through-a-trusted-proxy) for access from others.
+The app answers only on this computer. For access from others, add [a name in Tailscale](../docs/user-guide/quick-start.md#open-bunnyui-on-your-phone), or set up [HTTPS through a trusted proxy](#https-through-a-trusted-proxy).
 
 ### Raspberry Pi
 

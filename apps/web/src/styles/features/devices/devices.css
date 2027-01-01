@@ -1,0 +1,10 @@
+/* A camera needs dark squares on a light ground in every theme. The image has its own. */
+.qr-code {
+  inline-size: min(100%, 14rem);
+  block-size: auto;
+  border-radius: var(--radius-control);
+}
+/* Text of the server with empty lines between its paragraphs. */
+.text-lines {
+  white-space: pre-line;
+}

@@ -31,6 +31,12 @@ What changed for people who run BunnyUI. Each version has container images on th
 - There are now images for 64-bit ARM, next to those for x86-64. BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory, but it has not been tested on one yet.
 - `backup` saves the database with one command.
 
+### On your phone and other computers
+
+- **BunnyUI gets its own address in Tailscale**, such as `https://bunnyui.YOUR-NETWORK.ts.net`. Select **Open it on your phone too** after your first radio, or open **Settings → Other devices**. You approve BunnyUI on a page of Tailscale, so you need no token and no proxy. A QR code brings the address to your phone.
+- Only devices that your Tailscale rules allow can reach the address, and never the public internet. Everyone still signs in to BunnyUI. The local address keeps working.
+- An installation that already exists changes nothing until an administrator asks for the address.
+
 ### Updates
 
 - **Settings → Updates** says when there is a new version, what changed in each one after yours, and which command installs it. Administrators see a badge in the menu. Select **Skip this version** to wait for the next one.

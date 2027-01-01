@@ -89,7 +89,11 @@ def test_a_name_from_its_first_press_to_its_end(
     assert stored is not None
     assert (stored.report, stored.observed_at) == (ready, bench.clock.now)
 
+    # A change forgets what was true before it, such as a link.
+    repository.report(2, WAITING, bench.clock.now)
     repository.remove(2, ACTOR, "another-key")
+    stored = repository.web_name()
+    assert stored is not None and stored.report == WebNameReport("connecting")
     for change in (lambda: save(repository, 3), lambda: repository.remove(3, ACTOR, "key")):
         with pytest.raises(WebNameError, match="web_name_removing"):
             change()
@@ -186,7 +190,7 @@ def test_the_page_gets_the_link_and_a_program_does_not(
     saved = api.call("PUT", "/web-name", pressed)
     assert saved.status_code == 200 and saved.json()["step"] == "wait"
     repository.report(1, WAITING, bench.clock.now)
-    assert api.call("GET", "/web-name").json()["sign_in_url"] == LINK
+    assert api.call("GET", "/web-name").json()["link"]["url"] == LINK
 
     program = api.credential("admin")
     for method, path, value in (
@@ -206,7 +210,7 @@ def test_the_page_gets_the_link_and_a_program_does_not(
     assert api.call("GET", "/web-name").json()["address"] == f"https://{FULL}"
     assert api.call("PUT", "/web-name", pressed).json()["code"] == "revision_conflict"
     left = api.call("DELETE", "/web-name?revision=1").json()
-    assert (left["step"], left["address"]) == ("wait", None)
+    assert (left["step"], left["address"]) == ("leave", None)
 
 
 # The keeper

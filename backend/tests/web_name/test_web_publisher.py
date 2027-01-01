@@ -95,14 +95,14 @@ def test_a_person_approves_the_page_and_signs_in_from_a_phone(
     async def scenario(w: World) -> None:
         repository = PostgresWebNameRepository(names.bench.database)
 
-        async def becomes(step: Step, field: str | None = None) -> WebName:
+        async def becomes(step: Step) -> WebName:
             shown: WebName | None = None
             try:
                 async with asyncio.timeout(SECONDS):
                     while True:
                         stored = await asyncio.to_thread(repository.web_name)
                         shown = describe(stored, utc_now(), None)
-                        if shown.step is step and (field is None or getattr(shown, field)):
+                        if shown.step is step:
                             return shown
                         await asyncio.sleep(0.05)
             except TimeoutError:
@@ -110,11 +110,12 @@ def test_a_person_approves_the_page_and_signs_in_from_a_phone(
 
         async with page(w):
             await asyncio.to_thread(repository.save, 0, "bunnyui", True, ACTOR, uuid4().hex)
-            link = (await becomes(Step.APPROVE, "sign_in_url")).sign_in_url
-            assert link is not None
+            button = (await becomes(Step.APPROVE)).link
+            assert button is not None
+            link = button.url
             await w.tailnet.do("approve", link=link)
             ready = await becomes(Step.READY)
-            assert ready.address == f"https://{FULL}" and ready.expires_at is not None
+            assert ready.address == f"https://{FULL}" and "ends this sign-in" in ready.message
 
             assert (await ask(w, "GET", "/healthz"))[0] == 200
             owner = {"setup_token": "setup", "username": "owner", "password": "a-long-passphrase"}
@@ -124,7 +125,7 @@ def test_a_person_approves_the_page_and_signs_in_from_a_phone(
             assert status == 200 and "; secure" in head and "samesite=strict" in head
 
         assert (await ask(w, "GET", "/healthz"))[0] == 502
-        assert (await becomes(Step.WAIT)).message is not None
+        assert (await becomes(Step.WAIT)).message
         await asyncio.to_thread(repository.remove, 1, ACTOR, uuid4().hex)
         assert (await becomes(Step.NEW)).revision == 0
         assert not (Path(w.state) / "names" / "web").exists()

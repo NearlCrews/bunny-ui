@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session
 
 TARGET = "web"
 _MOMENTS = ("expires_at", "retry_at")
+# What the page shows after a change, until the publisher answers it.
+_CHANGED = WebNameReport("connecting")
 
 
 def _stored(report: WebNameReport) -> dict[str, Any]:
@@ -85,6 +87,8 @@ class PostgresWebNameRepository:
             if sign_in:
                 row.sign_in_revision, row.sign_in_at = row.revision, now
                 row.sign_in_epoch = str(state.epoch)
+            session.flush()
+            _report(session, _CHANGED, now)
             return TARGET, "sign_in" if sign_in else "renamed" if renamed else "saved"
 
         request = [revision, label, sign_in]
@@ -98,6 +102,7 @@ class PostgresWebNameRepository:
             if row is None:
                 raise WebNameError("revision_conflict")
             row.removing_since, row.revision = now, row.revision + 1
+            _report(session, _CHANGED, now)
             return TARGET, "removing"
 
         self._change("web_name.remove", actor, request_key, [revision], apply)
@@ -136,12 +141,7 @@ class PostgresWebNameRepository:
             known = select(WebNameRow.id).where(WebNameRow.id == 1, WebNameRow.revision == revision)
             if session.scalar(known.with_for_update(key_share=True)) is None:
                 return
-            values = {"report": _stored(report), "reported_at": at}
-            session.execute(
-                insert(WebNameStatusRow)
-                .values(id=1, **values)
-                .on_conflict_do_update(index_elements=["id"], set_=values)
-            )
+            _report(session, report, at)
 
     def finish(self, revision: int, epoch: str) -> None:
         """Forget a name whose identity the publisher deleted."""
@@ -153,6 +153,15 @@ class PostgresWebNameRepository:
                 return
             record_audit(session, self._clock(), KEEPER, "web_name.finish", TARGET, "removed")
             session.delete(row)
+
+
+def _report(session: Session, report: WebNameReport, at: datetime) -> None:
+    values = {"report": _stored(report), "reported_at": at}
+    session.execute(
+        insert(WebNameStatusRow)
+        .values(id=1, **values)
+        .on_conflict_do_update(index_elements=["id"], set_=values)
+    )
 
 
 def _locked(session: Session, revision: int) -> WebNameRow | None:

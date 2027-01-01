@@ -50,7 +50,8 @@ def test_only_a_sign_in_page_of_tailscale_becomes_a_button(
 ) -> None:
     assert sign_in_link(link) == (link if accepted else None)
     shown = describe(said("waiting_for_approval", sign_in_url=link), NOW, None)
-    assert (shown.step, shown.sign_in_url) == (Step.APPROVE, link if accepted else None)
+    assert shown.step is (Step.APPROVE if accepted else Step.WAIT)
+    assert (shown.link.url if shown.link is not None else None) == (link if accepted else None)
 
 
 @pytest.mark.parametrize("name", ["evil.example", "ts.net", "a.ts.net.evil.example", "A.b.ts.net"])
@@ -69,18 +70,18 @@ def test_only_a_name_of_a_tailnet_becomes_an_address(name: str) -> None:
         ("sign_in", "late", Step.AGAIN, "30 minutes"),
         ("connecting", "certificate", Step.WAIT, "certificate"),
         ("connecting", "tailscale_unreachable", Step.WAIT, "cannot reach Tailscale"),
-        ("connecting", None, Step.WAIT, "connecting"),
+        ("connecting", None, Step.WAIT, "a few seconds"),
         ("needs_approval", None, Step.WAIT, "administrator"),
         ("no_magic_dns", None, Step.WAIT, "MagicDNS"),
         ("no_https", None, Step.WAIT, "HTTPS certificates"),
         ("no_certificate", None, Step.WAIT, "tries again in 5 minutes"),
-        ("unavailable", "publisher_absent", Step.STOPPED, "not running"),
+        ("unavailable", "publisher_absent", Step.STOPPED, "starts it again"),
     ],
 )
 def test_each_state_has_one_sentence(state: str, code: str | None, step: Step, words: str) -> None:
     shown = describe(said(state, code, retry_at=NOW + timedelta(minutes=5)), NOW, "the command")
-    assert shown.step is step and shown.message is not None and words in shown.message
-    assert shown.sign_in_url is None and shown.address is None
+    assert shown.step is step and words in shown.message
+    assert shown.address is None
     linked = state in {"needs_approval", "no_magic_dns", "no_https"}
     assert (shown.link is not None) is linked
     assert shown.link is None or shown.link.url.startswith("https://console.tailscale.com/admin/")
@@ -89,19 +90,25 @@ def test_each_state_has_one_sentence(state: str, code: str | None, step: Step, w
 
 def test_a_ready_name_has_its_address_and_the_end_of_the_sign_in() -> None:
     shown = describe(replace(STORED, report=READY), NOW, None)
-    assert (shown.step, shown.address, shown.account) == (Step.READY, f"https://{FULL}", "owner")
-    assert shown.message is None and not shown.expires_soon
+    assert (shown.step, shown.address, shown.notice) == (Step.READY, f"https://{FULL}", False)
+    assert "Approved by owner." in shown.message and "Another device" not in shown.message
+    assert "ends this sign-in on July 9, 2027. To keep the address" in shown.message
     soon = replace(READY, expires_at=NOW + timedelta(days=13))
-    assert describe(replace(STORED, report=soon), NOW, None).expires_soon
+    shown = describe(replace(STORED, report=soon), NOW, None)
+    assert shown.notice and shown.title == "Your Tailscale sign-in ends soon"
     never = replace(READY, expires_at=None)
-    assert not describe(replace(STORED, report=never), NOW, None).expires_soon
+    shown = describe(replace(STORED, report=never), NOW, None)
+    assert not shown.notice and shown.link is None and "ends this" not in shown.message
+    # A person who is away never sees it, so the mark stays after the end.
+    assert describe(said("sign_in", "expired"), NOW, None).notice
+    assert not describe(said("sign_in", "late"), NOW, None).notice
 
 
 def test_a_name_that_was_taken_still_works() -> None:
     other = replace(READY, full_name="bunnyui-1.fictional.ts.net")
     shown = describe(replace(STORED, report=other), NOW, None)
     assert shown.step is Step.READY and shown.address == "https://bunnyui-1.fictional.ts.net"
-    assert shown.message is not None and "already has the name bunnyui" in shown.message
+    assert "already has the name bunnyui" in shown.message
 
 
 def test_an_old_report_claims_nothing() -> None:
@@ -109,7 +116,7 @@ def test_an_old_report_claims_nothing() -> None:
     for report in (READY, WebNameReport("waiting_for_approval", sign_in_url=LINK)):
         shown = describe(replace(STORED, report=report), later, "the command")
         assert shown.step is Step.STOPPED
-        assert shown.address is None and shown.sign_in_url is None
+        assert shown.address is None and shown.link is None
 
 
 def test_a_press_counts_once_for_its_database_and_its_time() -> None:

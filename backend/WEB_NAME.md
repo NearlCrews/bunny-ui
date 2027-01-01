@@ -30,7 +30,7 @@ Every request needs `admin` and a browser session. An API credential receives `4
 
 | Request | Effect |
 | --- | --- |
-| `GET /api/v1/web-name` | The step, and the sentence, link, or command that belongs to it |
+| `GET /api/v1/web-name` | The step with its title and sentences, and the link, command, or address that belongs to it |
 | `PUT /api/v1/web-name` | Adds or changes the name. With `sign_in`, it also asks for a link |
 | `DELETE /api/v1/web-name?revision=` | Signs BunnyUI out and deletes its identity |
 | `GET /api/v1/web-name/qr` | The address as a QR code, in SVG |
@@ -39,17 +39,18 @@ Every request needs `admin` and a browser session. An API credential receives `4
 | --- | --- |
 | `off` | This installation has no publisher |
 | `new` | Nobody asked for the name yet |
-| `approve` | A person must open the link. It can take a moment to appear |
+| `approve` | A person must open the link |
 | `again` | The sign-in ended, the device was removed, or nobody approved it. It takes another press |
+| `leave` | BunnyUI signs out, and then the name is gone |
 | `wait` | BunnyUI goes on by itself, perhaps after something at Tailscale has changed: the approval of an administrator, MagicDNS, or HTTPS certificates |
 | `ready` | The address works |
 | `stopped` | The publisher does not run, or said nothing for 30 seconds |
 
 ## The end of the sign-in
 
-Tailscale ends the sign-in of a device after 180 days, unless the account has another limit. The name then stops. Another approval brings the same device and name back. To keep the name without that, turn off the key expiry of the device on the Machines page of Tailscale.
+Tailscale ends the sign-in of a device after 180 days, unless the account has another limit. The name then stops. From 14 days before, **Settings** has a mark for administrators. Another approval brings the same device and name back. To keep the name without that, turn off the key expiry of the device on the Machines page of Tailscale.
 
-**Remove** signs the device out. Without a stored token, its entry stays in the list of Tailscale until a person deletes it there, and can keep the name until then. BunnyUI never uses the token of the [other names](PUBLICATIONS.md#the-stored-token) for this device.
+**Remove** signs the device out. Its entry stays in the list of Tailscale until a person deletes it there, and can keep the name until then. BunnyUI never uses the token of the [other names](PUBLICATIONS.md#the-stored-token) for this device.
 
 ## What a stolen publisher could do
 

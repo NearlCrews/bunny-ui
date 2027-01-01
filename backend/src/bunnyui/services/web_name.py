@@ -7,7 +7,15 @@ from bunnyui.domain.auth import AuthError, Permission, Principal, require_permis
 from bunnyui.domain.command_routing import require_range
 from bunnyui.domain.observations import utc_now
 from bunnyui.domain.publications import publication_label
-from bunnyui.domain.web_name import DEFAULT_LABEL, Step, WebName, WebNameError, describe
+from bunnyui.domain.web_name import (
+    DEFAULT_LABEL,
+    Step,
+    WebName,
+    WebNameError,
+    describe,
+    unavailable,
+    unnamed,
+)
 from bunnyui.ports.web_name import WebNameRepository
 from bunnyui.services.auth import actor_id
 
@@ -41,10 +49,10 @@ class WebNameService:
 
     def _present(self) -> WebName:
         if not self._available:
-            return WebName(Step.OFF, command=TURN_ON)
+            return unavailable(TURN_ON)
         found = describe(self._repository.web_name(), self._clock(), START)
         if found.step is Step.NEW and self._repository.label_used(DEFAULT_LABEL):
-            return WebName(Step.NEW, label=f"{DEFAULT_LABEL}-web")
+            return unnamed(f"{DEFAULT_LABEL}-web")
         return found
 
     def save(

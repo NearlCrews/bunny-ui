@@ -12,6 +12,7 @@
   let {
     step,
     radios,
+    offerDevices,
     onnavigate,
     onvisit,
   }: {
@@ -19,6 +20,7 @@
     step: string;
     /** How many radios the map has. */
     radios: number;
+    offerDevices: boolean;
     onnavigate: (event: MouseEvent, href: string) => void;
     onvisit: (path: string) => void;
   } = $props();
@@ -60,12 +62,13 @@
   {:else if step.startsWith("internet")}
     <InternetStep sourceId={step.slice(9) || null} {onvisit} />
   {:else if step.startsWith("source-")}
-    <ResultStep sourceId={step} {radios} {onnavigate} />
+    <ResultStep sourceId={step} {radios} {offerDevices} {onnavigate} />
   {:else}
     <CheckStep
       id={step}
       sure={step === certain}
       {radios}
+      {offerDevices}
       {begin}
       {onnavigate}
       {onvisit}

@@ -21,10 +21,12 @@
   let {
     sourceId,
     radios,
+    offerDevices,
     onnavigate,
   }: {
     sourceId: string;
     radios: number;
+    offerDevices: boolean;
     onnavigate: (event: MouseEvent, href: string) => void;
   } = $props();
 
@@ -139,7 +141,14 @@
         only listens here.
       </p>{/if}
     <p>{heard(radios)}</p>
-    <div class="actions">{@render link("/map", "See my mesh", true)}</div>
+    <div class="actions">
+      {#if offerDevices}{@render link(
+          "/settings/devices",
+          "Open it on your phone too (recommended)",
+          true,
+        )}{/if}
+      {@render link("/map", "See my mesh", !offerDevices)}
+    </div>
   {:else if view === "missing"}
     <p>Someone may have removed it.</p>
     <div class="actions">{@render link(ADD, "Add a connection", true)}</div>

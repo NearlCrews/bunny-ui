@@ -7,6 +7,7 @@
     step,
     snapshot,
     canManage,
+    offerDevices,
     onnavigate,
     onvisit,
   }: {
@@ -14,6 +15,8 @@
     step: string | null;
     snapshot: Snapshot | null;
     canManage: boolean;
+    /** BunnyUI has no address for other devices yet, and could get one. */
+    offerDevices: boolean;
     onnavigate: (event: MouseEvent, href: string) => void;
     onvisit: (path: string) => void;
   } = $props();
@@ -25,6 +28,7 @@
   <AddConnection
     {step}
     radios={snapshot?.bounds?.total_nodes ?? snapshot?.nodes.length ?? 0}
+    {offerDevices}
     {onnavigate}
     {onvisit}
   />
