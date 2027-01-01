@@ -71,7 +71,6 @@
   const searchBridge = createSearchBridge({
     session: messageState,
     conversationId: () => conversationId,
-    conversations: () => list?.conversations ?? [],
     snapshot: () => snapshot,
     onvisit,
     onexpired,
@@ -175,15 +174,10 @@
       <section class="page-column messages-list" aria-label="Conversations">
         {#if messageState.search.open}
           <SearchPane
-            session={messageState}
             conversations={list?.conversations ?? []}
             {snapshot}
             activeConversation={selected ?? null}
             {searchBridge}
-            onselect={(targetConversationId, targetMessageId) =>
-              searchBridge.openMatch(targetConversationId, targetMessageId)}
-            onclose={() => searchBridge.close()}
-            {onexpired}
           />
         {:else}
           <div class="messages-list-head">

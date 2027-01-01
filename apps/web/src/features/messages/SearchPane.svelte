@@ -10,7 +10,7 @@
   } from "../../shared/radio-choice";
   import type { Snapshot } from "../../shared/types";
   import Button from "../../ui/Button.svelte";
-  import Suggest from "../../ui/Suggest.svelte";
+  import PickField from "../../ui/PickField.svelte";
   import { conversationTitle, nodeName, textLabel } from "./labels";
   import MessageIcon from "./MessageIcon.svelte";
   import {
@@ -18,51 +18,46 @@
     hitConversationTitle,
     MAX_SEARCH_QUERY,
     shortConversationTitle,
-    splitSearchTerms,
     unsearchableSummary,
   } from "./search";
   import type { SearchController } from "./search-bridge.svelte";
-  import type { MessageSessionState, SearchDateRange } from "./session";
+  import type { SearchDateRange } from "./session";
 
   let {
-    session,
     conversations,
     snapshot,
     activeConversation,
     searchBridge,
-    onselect,
-    onclose,
-    onexpired: _onexpired,
   }: {
-    session: MessageSessionState;
     conversations: readonly Conversation[];
     snapshot: Snapshot | null;
     activeConversation: Conversation | null;
-    searchBridge?: SearchController;
-    onselect: (conversationId: string, messageId: string) => void;
-    onclose: () => void;
-    onexpired?: () => void;
+    searchBridge: SearchController;
   } = $props();
 
   const id = $props.id();
   let queryInput = $state<HTMLInputElement>();
+  let personInput = $state<HTMLInputElement>();
+  let conversationInput = $state<HTMLInputElement>();
+  let personError = $state("");
+  let conversationError = $state("");
 
   onMount(() => {
-    searchBridge?.setPaneMounted(true);
+    searchBridge.setPaneMounted(true);
     queryInput?.focus();
     return () => {
-      searchBridge?.setPaneMounted(false);
+      searchBridge.setPaneMounted(false);
     };
   });
 
-  const search = $derived(session.search);
-  const hits = $derived(searchBridge?.hits ?? []);
-  const terms = $derived(splitSearchTerms(search.query));
+  const search = $derived(searchBridge.session.search);
+  const hits = $derived(searchBridge.hits);
+  const terms = $derived(searchBridge.submittedTerms);
   const now = $derived(new Date());
 
   const scopeConversation = $derived(
     activeConversation ??
-      (searchBridge?.scopeConversationId
+      (searchBridge.scopeConversationId
         ? (conversations.find(
             (item) => item.id === searchBridge.scopeConversationId,
           ) ?? null)
@@ -147,53 +142,109 @@
     ),
   );
 
+  function validateFilters(moveFocus: boolean): boolean {
+    const personTyped = search.senderEntry.trim();
+    const personMatch = personTyped
+      ? chosenRadio(peopleChoices, personTyped)
+      : undefined;
+    if (personTyped && !personMatch) {
+      personError = "Choose a person from the list, or leave it empty.";
+      if (moveFocus) personInput?.focus();
+      return false;
+    }
+    search.senderId = personMatch?.id ?? null;
+    personError = "";
+
+    if (search.scope === "all") {
+      const convTyped = search.conversationEntry.trim();
+      const convMatch = convTyped
+        ? chosenRadio(conversationChoices, convTyped)
+        : undefined;
+      if (convTyped && !convMatch) {
+        conversationError =
+          "Choose a conversation from the list, or leave it empty.";
+        if (moveFocus) conversationInput?.focus();
+        return false;
+      }
+      search.conversationFilter = convMatch?.id ?? null;
+    }
+    conversationError = "";
+    return true;
+  }
+
   function setScope(next: "all" | "conversation"): void {
     if (search.scope === next) return;
     search.scope = next;
-    void searchBridge?.runSearch();
+    conversationError = "";
+    if (validateFilters(false)) void searchBridge.runSearch();
   }
 
-  function updatePerson(value: string): void {
+  function updatePick(
+    value: string,
+    choices: readonly [string, Named][],
+    getId: () => string | null,
+    setId: (id: string | null) => void,
+    clearError: () => void,
+  ): void {
+    clearError();
+    const trimmed = value.trim();
+    if (!trimmed) {
+      if (getId() !== null) {
+        setId(null);
+        if (validateFilters(false)) void searchBridge.runSearch();
+      }
+      return;
+    }
+    const picked = chosenRadio(choices, trimmed);
+    if (picked && picked.id !== getId()) {
+      setId(picked.id);
+      if (validateFilters(false)) void searchBridge.runSearch();
+    }
+  }
+
+  const updatePerson = (value: string): void => {
     search.senderEntry = value;
-    const picked = chosenRadio(peopleChoices, value);
-    const nextId = value.trim() ? (picked?.id ?? null) : null;
-    if (nextId !== search.senderId) {
-      search.senderId = nextId;
-      void searchBridge?.runSearch();
-    }
-  }
+    updatePick(
+      value,
+      peopleChoices,
+      () => search.senderId,
+      (next) => (search.senderId = next),
+      () => (personError = ""),
+    );
+  };
 
-  function updateConversation(value: string): void {
+  const updateConversation = (value: string): void => {
     search.conversationEntry = value;
-    const picked = chosenRadio(conversationChoices, value);
-    const nextId = value.trim() ? (picked?.id ?? null) : null;
-    if (nextId !== search.conversationFilter) {
-      search.conversationFilter = nextId;
-      void searchBridge?.runSearch();
-    }
-  }
+    updatePick(
+      value,
+      conversationChoices,
+      () => search.conversationFilter,
+      (next) => (search.conversationFilter = next),
+      () => (conversationError = ""),
+    );
+  };
 
   function updateDate(value: SearchDateRange): void {
     search.days = value;
-    void searchBridge?.runSearch();
+    if (validateFilters(true)) void searchBridge.runSearch();
   }
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
-    void searchBridge?.runSearch();
+    if (!validateFilters(true)) return;
+    void searchBridge.runSearch();
   }
 
   function clearQuery(): void {
     search.query = "";
     queryInput?.focus();
-    void searchBridge?.runSearch();
+    if (validateFilters(false)) void searchBridge.runSearch();
   }
 
-  function chooseHit(index: number): void {
-    const hit = hits[index];
-    if (!hit) return;
-    if (searchBridge) searchBridge.selectHit(index);
-    else onselect(hit.conversation_id, hit.message.id);
+  function reset(): void {
+    personError = "";
+    conversationError = "";
+    searchBridge.reset();
   }
 </script>
 
@@ -201,10 +252,10 @@
   <div class="messages-search-head">
     <h1 id="page-heading" tabindex="-1">Search messages</h1>
     <div class="messages-search-head-actions">
-      <Button variant="quiet" onclick={() => searchBridge?.reset()}>
-        Reset
+      <Button variant="quiet" onclick={reset}>Reset</Button>
+      <Button variant="quiet" onclick={() => searchBridge.close()}>
+        Close
       </Button>
-      <Button variant="quiet" onclick={onclose}>Close</Button>
     </div>
   </div>
 
@@ -234,7 +285,7 @@
 
   <form class="messages-search-form" onsubmit={submit}>
     <div class="ui-field">
-      <label for="messages-search-query">Search stored message text</label>
+      <label for="messages-search-query">Words</label>
       <div class="search-input-wrap">
         <span class="search-input-icon" aria-hidden="true">
           <MessageIcon name="search" size="small" />
@@ -262,23 +313,24 @@
     </div>
 
     <div class="search-filters-row">
-      <div class="ui-field">
-        <label for={`${id}-person`}>Person</label>
-        <Suggest
-          id={`${id}-person`}
-          options={peopleOptions}
-          aria-describedby={`${id}-person-hint`}
-          bind:value={() => search.senderEntry, updatePerson}
-        />
-        <span id={`${id}-person-hint`} class="sr-only">
-          Leave empty for anyone.
-        </span>
-      </div>
+      <PickField
+        id={`${id}-person`}
+        label="Person"
+        options={peopleOptions}
+        error={personError}
+        unlisted={personError ||
+        !search.senderEntry.trim() ||
+        chosenRadio(peopleChoices, search.senderEntry)
+          ? ""
+          : "Choose a person from the list, or leave it empty."}
+        bind:inputElement={personInput}
+        bind:value={() => search.senderEntry, updatePerson}
+      />
 
       <div class="ui-field">
         <label for={`${id}-date`}>Date</label>
         <select id={`${id}-date`} bind:value={() => search.days, updateDate}>
-          <option value="30d">Last 30 days</option>
+          <option value="30d">Any time</option>
           <option value="1d">Today</option>
           <option value="7d">Last 7 days</option>
         </select>
@@ -286,35 +338,38 @@
     </div>
 
     {#if search.scope === "all"}
-      <div class="ui-field">
-        <label for={`${id}-conv`}>Conversation</label>
-        <Suggest
-          id={`${id}-conv`}
-          options={conversationOptions}
-          aria-describedby={`${id}-conv-hint`}
-          bind:value={() => search.conversationEntry, updateConversation}
-        />
-        <span id={`${id}-conv-hint`} class="sr-only">
-          Leave empty for all conversations.
-        </span>
-      </div>
+      <PickField
+        id={`${id}-conv`}
+        label="Conversation"
+        options={conversationOptions}
+        error={conversationError}
+        unlisted={conversationError ||
+        !search.conversationEntry.trim() ||
+        chosenRadio(conversationChoices, search.conversationEntry)
+          ? ""
+          : "Choose a conversation from the list, or leave it empty."}
+        bind:inputElement={conversationInput}
+        bind:value={() => search.conversationEntry, updateConversation}
+      />
     {/if}
 
-    <Button type="submit" pending={searchBridge?.loading}>Search</Button>
+    <Button type="submit" pending={searchBridge.loading}>Find matches</Button>
   </form>
 
   <p class="metadata search-scope-note">
-    Searches saved text on this server from the last {searchBridge?.retentionDays ??
-      30} days. Text that expired, was deleted, or arrived on channels without saving
-    cannot be searched.
+    Searches saved text on this server from the last {searchBridge.retentionDays}
+    days. Text that expired, was deleted, or arrived on channels without saving cannot
+    be searched.
   </p>
 
-  {#if searchBridge?.error}
+  {#if searchBridge.error}
     <p class="field-error" role="alert">{searchBridge.error}</p>
-    <Button onclick={() => void searchBridge.runSearch()}>Try again</Button>
-  {:else if searchBridge?.loading}
+    <Button onclick={() => void searchBridge.runSearch("retry")}>
+      Try again
+    </Button>
+  {:else if searchBridge.loading}
     <p class="action-status" role="status">Searching saved messages…</p>
-  {:else if !searchBridge?.hasSearched}
+  {:else if !searchBridge.hasSearched}
     <p class="metadata">
       Enter words or choose a filter to search saved messages.
     </p>
@@ -332,7 +387,7 @@
               { "is-selected": index === search.selectedIndex },
             ]}
             aria-current={index === search.selectedIndex ? "true" : undefined}
-            onclick={() => chooseHit(index)}
+            onclick={() => searchBridge.selectHit(index)}
           >
             <span class="search-hit-top">
               <span class="search-hit-conv">
@@ -369,15 +424,15 @@
     </ol>
     {#if search.nextBefore}
       <Button
-        pending={searchBridge?.loadingMore}
-        onclick={() => void searchBridge?.runSearch(true)}
+        pending={searchBridge.loadingMore}
+        onclick={() => void searchBridge.runSearch("more")}
       >
         Load more matches
       </Button>
     {/if}
   {/if}
 
-  {#if searchBridge?.hasSearched && !searchBridge?.error && unsearchableText}
+  {#if searchBridge.hasSearched && !searchBridge.error && unsearchableText}
     <p class="metadata search-unsearchable">{unsearchableText}</p>
   {/if}
 </div>

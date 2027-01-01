@@ -12,9 +12,11 @@ Status: implemented for Meshtastic messages. Extends [Messages](messages.md) usi
 
 ## Private local search
 
-- Search opens from `Search` in the conversation list or `In this thread` in an open conversation.
+- Search opens from `Search` in the conversation list or `Search this conversation` in an open conversation.
 - Every search request uses `POST /api/v1/messages/search` with the query, scope, sender, date bounds, and cursor in the JSON body. Search words, people, dates, and message IDs never enter URLs, browser history, web storage, document titles, or logs.
-- Search filters include scope (`All conversations` or `In <conversation>`), `Person`, `Date` (`Last 30 days`, `Today`, `Last 7 days`), and `Conversation`.
+- Search filters include scope (`All conversations` or `In <conversation>`), `Person`, `Date` (`Any time`, `Today` starting at local midnight, `Last 7 days`), and `Conversation`. An unmatched typed person or conversation shows a field error and does not run an unfiltered search.
+- Paging (`Load more matches`), match highlighting, and background refreshes always use the submitted search parameters rather than unsubmitted edits in the form.
+- Background refreshes run through `CoalescedRefresh` with `LIVE_BACKGROUND_DELAY` only when `snapshot.messages_cursor` advances and results or the match bar are in use, never abort a visible search or page load, and keep all loaded pages intact.
 - Matched words are highlighted with `<mark>` elements built from plain text segments without HTML interpolation, treating `%`, `_`, and `\` literally.
 - Results page forward with `Load more matches` via `next_before` cursors and disclose channels that do not save message text along with the count of messages in scope that have no saved text.
 - Search failures, including `503 search_timed_out`, show a plain explanation and `Try again`.

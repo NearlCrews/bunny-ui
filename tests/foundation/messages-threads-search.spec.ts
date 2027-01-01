@@ -320,7 +320,8 @@ test("searches via POST body privately, filters, pages, highlights safely, and s
 
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const queryBox = page.getByRole("searchbox", {
-    name: "Search stored message text",
+    name: "Words",
+    exact: true,
   });
   await expect(queryBox).toBeFocused();
 
@@ -384,8 +385,28 @@ test("searches via POST body privately, filters, pages, highlights safely, and s
   ).toBeVisible();
   expect(search.requests.at(-1)?.body.sender_id).toBe(radio.id);
 
-  // Reset person filter and test Date filter.
+  // Reset person filter and test Date filter ("Any time" sends no dates; "Today" starts at local midnight).
   await personInput.fill("");
+  await expect(page.getByLabel("Date", { exact: true })).toHaveValue("30d");
+  await expect(
+    page.getByLabel("Date", { exact: true }).locator("option[value='30d']"),
+  ).toHaveText("Any time");
+  expect(search.requests.at(-1)?.body.since).toBeNull();
+  expect(search.requests.at(-1)?.body.until).toBeNull();
+
+  await page.getByLabel("Date", { exact: true }).selectOption("1d");
+  const todayReq = search.requests.at(-1)?.body;
+  const expectedMidnight = await page.evaluate(() => {
+    const now = new Date();
+    return new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+    ).toISOString();
+  });
+  expect(todayReq?.since).toBe(expectedMidnight);
+  expect(todayReq?.until).toBeTruthy();
+
   await page.getByLabel("Date", { exact: true }).selectOption("7d");
   expect(search.requests.at(-1)?.body.since).toBeTruthy();
   await page.getByLabel("Date", { exact: true }).selectOption("30d");
@@ -479,7 +500,8 @@ test("clears search results when messages:read is withdrawn and removes deleted 
 
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const queryBox = page.getByRole("searchbox", {
-    name: "Search stored message text",
+    name: "Words",
+    exact: true,
   });
   await queryBox.fill("Ephemeral");
   await queryBox.press("Enter");
@@ -513,12 +535,215 @@ test("clears search results when messages:read is withdrawn and removes deleted 
   ).toBeVisible();
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(
-    page.getByRole("searchbox", { name: "Search stored message text" }),
+    page.getByRole("searchbox", { name: "Words", exact: true }),
   ).toHaveValue("");
   await expect(page.locator(".search-hit")).toHaveCount(0);
   await expect(
     page.getByText("Enter words or choose a filter to search saved messages."),
   ).toBeVisible();
+});
+
+test("keeps submitted query for paging, highlights, and refresh, preserves loaded pages without aborting visible loads, gates refresh on messages_cursor, and validates filters", async ({
+  page,
+}) => {
+  await controlEvents(page);
+  const { service, search } = await setupService(page);
+
+  let snapshotSeq = 1;
+  let messagesCursor = "epoch:10";
+  await page.route("**/api/v1/snapshot", async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as Record<string, unknown>;
+    snapshotSeq += 1;
+    await route.fulfill({
+      response,
+      json: {
+        ...json,
+        cursor: `epoch:${snapshotSeq}`,
+        messages_cursor: messagesCursor,
+      },
+    });
+  });
+
+  // 75 matching messages (3 pages of 25) plus 5 non-matching alpha messages.
+  const list: ReturnType<typeof message>[] = [];
+  for (let i = 1; i <= 75; i += 1) {
+    list.push(
+      message(i, {
+        sender: i % 2 === 0 ? valley : ridge,
+        text: `Bridge check item ${i} on trail.`,
+      }),
+    );
+  }
+  for (let i = 76; i <= 80; i += 1) {
+    list.push(
+      message(i, {
+        sender: ridge,
+        text: `Alpha check item ${i}.`,
+      }),
+    );
+  }
+  service.messages[CHANNEL] = list;
+  service.messages[DIRECT] = [];
+
+  await page.goto("/messages");
+  await settled(page);
+
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const queryBox = page.getByRole("searchbox", { name: "Words", exact: true });
+
+  // Item 5: unmatched Person or Conversation shows field error and sends no search.
+  const personInput = page.getByRole("combobox", { name: "Person" });
+  await personInput.fill("Unknown Radio");
+  await page.getByRole("button", { name: "Find matches" }).click();
+  await expect(
+    page.locator(".field-error", {
+      hasText: "Choose a person from the list, or leave it empty.",
+    }),
+  ).toBeVisible();
+  await expect(personInput).toHaveAttribute("aria-invalid", "true");
+  expect(search.requests).toHaveLength(0);
+
+  await personInput.fill("");
+  const convInput = page.getByRole("combobox", { name: "Conversation" });
+  await convInput.fill("Unknown Channel");
+  await page.getByRole("button", { name: "Find matches" }).click();
+  await expect(
+    page.locator(".field-error", {
+      hasText: "Choose a conversation from the list, or leave it empty.",
+    }),
+  ).toBeVisible();
+  await expect(convInput).toHaveAttribute("aria-invalid", "true");
+  expect(search.requests).toHaveLength(0);
+  await convInput.fill("");
+
+  // Item 1: submit "Bridge", then edit input to "Alpha" without submitting.
+  await queryBox.fill("Bridge");
+  await page.getByRole("button", { name: "Find matches" }).click();
+  await expect(
+    page.getByText("Showing 25 matches (more available)"),
+  ).toBeVisible();
+
+  await queryBox.fill("Alpha");
+  // Highlighted terms in results must stay on the submitted word "Bridge".
+  await expect(
+    page.locator(".search-results mark.messages-hit").first(),
+  ).toHaveText("Bridge");
+
+  // Paging must send the submitted word "Bridge", not the unsubmitted edit "Alpha".
+  await page.getByRole("button", { name: "Load more matches" }).click();
+  await expect(
+    page.getByText("Showing 50 matches (more available)"),
+  ).toBeVisible();
+  expect(search.requests.at(-1)?.body.query).toBe("Bridge");
+
+  // Item 3: map-only live update (same messages_cursor) must trigger zero search requests.
+  const requestsBeforeMap = search.requests.length;
+  const mapSnapshot = page.waitForResponse("**/api/v1/snapshot");
+  await emitEvent(page);
+  await mapSnapshot;
+  expect(search.requests.length).toBe(requestsBeforeMap);
+
+  // Item 2: start Load more matches (page 3 -> 75 hits) and fire a messages_cursor change while it is in flight.
+  let releasePage3!: () => void;
+  const page3Gate = new Promise<void>((resolveGate) => {
+    releasePage3 = resolveGate;
+  });
+  let page3Started!: () => void;
+  const page3StartedPromise = new Promise<void>((resolveStart) => {
+    page3Started = resolveStart;
+  });
+  let page3Aborted = false;
+  search.nextSearch = async (route) => {
+    page3Started();
+    await page3Gate;
+    const body = route.request().postDataJSON() as { before?: string | null };
+    const slice = list
+      .filter((item) => item.text?.includes("Bridge"))
+      .reverse();
+    const startIdx = body.before
+      ? slice.findIndex((item) => item.id === body.before) + 1
+      : 0;
+    const pageHits = slice.slice(startIdx, startIdx + 25).map((item) => ({
+      conversation_id: CHANNEL,
+      conversation_kind: "channel" as const,
+      conversation_channel: "Fictional trail",
+      conversation_everyone: false,
+      conversation_nodes: [],
+      message: item,
+    }));
+    try {
+      await route.fulfill({
+        json: {
+          hits: pageHits,
+          next_before: null,
+          retention_days: 30,
+          unsearchable_channels: [],
+          unsearchable_channels_truncated: false,
+          missing_text_count: 0,
+        },
+      });
+    } catch {
+      page3Aborted = true;
+    }
+  };
+
+  await page.getByRole("button", { name: "Load more matches" }).click();
+  await page3StartedPromise;
+
+  // Trigger messages_cursor advance while page 3 is still in flight; it must not abort page 3.
+  messagesCursor = "epoch:11";
+  const duringLoadSnapshot = page.waitForResponse("**/api/v1/snapshot");
+  await emitEvent(page);
+  await duringLoadSnapshot;
+
+  releasePage3();
+  expect(page3Aborted).toBe(false);
+  await expect(
+    page.getByText("75 matches across saved conversations"),
+  ).toBeVisible();
+  // Deferred background refresh ran with submitted "Bridge" (not "Alpha") and preserved all 75 hits!
+  await expect
+    .poll(() => search.requests.at(-1)?.body.limit)
+    .toBeGreaterThanOrEqual(25);
+  for (const req of search.requests) {
+    expect(req.body.query).toBe("Bridge");
+  }
+  await expect(page.locator(".search-hit")).toHaveCount(75);
+
+  // Select hit #60 (from page 3, message-16 since newest-first 75..1 -> index 59 is message-16).
+  await page.locator(".search-hit").nth(59).click();
+  await expect(page.getByText("Match 60 of 75", { exact: true })).toBeVisible();
+  // Conversation highlights submitted word "Bridge", not unsubmitted "Alpha".
+  await expect(
+    page.locator("#msg-message-16 mark.messages-hit").first(),
+  ).toHaveText("Bridge");
+
+  // Another person deletes message-70 (not the selected match); refresh keeps all 74 hits and keeps message-16 selected!
+  service.erase(CHANNEL, "message-70");
+  messagesCursor = "epoch:12";
+  const afterOtherDelete = page.waitForResponse("**/api/v1/snapshot");
+  await emitEvent(page);
+  await afterOtherDelete;
+  await expect(page.getByText("Match 59 of 74", { exact: true })).toBeVisible();
+
+  // Another person deletes the selected match itself (message-16); match bar closes!
+  service.erase(CHANNEL, "message-16");
+  messagesCursor = "epoch:13";
+  const afterSelectedDelete = page.waitForResponse("**/api/v1/snapshot");
+  await emitEvent(page);
+  await afterSelectedDelete;
+  await expect(page.locator(".search-match-bar")).toHaveCount(0);
+
+  // Close search pane (neither results nor match bar in use): messages_cursor advance triggers 0 searches.
+  await openPlace(page, "Messages");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  const requestsWhileHidden = search.requests.length;
+  messagesCursor = "epoch:14";
+  const hiddenSnapshot = page.waitForResponse("**/api/v1/snapshot");
+  await emitEvent(page);
+  await hiddenSnapshot;
+  expect(search.requests.length).toBe(requestsWhileHidden);
 });
 
 test("handles 503 search_timed_out and empty search states with recovery", async ({
@@ -533,7 +758,8 @@ test("handles 503 search_timed_out and empty search states with recovery", async
   await settled(page);
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const queryBox = page.getByRole("searchbox", {
-    name: "Search stored message text",
+    name: "Words",
+    exact: true,
   });
 
   search.nextSearch = (route) =>
@@ -632,9 +858,7 @@ test("passes 1440, 768, and 320 px layout, light and dark themes, reduced motion
 
       await openPlace(page, "Messages");
       await page.getByRole("button", { name: "Search", exact: true }).click();
-      const box = page.getByRole("searchbox", {
-        name: "Search stored message text",
-      });
+      const box = page.getByRole("searchbox", { name: "Words", exact: true });
       await box.fill("bridge");
       await box.press("Enter");
       await expect(page.locator(".search-hit")).toHaveCount(3);

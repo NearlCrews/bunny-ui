@@ -4,18 +4,16 @@ import type {
   MessageSearchHit,
   UnsearchableChannel,
 } from "../../shared/messages-search-api";
-import { conversationTitle, nodeName } from "./labels";
+import { conversationTitle } from "./labels";
 import type { SearchDateRange } from "./session";
 
 export const MAX_SEARCH_QUERY = 120;
-export const MAX_SEARCH_TERMS = 8;
 
 const DAY_MS = 86_400_000;
-const RANGE_DAYS: Record<SearchDateRange, number> = {
-  "1d": 1,
-  "7d": 7,
-  "30d": 30,
-};
+const listFormat = new Intl.ListFormat("en-US", {
+  style: "long",
+  type: "conjunction",
+});
 
 export interface HighlightSegment {
   readonly text: string;
@@ -65,28 +63,30 @@ export function highlightSegments(
   return segments.length ? segments : [{ text, hit: false }];
 }
 
+/** Computes UTC bounds for a date preset. "1d" (Today) starts at local midnight. */
 export function dateRangeBounds(
   range: SearchDateRange,
   now: Date = new Date(),
 ): { since: string; until: string } {
   const until = new Date(now.valueOf());
-  const since = new Date(until.valueOf() - RANGE_DAYS[range] * DAY_MS);
+  const since =
+    range === "1d"
+      ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      : new Date(until.valueOf() - (range === "7d" ? 7 : 30) * DAY_MS);
   return { since: since.toISOString(), until: until.toISOString() };
 }
 
+const titleOf = (
+  parts: Pick<Conversation, "kind" | "channel" | "everyone" | "nodes">,
+): string => conversationTitle(parts as unknown as Conversation);
+
 export function hitConversationTitle(hit: MessageSearchHit): string {
-  if (hit.conversation_everyone) {
-    return hit.conversation_channel
-      ? `${hit.conversation_channel} (primary channel)`
-      : "Primary channel";
-  }
-  if (hit.conversation_kind === "channel") {
-    return hit.conversation_channel || "Unnamed channel";
-  }
-  const others = hit.conversation_nodes.filter((node) => !node.own);
-  return (others.length ? others : hit.conversation_nodes)
-    .map(nodeName)
-    .join(" and ");
+  return titleOf({
+    kind: hit.conversation_kind,
+    channel: hit.conversation_channel,
+    everyone: hit.conversation_everyone,
+    nodes: hit.conversation_nodes,
+  });
 }
 
 export function shortConversationTitle(
@@ -100,15 +100,12 @@ export function shortConversationTitle(
 }
 
 export function channelDisplayName(channel: UnsearchableChannel): string {
-  return channel.everyone
-    ? `${channel.channel} (primary channel)`
-    : channel.channel;
-}
-
-function joinNames(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? "";
-  if (names.length === 2) return `${names[0]} and ${names[1]}`;
-  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
+  return titleOf({
+    kind: "channel",
+    channel: channel.channel,
+    everyone: channel.everyone,
+    nodes: [],
+  });
 }
 
 export function unsearchableSummary(
@@ -126,8 +123,8 @@ export function unsearchableSummary(
       parts.push(`${channelNames[0]} does not save message text`);
     } else {
       const names = truncated
-        ? `${channelNames.join(", ")}, and other channels`
-        : joinNames(channelNames);
+        ? listFormat.format([...channelNames, "other channels"])
+        : listFormat.format(channelNames);
       parts.push(`${names} do not save message text`);
     }
   }

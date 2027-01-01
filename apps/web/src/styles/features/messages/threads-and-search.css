@@ -249,6 +249,7 @@
 .search-filters-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  align-items: start;
   gap: var(--space-3);
 }
 .messages-hit {

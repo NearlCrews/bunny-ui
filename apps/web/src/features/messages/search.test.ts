@@ -37,17 +37,24 @@ describe("message search helpers", () => {
     ]);
   });
 
-  it("computes Today, 7-day, and 30-day UTC bounds", () => {
-    const now = new Date("2026-12-31T15:20:00.000Z");
-    expect(dateRangeBounds("1d", now)).toEqual({
-      since: "2026-12-30T15:20:00.000Z",
-      until: "2026-12-31T15:20:00.000Z",
+  it("starts Today at local midnight and computes 7-day and 30-day UTC bounds", () => {
+    const now = new Date(2026, 11, 31, 15, 20, 0, 0);
+    const localMidnight = new Date(2026, 11, 31, 0, 0, 0, 0);
+    const today = dateRangeBounds("1d", now);
+    expect(today).toEqual({
+      since: localMidnight.toISOString(),
+      until: now.toISOString(),
     });
-    expect(dateRangeBounds("7d", now)).toEqual({
+    expect(Date.parse(today.until) - Date.parse(today.since)).toBe(
+      (15 * 60 + 20) * 60_000,
+    );
+
+    const utcNow = new Date("2026-12-31T15:20:00.000Z");
+    expect(dateRangeBounds("7d", utcNow)).toEqual({
       since: "2026-12-24T15:20:00.000Z",
       until: "2026-12-31T15:20:00.000Z",
     });
-    expect(dateRangeBounds("30d", now)).toEqual({
+    expect(dateRangeBounds("30d", utcNow)).toEqual({
       since: "2026-12-01T15:20:00.000Z",
       until: "2026-12-31T15:20:00.000Z",
     });
