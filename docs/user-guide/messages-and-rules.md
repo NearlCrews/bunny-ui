@@ -8,6 +8,24 @@ Open **Messages** to see your Meshtastic channels and direct conversations. On w
 - Open an unread conversation to start at the **New messages** divider instead of jumping past unread text. If every unread message fits on screen, the conversation is marked read once the view settles while the **New messages** divider stays visible until you leave. Longer unread conversations stay unread until you scroll to the real end, send a message, or select **Mark read**.
 - Use **Next unread** in a conversation header to jump to the next unread conversation, or **Mark all read** in the list header to mark everything currently listed as read.
 
+## Follow a reply chain
+
+A reply shows the message it answers. Select that quote to go to the message, and **Return to reply** to come back.
+
+When a conversation has replies, **Reply chains** lists each exchange with its number of messages. Choose one to read only that exchange, and select **Show all** to see the complete conversation again.
+
+## React, reply, and copy
+
+Point at a message for **React**, **Reply**, **Copy**, and **Details**. On a touch screen, tap the actions button on the message first. A reaction is sent over the mesh like any other message. Select a reaction to see who sent it.
+
+## Search messages
+
+1. Select **Search** above the conversation list, or **Search this conversation** in an open one.
+2. Enter words, a person, a date, or a conversation. You can combine them.
+3. Select a match to open it in its conversation, then use **Prev** and **Next** for the others. **Back to results** returns to the list.
+
+Your server runs the search on the text that it saved. Text that expired, was deleted, or arrived on a channel without saving cannot be found. The results name the channels that do not save text.
+
 ## Send a message
 
 Select a Meshtastic channel or direct conversation, or use **Write to one radio** to open a direct conversation. You can also open a radio from the map and select **Message** if that action is available.
