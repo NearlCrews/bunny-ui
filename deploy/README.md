@@ -65,6 +65,23 @@ During an update, the state directory also has `update` and, for a change of the
 
 For one exact version, use `BUNNY_UI_IMAGE=ghcr.io/nearlcrews/bunny-ui:v0.1.6 ./deploy/compose.sh up`. An older version can only start with data that it knows.
 
+### A button for updates
+
+`./deploy/compose.sh up --update-button` lets an administrator start the same update from **Settings → Updates**. The installer remembers it. It needs systemd for your account, a finished release and not your own build, and lingering, so that an update goes on when you sign out. If something is missing, the option says what, and changes nothing.
+
+The option installs three units for your account. Their names end with the code of this installation:
+
+| Unit | What it does |
+| --- | --- |
+| `bunny-ui-update-CODE.socket` | Listens on a private socket in the state directory |
+| `bunny-ui-update-CODE@.service` | Runs for one connection. It knows one word, and that word starts `update`. Nothing else from the page reaches a command |
+| `bunny-ui-finish-CODE.service` | After a restart of the computer, runs `up` once if an update was interrupted |
+
+- **What the app gets:** the directory with the socket and the result of the last update, without the right to write in it. No container gets the Docker socket. Whoever takes over the app or the session of an administrator can start an update to the newest release, at most every 10 minutes, and nothing else.
+- **Variables:** the units know only the state directory, the address of Docker, and the remembered settings. If a start has another `BUNNY_UI_` variable, such as `BUNNY_UI_BLUETOOTH_RESERVED_ADDRESSES`, the button is left out, because an update would forget that variable.
+- **Messages:** `update.log` in the state directory, and `journalctl --user --unit 'bunny-ui-update-*'`.
+- **Remove it:** `up --update-button off` removes the units and their files. `down` does the same, and the next `up` installs them again. Before you delete this folder or the state directory, run one of the two.
+
 ### Backups
 
 A backup is a directory with two files: `database.dump` has the data, and `version` names the version that made it. `backup` needs a running BunnyUI. An update and a start that change the database make a backup by themselves. Each one is read completely before it counts. Nothing removes old backups, so delete those that you no longer need.
@@ -129,7 +146,7 @@ PostgreSQL uses the same restrictions with its own named data volume and writabl
 
 Use a dedicated PostgreSQL cluster for each BunnyUI installation. Migration manages fixed cluster-wide role names and their passwords. The fixture provides a separate cluster for each project.
 
-The database network is internal. The app also joins a project-owned web network for loopback publication, and to look up a town at Open-Meteo when an administrator asks for it. Connectors join it for configured outbound MQTT and TCP connections. The worker stays on the private network. No fixed container name, external network, or global volume is used.
+The database network is internal. The app also joins a project-owned web network for loopback publication, to look up a town at Open-Meteo when an administrator asks for it, and to get the list of BunnyUI versions from GitHub. Connectors join it for configured outbound MQTT and TCP connections. The worker stays on the private network. No fixed container name, external network, or global volume is used.
 
 ## Empty profile and MQTT
 

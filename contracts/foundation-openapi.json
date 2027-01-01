@@ -1025,6 +1025,36 @@
         "title": "Binding",
         "type": "object"
       },
+      "Block": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/BlockKind"
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/Span"
+            },
+            "title": "Spans",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "spans"
+        ],
+        "title": "Block",
+        "type": "object"
+      },
+      "BlockKind": {
+        "enum": [
+          "heading",
+          "item",
+          "paragraph",
+          "code"
+        ],
+        "title": "BlockKind",
+        "type": "string"
+      },
       "BrokerCredentialsInput": {
         "additionalProperties": false,
         "properties": {
@@ -7417,6 +7447,27 @@
         "title": "NodeMetric",
         "type": "object"
       },
+      "Notes": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "cut": {
+            "title": "Cut",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "blocks",
+          "cut"
+        ],
+        "title": "Notes",
+        "type": "object"
+      },
       "NotifyAction-Input": {
         "additionalProperties": false,
         "properties": {
@@ -9943,6 +9994,34 @@
           "last_at"
         ],
         "title": "RefusedRequest",
+        "type": "object"
+      },
+      "Release": {
+        "properties": {
+          "notes": {
+            "$ref": "#/components/schemas/Notes"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "url",
+          "published_at",
+          "notes"
+        ],
+        "title": "Release",
         "type": "object"
       },
       "ReplacedInput": {
@@ -13485,6 +13564,40 @@
         "title": "SourceOption",
         "type": "object"
       },
+      "Span": {
+        "properties": {
+          "code": {
+            "default": false,
+            "title": "Code",
+            "type": "boolean"
+          },
+          "href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Href"
+          },
+          "strong": {
+            "default": false,
+            "title": "Strong",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Span",
+        "type": "object"
+      },
       "Spending": {
         "description": "What the questions of this day and month cost, or can still cost.",
         "properties": {
@@ -15131,6 +15244,236 @@
           "reason"
         ],
         "title": "Unsupported",
+        "type": "object"
+      },
+      "UpdateProblem": {
+        "enum": [
+          "unreachable",
+          "limited",
+          "invalid"
+        ],
+        "title": "UpdateProblem",
+        "type": "string"
+      },
+      "UpdateRun": {
+        "description": "An update that the button started. One that worked leaves nothing behind.",
+        "properties": {
+          "back": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Back"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "returned": {
+            "title": "Returned",
+            "type": "boolean"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "started_at",
+          "reason",
+          "back",
+          "returned"
+        ],
+        "title": "UpdateRun",
+        "type": "object"
+      },
+      "UpdateSettingsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "check_enabled": {
+            "title": "Check Enabled",
+            "type": "boolean"
+          },
+          "revision": {
+            "exclusiveMaximum": 2147483648.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "skipped_version": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "minLength": 5,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped Version"
+          }
+        },
+        "required": [
+          "revision",
+          "check_enabled",
+          "skipped_version"
+        ],
+        "title": "UpdateSettingsInput",
+        "type": "object"
+      },
+      "UpdateStartInput": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "maxLength": 20,
+            "minLength": 5,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "UpdateStartInput",
+        "type": "object"
+      },
+      "UpdateState": {
+        "properties": {
+          "button": {
+            "title": "Button",
+            "type": "boolean"
+          },
+          "check_enabled": {
+            "title": "Check Enabled",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "installed": {
+            "title": "Installed",
+            "type": "string"
+          },
+          "local_build": {
+            "title": "Local Build",
+            "type": "boolean"
+          },
+          "log": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log"
+          },
+          "notice": {
+            "title": "Notice",
+            "type": "boolean"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateProblem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/Release"
+            },
+            "title": "Releases",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skipped_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped Version"
+          }
+        },
+        "required": [
+          "installed",
+          "local_build",
+          "revision",
+          "check_enabled",
+          "skipped_version",
+          "checked_at",
+          "problem",
+          "releases",
+          "notice",
+          "command",
+          "button",
+          "run",
+          "log"
+        ],
+        "title": "UpdateState",
         "type": "object"
       },
       "VirtualNode": {
@@ -37801,6 +38144,411 @@
         ],
         "summary": "Status",
         "x-permission": "observe:read"
+      }
+    },
+    "/api/v1/updates": {
+      "get": {
+        "description": "Return the newer releases, after asking GitHub if the last answer is old.\n\nThe fixture mode has nothing to update, and returns null.",
+        "operationId": "state_api_v1_updates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UpdateState"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response State Api V1 Updates Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "security": [
+          {
+            "ApiCredential": []
+          },
+          {
+            "OwnerSession": []
+          }
+        ],
+        "summary": "State",
+        "x-permission": "admin"
+      }
+    },
+    "/api/v1/updates/settings": {
+      "put": {
+        "operationId": "save_api_v1_updates_settings_put",
+        "parameters": [
+          {
+            "description": "UUID retained for this credential and operation for 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSettingsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "security": [
+          {
+            "ApiCredential": []
+          },
+          {
+            "OwnerSession": []
+          }
+        ],
+        "summary": "Save",
+        "x-permission": "admin"
+      }
+    },
+    "/api/v1/updates/start": {
+      "post": {
+        "description": "Ask the helper on the host to run the command that updates this installation.\n\nThis needs the browser of an administrator. An API key cannot do it.",
+        "operationId": "start_api_v1_updates_start_post",
+        "parameters": [
+          {
+            "description": "UUID retained for this credential and operation for 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStartInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "security": [
+          {
+            "ApiCredential": []
+          },
+          {
+            "OwnerSession": []
+          }
+        ],
+        "summary": "Start",
+        "x-permission": "admin"
       }
     },
     "/api/v1/virtual-nodes": {

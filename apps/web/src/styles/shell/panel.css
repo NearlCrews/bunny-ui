@@ -177,6 +177,16 @@
   box-shadow: var(--shadow-raised);
   cursor: pointer;
 }
+.app-panel-reopen[data-mark]::before {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-2);
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  border-radius: var(--radius-round);
+  background: var(--color-action-fill);
+  content: "";
+}
 .app-panel-reopen:hover {
   background: var(--color-background-hover);
 }
@@ -270,6 +280,12 @@
     background: Canvas;
     color: CanvasText;
     border: 1px solid CanvasText;
+  }
+}
+@media (forced-colors: active) {
+  .app-panel-reopen[data-mark]::before {
+    background: Highlight;
+    forced-color-adjust: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

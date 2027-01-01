@@ -7,9 +7,11 @@ from bunnyui.domain.auth import ALL_PERMISSIONS
 from bunnyui.ports.plugins import ObservationAdapter
 from bunnyui.runtime.config import Config, ConfigError, read_secret_file
 from bunnyui.runtime.finder_link import SocketFinder
+from bunnyui.runtime.github_releases import GitHubReleases
 from bunnyui.runtime.open_meteo import OpenMeteoTowns
 from bunnyui.runtime.source_providers import SourceProviderRegistry, default_source_providers
 from bunnyui.runtime.text_patterns import Re2Patterns
+from bunnyui.runtime.updater_link import HostUpdater
 from bunnyui.security.passwords import Argon2Passwords
 from bunnyui.security.secret_fingerprints import HmacSecretFingerprinter
 from bunnyui.security.secrets import HpkeSecretSealer
@@ -31,6 +33,7 @@ from bunnyui.services.publications import PublicationService
 from bunnyui.services.radio_setup import RadioSetupService
 from bunnyui.services.rules import RuleService
 from bunnyui.services.sources import SourceService
+from bunnyui.services.updates import UpdateService
 from bunnyui.services.virtual_nodes import VirtualNodeService
 from bunnyui.services.weather import WeatherService
 from bunnyui.services.workspace_pages import WorkspacePageService
@@ -52,6 +55,7 @@ from bunnyui.storage.publications import PostgresPublicationRepository
 from bunnyui.storage.radio_setup import PostgresRadioSetup
 from bunnyui.storage.rules import PostgresRuleRepository
 from bunnyui.storage.sources import PostgresSourceRepository
+from bunnyui.storage.updates import PostgresUpdateRepository
 from bunnyui.storage.virtual_nodes import PostgresVirtualNodeRepository
 from bunnyui.storage.weather import PostgresWeatherRepository
 from bunnyui.storage.workspace_pages import PostgresWorkspacePageRepository
@@ -86,6 +90,7 @@ class Services:
     weather: WeatherService
     movements: MovementService
     radio_setup: RadioSetupService
+    updates: UpdateService
     source_providers: SourceProviderRegistry = field(default_factory=default_source_providers)
 
 
@@ -156,6 +161,15 @@ def compose(config: Config, database: Database) -> Services:
             sources,
             sealer,
             SocketFinder(config.finder_dir) if config.finder_dir is not None else None,
+        ),
+        # The authored replay has nothing to update, and contacts nobody.
+        updates=UpdateService(
+            PostgresUpdateRepository(database),
+            None if config.fixture_mode else GitHubReleases(),
+            local_build=config.local_build,
+            command=config.update_command,
+            updater=HostUpdater(config.updater_dir) if config.updater_dir is not None else None,
+            log=config.update_log,
         ),
         source_providers=source_providers,
     )

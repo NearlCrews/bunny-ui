@@ -8,7 +8,7 @@ PostgreSQL is the only channel between the app, worker, and connectors. Each of 
 
 | Role | Instances | Owns |
 | --- | --- | --- |
-| App | One or more | HTTP, event stream delivery, sessions, queries, source configuration, calculated facts, the runs of [analysis questions](../../backend/ANALYSIS.md), and the [lookup of a town](../../backend/ANALYSIS.md#adding-a-place) for a weather place |
+| App | One or more | HTTP, event stream delivery, sessions, queries, source configuration, calculated facts, the runs of [analysis questions](../../backend/ANALYSIS.md), the [lookup of a town](../../backend/ANALYSIS.md#adding-a-place) for a weather place, and the [check for a new version](../user-guide/updates.md) |
 | Projector (in worker) | Exactly one | Logical packet identity, projections, current state, and the event table |
 | Scheduler and rules (in worker) | Exactly one | Schedule cursors, rule evaluation, rule runs, and automated commands. Runs between projection batches on the connection that holds the projector lock. See the [rules guide](../../backend/RULES.md) |
 | Storage maintenance | Fenced worker, one bounded step between projection batches | Rollups, partition retirement, retention, and storage-pressure measurement, and the retention of analysis threads, spending records, weather, and radio settings |

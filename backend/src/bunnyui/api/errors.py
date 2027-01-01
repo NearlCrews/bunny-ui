@@ -15,6 +15,7 @@ from bunnyui.domain.rule_definition import RuleError
 from bunnyui.domain.secrets import SecretError
 from bunnyui.domain.setting_forms import REASONS
 from bunnyui.domain.sources import SourceError
+from bunnyui.domain.updates import UpdateError
 from bunnyui.domain.virtual_nodes import VirtualNodeError
 from bunnyui.domain.workspace import (
     DetailHistoryExpired,
@@ -466,6 +467,23 @@ DETAILS = {
         "or choose a filter."
     ),
     "invalid_search_range": "Choose a start time before or equal to the end time.",
+    # Updates.
+    "updates_unavailable": "This BunnyUI does not look for updates.",
+    "invalid_version": "Name a version with three numbers, such as 0.1.7.",
+    "update_button_off": "The update button is not turned on. Use the command instead.",
+    "update_button_silent": (
+        "The update button did not answer, and nothing has changed. Use the command instead."
+    ),
+    "update_changed": "The newest version has changed. Look at it, and then try again.",
+    "update_check_failed": (
+        "BunnyUI could not ask GitHub for the newest version, so nothing has changed. "
+        "Try again later."
+    ),
+    "update_radio_busy": (
+        "A radio setting is being read or changed. Wait until that has finished, and try again."
+    ),
+    "update_running": "An update is running already.",
+    "update_wait": "The last update started less than 10 minutes ago. Wait, and then try again.",
     "search_timed_out": "Search took too long. Narrow your words or choose a shorter time range.",
 }
 
@@ -564,6 +582,10 @@ def install_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AnalysisError)
     async def analysis_error(request: Request, error: AnalysisError) -> JSONResponse:
+        return problem(request, error.status, error.code)
+
+    @app.exception_handler(UpdateError)
+    async def update_error(request: Request, error: UpdateError) -> JSONResponse:
         return problem(request, error.status, error.code)
 
     @app.exception_handler(IdentityError)

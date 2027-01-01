@@ -9,9 +9,12 @@ ghcr.io/nearlcrews/bunny-ui-publisher:<release-tag>
 
 ## Publish a release
 
-1. Add the version to the [changelog](../CHANGELOG.md), and run the checks in the [contributor guide](../CONTRIBUTING.md).
-2. Publish the GitHub release with an exact version as its tag, such as `v1.2.3`, and the changelog text as its notes. Select **Set as a pre-release**. The workflow stops if you forget this, because people would see the release before it is ready.
-3. Wait for the workflow. It makes the release the stable one. Do not do that by hand.
+1. Set the version in `pyproject.toml`, `package.json`, and [version.py](../backend/src/bunnyui/domain/version.py), and run `npm install --package-lock-only --ignore-scripts`, `uv lock`, and `npm run contracts:generate`. A unit test compares them, and the workflow stops if the tag does not match.
+2. Add the version to the [changelog](../CHANGELOG.md), and run the checks in the [contributor guide](../CONTRIBUTING.md).
+3. Publish the GitHub release with an exact version as its tag, such as `v1.2.3`, and the changelog text as its notes. Select **Set as a pre-release**. The workflow stops if you forget this, because people would see the release before it is ready.
+4. Wait for the workflow. It makes the release the stable one. Do not do that by hand.
+
+Every installation shows the notes under **Settings → Updates** when the release is stable. The page knows headings, lists, bold text, code, and links. It shows anything else as plain text.
 
 The [workflow](../.github/workflows/publish-images.yml) has these steps:
 
@@ -38,7 +41,7 @@ gh release edit v1.2.2 --repo NearlCrews/bunny-ui --latest
 docker logout ghcr.io
 ```
 
-The first command comes first, because it ends the offer. New installations then get `v1.2.2`. An installation that already has `v1.2.3` keeps it, and does not go back by itself. Do not run the workflow of `v1.2.3` again, and do not use its tag for something else. Publish the repair as a higher version.
+The first command comes first, because it ends the offer. **Settings → Updates** stops naming the release within 6 hours. New installations then get `v1.2.2`. An installation that already has `v1.2.3` keeps it, and does not go back by itself. Do not run the workflow of `v1.2.3` again, and do not use its tag for something else. Publish the repair as a higher version.
 
 ## Access
 

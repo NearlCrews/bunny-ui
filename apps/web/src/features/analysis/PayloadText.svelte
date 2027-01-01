@@ -13,7 +13,7 @@
   </p>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (Scrolling text requires keyboard access.) -->
   <pre
-    class="payload-text"
+    class="code-block payload-text"
     role="region"
     aria-label={`${label}, exact text`}
     tabindex="0">{withLineBreaks(payload.text)}</pre>

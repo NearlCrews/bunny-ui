@@ -25,6 +25,7 @@
 @import "./primitives/switch.css";
 @import "./primitives/tooltip.css";
 @import "./primitives/advanced.css";
+@import "./primitives/code-block.css";
 @import "./features/mesh/page-and-filters.css";
 @import "./features/mesh/radios.css";
 @import "./features/mesh/node-lists.css";
@@ -58,4 +59,5 @@
 @import "./features/analysis/facts.css";
 @import "./features/storage/storage.css";
 @import "./features/access/access.css";
+@import "./features/updates/updates.css";
 @import "./features/catalog/catalog.css";

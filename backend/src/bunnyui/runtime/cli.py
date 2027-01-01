@@ -105,6 +105,7 @@ def run_role(role: str, config: Config, *, password_file: str | None = None) -> 
                 weather_service=services.weather,
                 movement_service=services.movements,
                 radio_setup_service=services.radio_setup,
+                update_service=services.updates,
                 workspace_page_service=services.workspace_pages,
                 fleet_service=services.fleet,
                 owner_management_service=services.owner_management,

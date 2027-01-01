@@ -15,6 +15,7 @@ from deploy.release import (
     image_version,
     main,
     may_promote,
+    project_version,
     stable_version,
 )
 
@@ -38,16 +39,22 @@ class ReleaseTests(unittest.TestCase):
             self.assertIsNone(stable_version(tag), tag)
 
     def test_a_tag_must_be_a_docker_tag_with_room_for_the_processor(self) -> None:
-        self.assertTrue(check_tag("v0.1.7", True))
-        self.assertFalse(check_tag("v0.2.0-rc1", True))
-        self.assertFalse(check_tag("v" * 122, True))
+        self.assertTrue(check_tag("v0.1.7", True, "0.1.7"))
+        self.assertFalse(check_tag("v0.2.0-rc1", True, "0.2.0"))
+        self.assertFalse(check_tag("v" * 122, True, "0.1.7"))
         for tag in ("latest", "", "v1/2", "-v1", "v" * 123, "v0.1.7\n"):
             with self.assertRaises(ReleaseError):
-                check_tag(tag, True)
+                check_tag(tag, True, "0.1.7")
 
     def test_a_release_that_people_already_see_is_refused(self) -> None:
         with self.assertRaisesRegex(ReleaseError, "as a prerelease"):
-            check_tag("v0.1.7", False)
+            check_tag("v0.1.7", False, "0.1.7")
+
+    def test_a_stable_tag_names_the_version_of_the_program(self) -> None:
+        for version in ("0.1.6", "0.1.70", "v0.1.7", ""):
+            with self.assertRaisesRegex(ReleaseError, "Its tag must be"):
+                check_tag("v0.1.7", True, version)
+        self.assertIsNotNone(stable_version(f"v{project_version()}"))
 
     def test_the_present_release_comes_from_one_or_several_processors(self) -> None:
         self.assertEqual(image_version(json.dumps(image("v0.1.6"))), "v0.1.6")
@@ -76,7 +83,7 @@ class ReleaseTests(unittest.TestCase):
             present = Path(directory) / "app.json"
             present.write_text(json.dumps(image("v0.1.6")))
             for arguments, expected in (
-                (["check", "v0.1.7", "true"], "stable=true\n"),
+                (["check", f"v{project_version()}", "true"], "stable=true\n"),
                 (["check", "v0.2.0-rc1", "true"], "stable=false\n"),
                 (["compare", "v0.1.7", str(present)], "promote=true\n"),
                 (["compare", "v0.1.5", str(present)], "promote=false\n"),

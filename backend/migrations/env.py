@@ -21,6 +21,7 @@ import_module("bunnyui.storage.message_tables")
 import_module("bunnyui.storage.analysis_tables")
 import_module("bunnyui.storage.summary_tables")
 import_module("bunnyui.storage.weather_tables")
+import_module("bunnyui.storage.update_tables")
 import_module("bunnyui.storage.radio_setup_tables")
 
 if find_spec("bunnyui.storage.auth_tables") is not None:

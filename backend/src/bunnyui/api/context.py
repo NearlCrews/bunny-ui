@@ -24,6 +24,7 @@ from bunnyui.services.publications import PublicationService
 from bunnyui.services.radio_setup import RadioSetupService
 from bunnyui.services.rules import RuleService
 from bunnyui.services.sources import SourceService
+from bunnyui.services.updates import UpdateService
 from bunnyui.services.virtual_nodes import VirtualNodeService
 from bunnyui.services.weather import WeatherService
 from bunnyui.services.workspace_pages import WorkspacePageService
@@ -61,6 +62,7 @@ class Context:
     radio_setup: RadioSetupService | None = None
     fleet: FleetService | None = None
     owner_management: OwnerService | None = None
+    updates: UpdateService | None = None
 
     def principal(
         self,

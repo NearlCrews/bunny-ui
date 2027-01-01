@@ -57,6 +57,7 @@ from bunnyui.storage.rule_engine import RuleEngine
 from bunnyui.storage.rules import PostgresRuleRepository
 from bunnyui.storage.source_runtime import SourceRuntimeRepository
 from bunnyui.storage.sources import PostgresSourceRepository
+from bunnyui.storage.updates import PostgresUpdateRepository
 from bunnyui.storage.virtual_nodes import PostgresVirtualNodeRepository
 from bunnyui.storage.weather import PostgresWeatherFeed, PostgresWeatherRepository
 from bunnyui.storage.workspace_pages import PostgresWorkspacePageRepository
@@ -90,6 +91,7 @@ COMPONENTS: dict[Account, tuple[type, ...]] = {
         PostgresRadioSetup,
         PostgresRuleRepository,
         PostgresSourceRepository,
+        PostgresUpdateRepository,
         PostgresVirtualNodeRepository,
         PostgresWeatherRepository,
         PostgresWorkspacePageRepository,

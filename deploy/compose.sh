@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+# The variables that the person gave, before the installer adds its own and runs itself again.
+if [[ ! -v BUNNY_UI_GIVEN_NAMES ]]; then
+    BUNNY_UI_GIVEN_NAMES=$(compgen -e BUNNY_UI_ | tr '\n' ' ') || true
+    export BUNNY_UI_GIVEN_NAMES
+fi
 
 usage() {
     cat <<'EOT'
@@ -10,6 +15,9 @@ Usage: deploy/compose.sh [COMMAND]
                         --usb        Find and use radios on a USB cable. Remembered.
                         --bluetooth  Find and use Bluetooth radios too. Remembered.
                         --build      Build this checkout instead.
+                        --update-button [off]
+                                     Let an administrator start "update" from the web page.
+                                     Remembered.
   update              Get the newest release and start it. If that fails, BunnyUI returns to
                       the version and the data from before.
   down                Stop BunnyUI and keep its data.
@@ -45,6 +53,7 @@ command=${1:-up}
 if (( $# )); then shift; fi
 arguments=("$@")
 build_checkout=false
+update_button=
 usb=false
 bluetooth=false
 save_first=true
@@ -56,6 +65,10 @@ while (( $# )); do
         up:--build) build_checkout=true ;;
         up:--usb) usb=true ;;
         up:--bluetooth) usb=true bluetooth=true ;;
+        up:--update-button)
+            update_button=on
+            if [[ ${2:-} == off ]]; then update_button=off; shift; fi
+            ;;
         restore:--no-backup) save_first=false ;;
         *) break ;;
     esac
@@ -64,7 +77,7 @@ done
 if [[ $command == up ]]; then
     for argument in "$@"; do
         case "$argument" in
-            --build | --usb | --bluetooth) fail "Put $argument directly after $command." ;;
+            --build | --usb | --bluetooth | --update-button) fail "Put $argument directly after $command." ;;
         esac
     done
 fi
@@ -76,7 +89,7 @@ state=$(realpath -m -- "${BUNNY_UI_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/sta
 state_hash=$(printf '%s' "$state" | sha256sum)
 # How a person runs this installer again, for the commands in messages.
 self=./deploy/compose.sh
-if [[ -n ${BUNNY_UI_STATE_DIR:-} ]]; then printf -v self 'BUNNY_UI_STATE_DIR=%q %s' "$state" "$self"; fi
+if [[ $state != "${XDG_STATE_HOME:-$HOME/.local/state}/bunny-ui" && -n ${BUNNY_UI_STATE_DIR:-} ]]; then printf -v self 'BUNNY_UI_STATE_DIR=%q %s' "$state" "$self"; fi
 export BUNNY_UI_PROJECT="bunny-ui-${state_hash:0:12}"
 BUNNY_UI_UID=$(id -u)
 BUNNY_UI_GID=$(id -g)
@@ -111,6 +124,7 @@ value_pattern() {
         BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID) printf '^[A-Za-z0-9._:-]{1,128}$' ;;
         commit | from) printf '^[0-9a-f]{40,64}$' ;;
         format) printf '^[0-9]{1,4}$' ;;
+        update_button) printf '^on$' ;;
         stage) printf '^[013]$' ;;
         # A name with a digest, or the ID of a local build.
         app | publisher) printf '^([a-z0-9][A-Za-z0-9._:/-]*@)?sha256:[0-9a-f]{64}$' ;;
@@ -213,6 +227,9 @@ adopt_settings() {
 
 load_settings
 read_values "$state/installed" installed
+# shellcheck source=deploy/update-button.sh
+source "$deploy_dir/update-button.sh"
+button=${settings[update_button]:+true}
 
 # The version stays the same until the person asks for another one.
 choose_app() {
@@ -282,6 +299,18 @@ choose_radios() {
     fi
 }
 
+# The page shows how to update this installation, and can have a button that does it.
+choose_update() {
+    local action='update'
+    if [[ $build_checkout == true || $BUNNY_UI_INSTALL_IMAGE == sha256:* ]]; then action='up --build'; fi
+    printf -v BUNNY_UI_UPDATE_COMMAND 'cd %q && %s%s %s' "$root" \
+        "$([[ $action == update ]] || printf 'git pull && ')" "$self" "$action"
+    export BUNNY_UI_UPDATE_COMMAND
+    [[ $button == true && -d $button_dir ]] || return 0
+    export BUNNY_UI_UPDATER_DIR=$button_dir BUNNY_UI_UPDATE_LOG=$state/update.log
+    compose+=(--file "$deploy_dir/compose.updater.yaml")
+}
+
 # A proxy on this computer reaches the app from the gateway of its network. Docker can choose
 # another address after a stop, so the word stays in the settings and the address does not.
 find_proxy() {
@@ -301,6 +330,7 @@ configure() {
     choose_app
     choose_publisher
     choose_radios
+    choose_update
     find_proxy
 }
 
@@ -688,8 +718,8 @@ start() {
             fail 'The BunnyUI image does not work on this computer. Nothing has changed.'
         grep -Fxq -- "$schema" <<< "$facts" || reject_older_image
         if is_change_due "$facts"; then
-            # The update has made a backup, and nothing was received since.
-            if [[ $finishing == true && -s ${journal[backup]:-}/database.dump ]]; then
+            # The update has made a backup, and until stage 3, nothing was received since.
+            if [[ $finishing == true && ${journal[stage]} == 1 && -s ${journal[backup]:-}/database.dump ]]; then
                 saved=${journal[backup]}
                 read_values "$saved/version" version
                 # A job of the interrupted run can still work on the database.
@@ -767,6 +797,8 @@ remember() {
     if (( ${#settings[@]} )) || [[ -e $state/settings ]]; then
         write_values "$state/settings" settings
     fi
+    # What the last update said no longer counts. The button writes its own result.
+    [[ -n ${BUNNY_UI_BUTTON_RUN:-} ]] || rm -f -- "$button_dir/status"
     record_installed
     drop_journal
 }
@@ -998,6 +1030,7 @@ return_to_old() {
     start_services --remove-orphans ||
         fail "The update did not work. The version and the data from before are back, but BunnyUI did not start. The lines above say why. Try again with: $self up"
     drop_journal
+    report returned true
     fail 'The update did not work. BunnyUI runs the version from before, with all its data.'
 }
 
@@ -1264,6 +1297,7 @@ case "$command" in
             export BUNNY_UI_IMAGE=${journal[app]}
             if [[ -n ${journal[publisher]:-} ]]; then export BUNNY_UI_PUBLISHER_IMAGE=${journal[publisher]}; fi
         fi
+        choose_button "$update_button"
         configure
         note_running
         if [[ -n ${installed[app]:-} ]]; then
@@ -1300,6 +1334,8 @@ case "$command" in
     backup)
         [[ -e $BUNNY_UI_SECRET_DIR ]] || fail 'BunnyUI is not installed here.'
         lock_installation
+        # The image of the version can be gone, and a download needs the platform.
+        choose_platform
         reject_pending_restore
         configure
         note_running
@@ -1322,7 +1358,16 @@ case "$command" in
         [[ -d $state ]] || exit 0
         lock_installation
         configure
+        remove_button
         exec "${compose[@]}" down "$@"
+        ;;
+    # Only the units of the button run this. Installed units keep the name for good.
+    update-helper)
+        case "${1:-}" in
+            '') answer_button ;;
+            ended) after_button ;;
+            finish) finish_after_boot ;;
+        esac
         ;;
     ps | logs | config | exec)
         configure

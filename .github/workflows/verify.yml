@@ -71,6 +71,7 @@ jobs:
           bash -n deploy/compose.sh
           ./deploy/compose.sh config --quiet
           ./deploy/test_install.sh
+          ./deploy/test_button.sh
 
       # This makes its own registry, releases, and installation, and removes them.
       - name: Update, interrupt, and restore a real installation

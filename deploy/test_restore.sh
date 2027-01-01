@@ -223,6 +223,15 @@ ui backup
 first=$(saved)
 is "$(stat -c %a "$first")" 700
 cmp "$first/version" "$BUNNY_UI_STATE_DIR/installed"
+# A backup names its version too if the image of that version has to be downloaded first.
+cp "$BUNNY_UI_STATE_DIR/installed" "$work/installed"
+missing=$registry/bunny-ui@$(digest 8)
+sed -i "s|^app=.*|app=$missing|" "$BUNNY_UI_STATE_DIR/installed"
+docker image rm --force "$registry/bunny-ui:8" "$missing" > /dev/null 2>&1 || true
+if docker image inspect "$missing" > /dev/null 2>&1; then echo 'The image is still here' >&2; exit 1; fi
+ui backup
+is "$(sed -n 's/^app=//p' "$(saved)/version")" "$missing"
+cp "$work/installed" "$BUNNY_UI_STATE_DIR/installed"
 sql 'UPDATE message_retention SET days = 55'
 # An older installer did not record the version, and its containers still name it.
 rm "$BUNNY_UI_STATE_DIR/installed"
@@ -456,6 +465,78 @@ again_from_old
 killed_when at_stage 3
 ui up
 again_from_old
+# After that stage, BunnyUI can have received data, so another change needs a new backup.
+killed_when at_stage 3
+older=$(<"$BUNNY_UI_STATE_DIR/last-backup")
+docker start "$project-database-1" > /dev/null
+for _ in {1..60}; do if sql 'UPDATE evidence_state SET ready = false' 2>/dev/null; then break; fi; sleep 1; done
+is "$(sql 'SELECT ready FROM evidence_state')" f
+ui up
+says 'BunnyUI makes a backup first'
+[[ $(<"$BUNNY_UI_STATE_DIR/last-backup") != "$older" ]]
+echo "$older" > "$BUNNY_UI_STATE_DIR/last-backup"
+again_from_old
+
+step 'The button on the page runs the same update, and its helper finishes an interrupted one'
+# Stand-ins for systemd: this account gets no units.
+mkdir "$work/bin"
+for program in systemctl loginctl systemd-run; do
+    printf '#!/bin/sh\necho yes\n' > "$work/bin/$program"
+    chmod +x "$work/bin/$program"
+done
+old_path=$PATH
+# The button refuses a variable that an update could not know.
+export -n BUNNY_UI_TEST_PORT BUNNY_UI_TEST_REGISTRY_PORT
+export PATH=$work/bin:$PATH
+ui up --update-button
+# Ask from inside the app, which sees the directory of the button without the right to write.
+button() { # PYTHON
+    docker exec "$project-app-1" python -c "
+from pathlib import Path
+from bunnyui.runtime.updater_link import HostUpdater
+button = HostUpdater(Path('/run/bunnyui-updater'))
+$1"
+}
+has_button() { docker exec "$project-app-1" test -S /run/bunnyui-updater/socket; }
+press() {
+    has_button
+    rm -f "$BUNNY_UI_STATE_DIR/updater.last"
+    button 'button.start(); print(button.run().state)' > "$work/output"
+    says running
+    flock "$BUNNY_UI_STATE_DIR/updater.lock" true
+}
+if docker exec "$project-app-1" touch /run/bunnyui-updater/new 2>/dev/null; then exit 1; fi
+systemd-socket-activate --accept --inetd --listen="$BUNNY_UI_STATE_DIR/updater/socket" \
+    -E HOME -E PATH -E BUNNY_UI_STATE_DIR -E DOCKER_CONFIG -E GIT_CONFIG_GLOBAL \
+    "$work/checkout/deploy/compose.sh" update-helper 2> "$work/helper" &
+listener=$!
+until [[ -S $BUNNY_UI_STATE_DIR/updater/socket ]]; do sleep 0.1; done
+save_data data
+commit=$(present)
+release 5
+press
+is "$(button 'run = button.run(); print(run.state, run.returned, run.back)')" 'failed True None'
+settled 1 "$commit"
+same_data
+release 8
+press
+is "$(button 'print(button.run())')" None
+settled 8 8
+has_button
+is "$(days)" 41
+grep -Fq 'BunnyUI now has version v0.9.8.' "$work/helper"
+ui restore "$(<"$BUNNY_UI_STATE_DIR/last-backup")"
+sign_in
+killed_when at_stage 1
+ui update-helper finish
+is "$(button 'print(button.run())')" None
+again_from_old
+kill "$listener"; wait "$listener" 2>/dev/null || true; listener=
+ui up --update-button off
+is "$(find "$HOME/.config" "$BUNNY_UI_STATE_DIR" -name 'bunny-ui-*' -o -name 'updater*')" ''
+if button 'button.start()' 2>/dev/null; then exit 1; fi
+settled 1 8
+PATH=$old_path
 
 step 'Files that are only partly new never start'
 killed_when at_stage 1
