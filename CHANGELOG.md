@@ -18,10 +18,30 @@ What changed for people who run BunnyUI. Each version has container images on th
 - BunnyUI now saves the text of channel messages by default. When you update, this turns on for every channel for which nobody made a choice. Older text is not added. Select **Stop saving messages** in a channel to turn it off.
 - Choose how long message text is kept under **Settings → Saved messages**. The default stays at 30 days, and the longest time is 90 days.
 
+### Installing
+
+- `./deploy/compose.sh up` now gets the newest release. Setting `BUNNY_UI_IMAGE` is no longer necessary. To build the checkout as before, use `up --build`.
+- `up --usb` and `up --bluetooth` let BunnyUI find the radios of your computer. The installer remembers the choice.
+- `up` shows the setup token until there is an owner account, and `backup` saves the database with one command.
+
 ### Fixed
 
 - The Meshtastic app no longer reports a public key mismatch for your own radio when it connects through BunnyUI.
 - What you open under a message, such as its details, scrolls into view.
+- Deleted text no longer comes back in the search results when an older search answers late, and a late answer no longer undoes the match you selected.
+- **Mark all read** shows the right number afterward, also when a conversation had more than 100 unread messages.
+- A crowd of reactions to an old message no longer hides those to a new message with the same packet ID.
+- **Pause all sending** also stops what a phone app sends through BunnyUI.
+- A phone app no longer shows a message twice when it comes back over MQTT. A message from the app does not leave if its channel was renamed while it waited.
+- A message rule answers again when a radio reuses a packet ID after some time.
+- A change of a radio setting keeps the same distance to other transmissions as every other request.
+- **Always on** for the display counts as saved on radios that store it as their longest time.
+- Live updates continue when the browser cannot start the part that the tabs share.
+- BunnyUI asks before a link or **Back** discards text that you typed in a form.
+- If an API key could not be generated after you left its page, **Sharing and access** says so.
+- The details of a connection say **Not reported** instead of 0 for a count that it never sent.
+- The steps for adding a radio rest while their tab is hidden, and ask less often while BunnyUI does not answer.
+- A request that takes longer than 15 seconds to send its data is refused, and old sign-in limits and audit entries of more than a year are removed.
 
 ### Updating
 

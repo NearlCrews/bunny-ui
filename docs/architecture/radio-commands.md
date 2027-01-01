@@ -114,6 +114,7 @@ A radio attached by USB or Bluetooth can hand its MQTT traffic to its connected 
 - It uses the radio's own broker account and a separate session from the observation subscription.
 - It publishes only what the radio hands over, without changes. It delivers only the topics that the firmware would subscribe to: each downlink channel, and `PKI`. The radio's own packets are delivered back too, because the firmware expects them.
 - The proxy acts only as the radio's broker conduit (recording `Broker accepted` when the radio's outbound packet echoes) and does not run a second general broker ingestion pipeline. Packets that the radio accepts through the proxy enter BunnyUI from the radio with `via_mqtt = true`, so a packet also seen by the observation subscription remains one logical packet without duplicate broker receptions.
+- Pausing all sending does not stop the proxy. The pause covers what people, rules, and phone apps send through BunnyUI. The proxy carries the traffic of the radio itself, which a radio with its own network connection would also keep sending. Turn off the setting of the source to stop it.
 - Virtual-node clients never receive or send proxy messages, and the virtual-node configuration replay reports `proxy_to_client_enabled = false` so connected apps do not open competing broker sessions.
 
 The protobuf `ServiceEnvelope` is the only Meshtastic MQTT format. Firmware 2.8 removed JSON, so there is no JSON adapter.

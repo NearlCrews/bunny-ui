@@ -1,40 +1,64 @@
 # Install BunnyUI and connect your mesh
 
-Use a Linux x86-64 host with Git, Docker Engine, and the Compose plugin.
+You need a Linux computer with an x86-64 processor, Git, [Docker Engine, and the Compose plugin](https://docs.docker.com/engine/install/). Use an account that can run `docker` without `sudo`. ARM boards such as a Raspberry Pi do not work yet.
 
 ## Start BunnyUI
 
-Paste this into a terminal on the Docker host. Git gets the installer and Compose files. Docker pulls the latest stable image without a registry login.
-
 ```sh
-git clone --depth 1 https://github.com/NearlCrews/bunny-ui.git &&
-  cd bunny-ui &&
-  BUNNY_UI_IMAGE=ghcr.io/nearlcrews/bunny-ui:latest ./deploy/compose.sh up &&
-  ./deploy/compose.sh setup-token
+git clone --depth 1 https://github.com/NearlCrews/bunny-ui.git
+cd bunny-ui
+./deploy/compose.sh up
 ```
 
-Open [BunnyUI on the Docker host](http://127.0.0.1:4180/). Paste the value printed by the last command into **Setup token**. Choose a **Username** and a **Password** of at least 12 characters, then select **Create owner account**. The token works once. Sign in with your username and password on later visits.
+The last command downloads the newest release, starts it, and prints a setup token. To use radios on a USB cable or over Bluetooth, add `--usb` or `--bluetooth` to it. You can also do that later, and BunnyUI remembers it.
+
+Open [http://127.0.0.1:4180](http://127.0.0.1:4180/) on the same computer, and paste the token into **Setup token**. Choose a **Username** and a **Password** of at least 12 characters, then select **Create owner account**. The token works once. Sign in with your username and password on later visits.
 
 ![The initial owner setup form with empty token, username, and password fields](media/owner-setup.webp)
 
-## Start collecting
+## Connect your mesh
 
-1. Open **Settings → Connections → Add a connection**.
-2. Choose a **Public MQTT server** to listen to the Meshtastic mesh in your area, or choose **Wi-Fi** and enter the address of your network-connected radio. For a private broker, use **Set up by hand → Custom MQTT server** from **Connections**.
-3. Once observations arrive, open **Map** to see your mesh.
+1. Select **Connect a radio** on the first page. Later, you find it under **Settings → Connections → Add a connection**.
+2. Choose how BunnyUI reaches your mesh:
+   - **Wi-Fi** connects a Meshtastic radio by its address, such as `192.168.1.50`. After a start with `--usb`, BunnyUI can also search your network for it.
+   - **USB cable** and **Bluetooth** list the radios that they find, after a start with `--usb` or `--bluetooth`.
+   - **Public MQTT server** needs no radio. It shows the Meshtastic mesh in your area.
+3. Open **Map**. Radios appear as they are heard, which can take a few minutes on a quiet mesh.
 
 ![The Add a connection panel in a default Docker installation](media/add-connection.webp)
 
-USB and Bluetooth radios need [device access for the Docker containers](../../deploy/README.md#device-access). For the setup steps for each source, see [Connect a radio, server, or phone app](connections.md).
+For a private MQTT server or a MeshCore radio, see [Connect a radio, server, or phone app](connections.md).
 
-## Stop and return
+## Open BunnyUI from another computer
 
-From the checkout, run:
+BunnyUI answers only on the computer that runs it, so nobody else on the network can reach it. For a quick look from another computer, open a tunnel there and keep it running. Replace `you@host` with your account and the name of the computer that runs BunnyUI:
 
 ```sh
-./deploy/compose.sh down
+ssh -L 4180:127.0.0.1:4180 you@host
 ```
 
-The database is kept for the next time you run `BUNNY_UI_IMAGE=ghcr.io/nearlcrews/bunny-ui:latest ./deploy/compose.sh up`. If port 4180 is already in use, see the [Docker deployment guide](../../deploy/README.md#quick-installation) for port settings, storage, and remote access.
+Then open [http://127.0.0.1:4180](http://127.0.0.1:4180/) on that computer. For phones and daily use, set up [HTTPS through a proxy](../../deploy/README.md#https-through-a-trusted-proxy).
+
+## Stop, update, and back up
+
+Run these in the `bunny-ui` folder:
+
+| To | Run |
+| --- | --- |
+| Stop, and keep your data | `./deploy/compose.sh down` |
+| Start again, or update | `git pull && ./deploy/compose.sh up` |
+| Back up the database | `./deploy/compose.sh backup` |
+| See the logs | `./deploy/compose.sh logs -f` |
+
+Make a backup before you update. BunnyUI also starts again by itself after a restart of the computer, when Docker does.
+
+## If something does not work
+
+- **The port is already taken.** Choose another one: `BUNNY_UI_APP_PORT=4190 ./deploy/compose.sh up`. Use the same setting each time.
+- **Permission denied for the Docker socket.** Your account cannot use Docker yet. See [Docker's steps after the installation](https://docs.docker.com/engine/install/linux-postinstall/).
+- **You lost the setup token.** `./deploy/compose.sh setup-token` shows it again.
+- **No radio found on USB.** Close other programs that use the radio. A cable that only charges does not work.
+
+The [Docker deployment guide](../../deploy/README.md) has all settings.
 
 [Back to the user guide](README.md)

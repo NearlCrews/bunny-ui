@@ -1,27 +1,35 @@
 # BunnyUI
 
-BunnyUI is a self-hosted map and activity dashboard for Meshtastic and MeshCore. See which radios were heard, follow reported packet paths, and inspect the evidence behind each link.
+BunnyUI is a self-hosted map, message center, and activity dashboard for Meshtastic and MeshCore. See which radios were heard, follow the path of a packet, talk to your mesh, and check the evidence behind each link.
 
-[Install with Docker](#run-bunnyui) · [Read the user guide](docs/user-guide/README.md)
+[Run it with Docker](#run-bunnyui) · [Read the user guide](docs/user-guide/README.md)
 
 ![A traceroute moves across a fictional map. It goes from Hilltop Base through Pine Ridge and Mill Relay, follows a dotted MQTT hop to Lake Station, and returns through Creek Gate, while the panel lists the signal of each hop.](docs/user-guide/media/packet-movement.gif)
 
 ## Run BunnyUI
 
-Use a Linux x86-64 host with Git, Docker Engine, and the Compose plugin.
-
-Paste this into a terminal on the Docker host. Git gets the installer and Compose files. Docker pulls the latest stable app and Tailscale publisher images without a registry login.
+You need a Linux computer with an x86-64 processor, Git, [Docker Engine, and the Compose plugin](https://docs.docker.com/engine/install/).
 
 ```sh
-git clone --depth 1 https://github.com/NearlCrews/bunny-ui.git &&
-  cd bunny-ui &&
-  BUNNY_UI_IMAGE=ghcr.io/nearlcrews/bunny-ui:latest ./deploy/compose.sh up &&
-  ./deploy/compose.sh setup-token
+git clone --depth 1 https://github.com/NearlCrews/bunny-ui.git
+cd bunny-ui
+./deploy/compose.sh up
 ```
 
-Open [BunnyUI on the Docker host](http://127.0.0.1:4180/) and use the setup token to create your owner account. Then open **Settings → Connections → Add a connection** to start collecting your own mesh data.
+The last command downloads the newest release, starts it, and prints a setup token. Then:
 
-[Connect your first source](docs/user-guide/quick-start.md) · [Docker deployment guide](deploy/README.md)
+1. Open [http://127.0.0.1:4180](http://127.0.0.1:4180/) on that computer and create your account with the token.
+2. Select **Connect a radio**, choose **Wi-Fi**, and enter the address of your radio. No radio yet? Choose **Public MQTT server** to see the Meshtastic mesh in your area.
+
+Is your radio on a USB cable? Start with `./deploy/compose.sh up --usb`, and BunnyUI finds it.
+
+| To | Run |
+| --- | --- |
+| Stop, and keep your data | `./deploy/compose.sh down` |
+| Update | `git pull && ./deploy/compose.sh up` |
+| Back up the database | `./deploy/compose.sh backup` |
+
+The [quick start](docs/user-guide/quick-start.md) has each step with pictures, and explains how to open BunnyUI from another computer.
 
 ## See your mesh at work
 
@@ -30,6 +38,10 @@ The mesh in these pictures is fictional.
 **Watch packets cross the map.** Turn on **Show packets** to see who sent a message and which radios heard it. Dots mark a hop over MQTT. [Read how to follow packets and routes](docs/user-guide/map-and-packets.md)
 
 ![Messages spread from radio to radio on a light map, and a rule traces a route to Lake Station](docs/user-guide/media/live-packets.gif)
+
+**Talk to your mesh.** Follow a conversation with its replies and reactions, search what was said, and see whether your message was sent or delivered. [Read how to use messages](docs/user-guide/messages-and-rules.md)
+
+![The conversation list and an open channel beside the map, with quoted replies, reactions, and a sent message](docs/user-guide/media/messages.webp)
 
 **See who hears whom.** The topology draws the mesh as a graph, with or without positions. Your own radios and the one you open stand out.
 
@@ -42,7 +54,9 @@ The mesh in these pictures is fictional.
 ## What sets BunnyUI apart
 
 - **Routes with evidence.** Follow an animated traceroute across radio and MQTT hops. Inspect which links were heard directly, reported by a neighbor, or recorded by a traceroute.
-- **One map for multiple sources.** View Meshtastic observations from serial, Bluetooth, TCP, and MQTT alongside supported MeshCore sources.
+- **One map for all your sources.** Combine Meshtastic radios on USB, Bluetooth, and Wi-Fi with MQTT servers and [supported MeshCore radios](backend/MESHCORE.md).
+- **Messages that stay yours.** Search runs on your own server. You choose which channels keep their text, and for how long.
+- **One radio, several phones.** Share a radio with the Meshtastic app on your phones over [Tailscale](docs/user-guide/connections.md#use-a-meshtastic-phone-app), at home and away.
 - **Automation you can preview.** Try a rule that traces a radio when it is heard again after a day of silence. Review the dry run and set a transmission limit before turning it on.
 - **Optional AI with sources.** Ask “Which links got weaker this week?” and open the calculated facts behind the answer. You can also run those calculations locally without AI. [Use Ask and Calculated facts](docs/user-guide/ask.md).
 - **Weather alongside mesh history.** Add a site and compare its Open-Meteo precipitation history with signal readings from the same period. Use the comparison to investigate when a link changed. [Compare weather and signal](docs/user-guide/ask.md#compare-weather-and-mesh-history).
@@ -51,7 +65,7 @@ The mesh in these pictures is fictional.
 
 - **Scheduled summaries** for mesh health and conversations you opt in to summarize.
 - **Phone notifications** when a summary is ready, from an installable web app.
-- **Easier self-hosting** with scheduled backups, visible backup status, and upgrade rollback.
+- **Easier self-hosting** with scheduled backups, visible backup status, and a way back after an update.
 - **[Node management](docs/plans/node-management/README.md)** starts with the [radio fleet](docs/user-guide/radio-management.md). The name, display timeout, modem preset, and restart work on the first [tested radio](docs/plans/node-management/implementation.md#tested-radios), and names also work over the mesh. Next come more radios, more settings, and MeshCore administration.
 
 ## Documentation and contributions
