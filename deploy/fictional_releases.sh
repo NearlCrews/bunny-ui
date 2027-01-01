@@ -96,6 +96,9 @@ change() { # VERSION KIND
         slow-app) in_role app "time.sleep(${SECONDS_OF_WORK:-150})" ;;
         connectors-crash) migration "$name" <<< 'SELECT 1'; in_role connectors 'raise SystemExit(7)' ;;
         plain-connectors-crash) in_role connectors 'raise SystemExit(7)' ;;
+        # It works long enough to look healthy, again and again.
+        plain-connectors-late) insert backend/src/bunnyui/runtime/cli.py 'services = compose(config, database)' \
+            $'if role == "connectors":\n    import os, threading\n    threading.Timer(30, os._exit, (7,)).start()' ;;
         worker-crashes) migration "$name" <<< 'SELECT 1'; in_role worker 'raise SystemExit(7)' ;;
         other-publisher) publisher_commit=$(printf '%040d' 7) ;;
         no-labels) app_commit=none publisher_commit=none ;;
