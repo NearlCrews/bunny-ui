@@ -506,10 +506,8 @@ class FixtureSafetyTests(unittest.TestCase):
             self.assertEqual(list((Path(directory) / "backups").iterdir()), [])
 
     def test_quick_install_backup_omits_all_transient_table_data(self) -> None:
-        guide = (DEPLOY / "README.md").read_text()
-        quick_start = guide.split("## Quick installation", 1)[1].split("\n## ", 1)[0]
-        (dump,) = [block for block in quick_start.split("```") if " pg_dump " in block]
-        excluded = re.findall(r"--exclude-table-data=public\.(\w+)", dump)
+        installer = (DEPLOY / "compose.sh").read_text()
+        excluded = re.findall(r"--exclude-table-data=public\.(\w+)", installer)
         self.assertCountEqual(excluded, TRANSIENT_TABLES)
 
     def test_backup_leaves_out_text_that_waits_to_be_processed(self) -> None:
