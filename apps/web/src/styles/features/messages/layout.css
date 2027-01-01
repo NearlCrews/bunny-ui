@@ -105,6 +105,32 @@
     border: 1px solid CanvasText;
   }
 }
+.messages-list {
+  min-block-size: 0;
+  block-size: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block-end: var(--space-5);
+  align-content: start;
+}
+.messages-pane-title {
+  margin: 0;
+  font-size: var(--typography-role-title-size);
+  line-height: var(--typography-role-title-lineHeight);
+  font-weight: var(--typography-role-title-weight);
+  letter-spacing: var(--typography-role-title-tracking);
+}
+.messages-empty-pane {
+  display: grid;
+  place-items: center;
+  min-block-size: 0;
+  padding: var(--space-6);
+  text-align: center;
+}
+.messages-empty-pane .empty-state h2 {
+  color: var(--color-text-primary);
+  margin-block-end: var(--space-2);
+}
 .messages-list .link-rows {
   margin: 0;
 }
@@ -121,6 +147,10 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--space-4);
+}
+.messages-row[aria-current="page"] {
+  border-color: var(--color-selection-indicator);
+  background: var(--color-selection-surface);
 }
 .messages-row > time {
   white-space: nowrap;
@@ -163,6 +193,40 @@
 .messages-jobs > :not(:first-child) {
   padding-block-start: var(--space-4);
   border-block-start: 1px solid var(--color-border-subtle);
+}
+@media (min-width: 48rem) {
+  .app-panel:has(.messages-page) {
+    block-size: calc(100% - 2 * var(--panel-inset));
+  }
+  .app-panel-content:has(.messages-page) {
+    padding-inline: var(--space-4);
+  }
+  .messages-page {
+    grid-template-columns: 17rem minmax(0, 1fr);
+    gap: 0 var(--space-4);
+  }
+  .messages-list {
+    padding-inline-end: var(--space-4);
+    border-inline-end: 1px solid var(--color-border-subtle);
+  }
+}
+@media (min-width: 52rem) {
+  .messages-page {
+    grid-template-columns: 17.5rem minmax(0, 1fr);
+  }
+}
+@media (max-width: 47.999rem) {
+  .messages-page.has-thread:not(.has-search) .messages-list,
+  .messages-page.has-search .messages-thread,
+  .messages-empty-pane {
+    display: none;
+  }
+}
+@media (max-height: 31.999rem) {
+  .messages-list {
+    block-size: auto;
+    overflow-y: visible;
+  }
 }
 @media (pointer: coarse) {
   .messages-check {

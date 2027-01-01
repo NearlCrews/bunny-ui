@@ -137,6 +137,21 @@ export const isNew = (message: Message, after: number): boolean =>
   message.text_state === "stored" &&
   message.sequence > after;
 
+/** Order conversations with newest activity first, matching the server. */
+export function sortConversations(
+  items: readonly Conversation[],
+): Conversation[] {
+  return [...items].sort((a, b) => {
+    if (a.latest_at && b.latest_at) {
+      const diff = Date.parse(b.latest_at) - Date.parse(a.latest_at);
+      if (diff !== 0) return diff;
+    } else if (a.latest_at || b.latest_at) {
+      return a.latest_at ? -1 : 1;
+    }
+    return a.id === b.id ? 0 : b.id < a.id ? -1 : 1;
+  });
+}
+
 /** A late list or page may predate a read that the service already confirmed. */
 export function preserveRead(
   next: Conversation,

@@ -5,11 +5,13 @@
 
   let {
     conversations,
+    activeId = null,
     networkName,
     drafted,
     onnavigate,
   }: {
     conversations: readonly Conversation[];
+    activeId?: string | null;
     networkName: (id: string) => string;
     /** Whether a conversation has text that was not sent. */
     drafted: (id: string) => boolean;
@@ -34,6 +36,7 @@
         <a
           class="link-row messages-row"
           href={`/messages/${item.id}`}
+          aria-current={item.id === activeId ? "page" : undefined}
           onclick={(event) => onnavigate(event, `/messages/${item.id}`)}
         >
           <strong><bdi>{conversationTitle(item)}</bdi></strong>

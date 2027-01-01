@@ -109,13 +109,21 @@ describe("routes", () => {
       "/sources/add/usb",
       "/sources/settings/new-server",
       "/sources/settings/source-1",
+      "/messages",
       "/messages/one",
       "/analysis",
       "/settings/phone/one/settings",
     ])
       expect(opensTall(path)).toBe(true);
-    for (const path of ["/map", "/messages", "/settings"])
+    for (const path of ["/map", "/settings"])
       expect(opensTall(path)).toBe(false);
+  });
+
+  it("opens /messages tall on narrow screens and wide on desktop", () => {
+    expect(PAGES.messages.wide).toBe(true);
+    expect(PAGES.messages.tall).toBe(true);
+    expect(opensTall("/messages")).toBe(true);
+    expect(opensTall("/messages/one")).toBe(true);
   });
 
   it("goes back from an item to its list, and from a page to its place", () => {

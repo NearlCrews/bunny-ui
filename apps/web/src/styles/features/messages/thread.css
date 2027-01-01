@@ -3,15 +3,15 @@
 }
 /* CSS Grid/Flex height allocation replaces manual --messages-room measurement.
    A growing composer takes height from .messages-scroll without moving the panel. */
-.app-panel-content:has(.messages-thread) {
+.app-panel-content:has(.messages-page) {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
   padding-block-end: 0;
 }
-.app-panel-content:has(.messages-thread) > div,
-.app-panel-content:has(.messages-thread) > div > div,
-.messages-page:has(.messages-thread) {
+.app-panel-content:has(.messages-page) > div,
+.app-panel-content:has(.messages-page) > div > div,
+.messages-page {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   min-block-size: 0;
@@ -41,15 +41,9 @@
 .messages-below {
   gap: var(--space-3);
 }
-/* Desktop panels hold full available height for a thread so composer growth never shifts it. */
-@media (min-width: 48rem) {
-  .app-panel:has(.messages-thread) {
-    block-size: calc(100% - 2 * var(--panel-inset));
-  }
-}
 /* On very short windows or when advanced storage controls open, let the panel content scroll. */
 @media (max-height: 31.999rem) {
-  .app-panel-content:has(.messages-thread) {
+  .app-panel-content:has(.messages-page) {
     overflow-y: auto;
   }
   .messages-thread {

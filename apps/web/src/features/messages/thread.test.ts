@@ -11,6 +11,7 @@ import {
   lastSequence,
   preserveRead,
   reaches,
+  sortConversations,
   withEarlier,
   withMessage,
   withNewer,
@@ -238,5 +239,18 @@ describe("a conversation's messages", () => {
     expect(ids(state.messages)).toEqual(["message-10", "message-9"]);
     expect(lastSequence(state.messages)).toBe(10);
     expect(lastSequence([])).toBe(0);
+  });
+
+  it("orders conversations by latest_at descending with empty ones last", () => {
+    const conv = (id: string, latest_at: string | null): Conversation =>
+      ({ id, latest_at }) as Conversation;
+    const sorted = sortConversations([
+      conv("a", null),
+      conv("b", "2026-12-25T12:00:00Z"),
+      conv("c", "2026-12-25T12:05:00Z"),
+      conv("d", "2026-12-25T12:00:00Z"),
+      conv("e", null),
+    ]);
+    expect(sorted.map((item) => item.id)).toEqual(["c", "d", "b", "e", "a"]);
   });
 });

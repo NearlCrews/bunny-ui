@@ -28,7 +28,7 @@
   import Thread from "./Thread.svelte";
   import { ensureMessageSession, type MessageSessionHolder } from "./session";
   import { conversationTitle, nodeName } from "./labels";
-  import { preserveRead } from "./thread";
+  import { preserveRead, sortConversations } from "./thread";
 
   let {
     conversationId,
@@ -151,14 +151,17 @@
     const merged = previous ? preserveRead(next, previous) : next;
     const delta = previous ? merged.unread - previous.unread : merged.unread;
     const unreadTotal = Math.max(0, list.unread_total + delta);
-    list = {
-      ...list,
-      unread_total: unreadTotal,
-      conversations: previous
+    const conversations = sortConversations(
+      previous
         ? list.conversations.map((item) =>
             item.id === next.id ? merged : item,
           )
         : [merged, ...list.conversations],
+    );
+    list = {
+      ...list,
+      unread_total: unreadTotal,
+      conversations,
     };
     onunread?.(unreadTotal);
   }
@@ -184,87 +187,100 @@
     </AccessDenied>
   </section>
 {:else}
-  <div class="page-parts messages-page">
-    {#if conversationId === null}
-      <section class="page-column messages-list" aria-label="Conversations">
-        {#if messageState.search.open}
-          <SearchPane
-            session={messageState}
-            conversations={list?.conversations ?? []}
-            {snapshot}
-            activeConversation={selected ?? null}
-            onselect={(targetConversationId) => {
-              messageState.search.openedFromSearch = true;
-              onvisit(`/messages/${targetConversationId}`);
-            }}
-            onclose={() => {
-              messageState.search.open = false;
-            }}
-          />
-        {:else}
+  <div
+    class={[
+      "page-parts",
+      "messages-page",
+      {
+        "has-thread": conversationId !== null,
+        "has-search": messageState.search.open,
+      },
+    ]}
+  >
+    <section class="page-column messages-list" aria-label="Conversations">
+      {#if messageState.search.open}
+        <SearchPane
+          session={messageState}
+          conversations={list?.conversations ?? []}
+          {snapshot}
+          activeConversation={selected ?? null}
+          onselect={(targetConversationId) => {
+            messageState.search.openedFromSearch = true;
+            onvisit(`/messages/${targetConversationId}`);
+          }}
+          onclose={() => {
+            messageState.search.open = false;
+          }}
+        />
+      {:else}
+        {#if conversationId === null}
           <h1 id="page-heading" tabindex="-1">Messages</h1>
-          {#if error}<p class="field-error" role="alert">{error}</p>
-            <Button onclick={() => refresh.requestPriority("all")}>
-              Reload conversations
-            </Button>{/if}
-          {#if !list}
-            {#if !error}<p class="action-status" role="status">
-                Loading conversations…
+        {:else}
+          <h2 class="messages-pane-title">Messages</h2>
+        {/if}
+        {#if error}<p class="field-error" role="alert">{error}</p>
+          <Button onclick={() => refresh.requestPriority("all")}>
+            Reload conversations
+          </Button>{/if}
+        {#if !list}
+          {#if !error}<p class="action-status" role="status">
+              Loading conversations…
+            </p>{/if}
+        {:else}
+          {#if list.conversations.length}
+            <ConversationList
+              conversations={list.conversations}
+              activeId={conversationId}
+              {networkName}
+              drafted={(id) => Boolean(messageState.drafts[id]?.text.trim())}
+              {onnavigate}
+            />
+            {#if list.truncated}<p class="metadata">
+                Only the conversations with the newest messages are listed.
               </p>{/if}
           {:else}
-            {#if list.conversations.length}
-              <ConversationList
-                conversations={list.conversations}
-                {networkName}
-                drafted={(id) => Boolean(messageState.drafts[id]?.text.trim())}
-                {onnavigate}
-              />
-              {#if list.truncated}<p class="metadata">
-                  Only the conversations with the newest messages are listed.
-                </p>{/if}
-            {:else}
-              <div class="empty-state">
-                <h2>No conversations yet</h2>
-                <p>
-                  They appear within a minute after a radio is connected. To
-                  write to one radio, open it on the map.
-                </p>
-              </div>
-            {/if}
-            {#if canSend}
-              <NewConversation
-                bind:form={messageState.opening}
-                radios={list.radios}
-                {snapshot}
-                onopened={(next) => {
-                  accept(next);
-                  onvisit(`/messages/${next.id}`);
-                }}
+            <div class="empty-state">
+              <h2>No conversations yet</h2>
+              <p>
+                They appear within a minute after a radio is connected. To write
+                to one radio, open it on the map.
+              </p>
+            </div>
+          {/if}
+          {#if canSend}
+            <NewConversation
+              bind:form={messageState.opening}
+              radios={list.radios}
+              {snapshot}
+              onopened={(next) => {
+                accept(next);
+                onvisit(`/messages/${next.id}`);
+              }}
+              {onexpired}
+            />
+          {/if}
+          {#if isAdmin}
+            <Advanced
+              label="Advanced: stored messages and older packets"
+              bind:open={messageState.decoding.open}
+            >
+              <StorageSettings
+                policies={list.policies}
+                onchanged={() => refresh.requestPriority("all")}
                 {onexpired}
               />
-            {/if}
-            {#if isAdmin}
-              <Advanced
-                label="Advanced: stored messages and older packets"
-                bind:open={messageState.decoding.open}
-              >
-                <StorageSettings
-                  policies={list.policies}
-                  onchanged={() => refresh.requestPriority("all")}
-                  {onexpired}
-                />
-                <DecodingPanel
-                  bind:form={messageState.decoding}
-                  policies={list.policies}
-                  onchanged={() => refresh.requestBackground("all")}
-                  {onexpired}
-                />
-              </Advanced>
-            {/if}
+              <DecodingPanel
+                bind:form={messageState.decoding}
+                policies={list.policies}
+                onchanged={() => refresh.requestBackground("all")}
+                {onexpired}
+              />
+            </Advanced>
           {/if}
         {/if}
-      </section>
-    {:else}
+      {/if}
+    </section>
+    {#if conversationId !== null}
       <section class="page-column messages-thread" aria-label={title}>
         <h1 id="page-heading" class="messages-title" tabindex="-1">
           <bdi>{title}</bdi>
@@ -293,6 +309,13 @@
             {onexpired}
           />
         {/key}
+      </section>
+    {:else}
+      <section class="messages-empty-pane" aria-label="Conversation">
+        <div class="empty-state">
+          <h2>Select a conversation</h2>
+          <p>Choose a channel or direct conversation from the list.</p>
+        </div>
       </section>
     {/if}
   </div>

@@ -131,6 +131,7 @@
   let ruleDrafts = $state<RuleDrafts>({});
   let messageSession = $state<MessageSessionHolder>({ current: null });
   let unreadMessages = $state(0);
+  let wideViewport = $state(matchMedia("(min-width: 48rem)").matches);
   let analysis = $state<AnalysisSession>(newSession());
   /** What an answer suggested as a rule. The rule builder takes it once. */
   let ruleSuggestion = $state.raw<RuleSuggestion | null>(null);
@@ -242,6 +243,8 @@
       };
     }
     if (canObserve && path === fleetOrigin?.target) return fleetOrigin.back;
+    // On wide screens the conversation list stays visible beside the open thread.
+    if (route === "messages" && wideViewport) return null;
     const target = backFrom(path);
     if (!target) return null;
     // An open item leads to its list, not to itself.
@@ -639,6 +642,12 @@
       if (event.key === BASEMAP_STORAGE_KEY || event.key === null)
         basemap = readBasemap();
     };
+    const wideQuery = matchMedia("(min-width: 48rem)");
+    wideViewport = wideQuery.matches;
+    const onWideChange = (event: MediaQueryListEvent): void => {
+      wideViewport = event.matches;
+    };
+    wideQuery.addEventListener("change", onWideChange);
     const stopUnreadRefresh = onRefreshRequested(() => {
       if (canReadMessages && route !== "messages")
         unreadRefresh.requestPriority("unread");
@@ -646,6 +655,7 @@
     window.addEventListener("popstate", pop);
     window.addEventListener("storage", storage);
     return () => {
+      wideQuery.removeEventListener("change", onWideChange);
       window.removeEventListener("popstate", pop);
       window.removeEventListener("storage", storage);
       stopUnreadRefresh();
