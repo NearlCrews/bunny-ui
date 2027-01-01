@@ -2,6 +2,31 @@
 
 What changed for people who run BunnyUI. Each version has container images on the [releases page](https://github.com/NearlCrews/bunny-ui/releases), except 0.1.0. To update, follow the [Docker deployment guide](deploy/README.md).
 
+## Unreleased
+
+### Messages
+
+- **Threads.** Select **Reply chains** in a conversation to follow one exchange. Each reply shows the message it answers, and selecting that quote takes you there and back.
+- **Search.** Search the saved text of every conversation or of one, and narrow it by sender and date. Open a match in its conversation and step through the others with **Prev** and **Next**. The search runs on your server.
+- **Catch up.** The menu shows how many messages are unread. A conversation opens at the first one, **For you** lists direct messages and replies to you, and **Next unread** and **Mark all read** do the rest.
+- **Writing.** The text field grows with your message, keeps a draft for each conversation, and shows how much room is left before the limit of the radio. **+** adds emoji, quick replies, and mentions.
+- **Reactions and actions.** React, reply, copy, and details are on every message. Equal reactions are counted together, with the names of who sent them.
+- **After you send.** Each message says what BunnyUI saw happen: waiting, handed to the radio, sent, or delivered. If it was not sent, the message says why and what you can do next.
+
+### Saved messages
+
+- BunnyUI now saves the text of channel messages by default. When you update, this turns on for every channel for which nobody made a choice. Older text is not added. Select **Stop saving messages** in a channel to turn it off.
+- Choose how long message text is kept under **Settings → Saved messages**. The default stays at 30 days, and the longest time is 90 days.
+
+### Fixed
+
+- The Meshtastic app no longer reports a public key mismatch for your own radio when it connects through BunnyUI.
+- What you open under a message, such as its details, scrolls into view.
+
+### Updating
+
+The first start updates the database. Make a backup before you update, because an earlier version cannot use the updated database.
+
 ## 0.1.6 (2026-12-31)
 
 ### On the map

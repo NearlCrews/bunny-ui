@@ -1,4 +1,3 @@
-import { mkdirSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import type {
   Conversation,
@@ -15,7 +14,7 @@ import {
   ridge,
   valley,
 } from "./messages-mock";
-import { expectAccessible } from "./page-checks";
+import { captureReference, expectAccessible } from "./page-checks";
 import {
   backLink,
   controlEvents,
@@ -24,7 +23,6 @@ import {
 } from "./workspace-controls";
 
 const signIn = renewedSignIn();
-const SHOTS_DIR = "/tmp/opencode/messages-w2-shots";
 
 test.beforeAll(async ({ request }) => {
   await signInFixture(request);
@@ -851,7 +849,6 @@ test("loads refused message via Edit and send again and warns before Send again 
 test("renders desktop side-by-side split at 1440 px and 768 px, single-pane full-height sheet at 320 px, in light and dark themes with reduced motion and axe", async ({
   page,
 }) => {
-  mkdirSync(SHOTS_DIR, { recursive: true });
   const service = new MessageService();
   const [channelConv, directConv] = service.list.conversations;
   if (!channelConv || !directConv) throw new Error("Missing conversations");
@@ -950,7 +947,12 @@ test("renders desktop side-by-side split at 1440 px and 768 px, single-pane full
     if (!listBox || !threadBox) throw new Error("Expected both split panes");
     expect(listBox.x + listBox.width).toBeLessThanOrEqual(threadBox.x + 1);
     await expectAccessible(page);
-    await page.screenshot({ path: `${SHOTS_DIR}/desk-1440-${scheme}.png` });
+    await captureReference(
+      page,
+      "messages-reference",
+      `desk-1440-${scheme}`,
+      false,
+    );
 
     // Delivery view at 1440 px with normally delivered own message Details open.
     await page.getByRole("link", { name: /Fictional Ridge/ }).click();
@@ -964,14 +966,24 @@ test("renders desktop side-by-side split at 1440 px and 768 px, single-pane full
       delivered.getByRole("region", { name: "Message details" }),
     ).toContainText("Confirmed by Fictional Ridge");
     await expectAccessible(page);
-    await page.screenshot({ path: `${SHOTS_DIR}/delivery-1440-${scheme}.png` });
+    await captureReference(
+      page,
+      "messages-reference",
+      `delivery-1440-${scheme}`,
+      false,
+    );
 
     // Tablet 768 px: split layout holds without clipping or horizontal scroll.
     await page.setViewportSize({ width: 768, height: 900 });
     await expect(page.locator(".messages-list")).toBeVisible();
     await expect(page.locator(".messages-thread")).toBeVisible();
     await expectAccessible(page);
-    await page.screenshot({ path: `${SHOTS_DIR}/tablet-768-${scheme}.png` });
+    await captureReference(
+      page,
+      "messages-reference",
+      `tablet-768-${scheme}`,
+      false,
+    );
 
     // Phone 320 px: single pane, full-height sheet, Search this conversation header, Back link returns to list.
     await page.setViewportSize({ width: 320, height: 700 });
@@ -979,16 +991,22 @@ test("renders desktop side-by-side split at 1440 px and 768 px, single-pane full
     await expect(page.locator(".messages-list")).toBeHidden();
     await expect(backLink(page)).toHaveText("Messages");
     await expectAccessible(page);
-    await page.screenshot({
-      path: `${SHOTS_DIR}/phone-320-thread-${scheme}.png`,
-    });
+    await captureReference(
+      page,
+      "messages-reference",
+      `phone-320-thread-${scheme}`,
+      false,
+    );
 
     await backLink(page).click();
     await expect(page.locator(".messages-list")).toBeVisible();
     await expect(page.locator(".app-panel")).toHaveClass(/app-panel-tall/);
     await expectAccessible(page);
-    await page.screenshot({
-      path: `${SHOTS_DIR}/phone-320-list-${scheme}.png`,
-    });
+    await captureReference(
+      page,
+      "messages-reference",
+      `phone-320-list-${scheme}`,
+      false,
+    );
   }
 });
