@@ -177,7 +177,7 @@ test("jumps from an unloaded reply quote via around, keeps position across live 
   ).toHaveCount(0);
 });
 
-test("filters a busy channel to one reply chain via Reply chains menu or Follow chip and returns to All", async ({
+test("shows one exchange from the answered message, and returns with Show all or Escape", async ({
   page,
 }) => {
   await stopLiveUpdates(page);
@@ -224,44 +224,47 @@ test("filters a busy channel to one reply chain via Reply chains menu or Follow 
 
   await openChannel(page);
 
-  const chainsToggle = page.getByRole("button", { name: "Reply chains (2)" });
-  await expect(chainsToggle).toBeVisible();
-  await chainsToggle.click();
-
-  const menu = page.locator(".chain-menu");
-  await expect(menu).toContainText("Fictional Ridge: North ridge repeater…");
-  await expect(menu).toContainText("Fictional Valley: Footbridge planks at…");
-  await expect(menu).toContainText("Linked by single Meshtastic reply IDs.");
-  await expect(menu).toContainText("Showing chains in loaded messages.");
-
-  // Escape closes menu and restores focus to Reply chains toggle.
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await expect(chainsToggle).toBeFocused();
-
-  // Follow chip on chain root filters the visible messages.
-  const followChip = page
+  // Only an answered message that is loaded offers its exchange.
+  await expect(page.locator(".chain-link-btn")).toHaveCount(1);
+  const replies = page
     .locator("#msg-message-51")
-    .getByRole("button", { name: "Follow 2 replies" });
-  await expect(followChip).toBeVisible();
-  await followChip.click();
+    .getByRole("button", { name: "2 replies" });
+  await replies.click();
 
-  await expect(page.locator(".chain-banner")).toContainText(
-    "Linked by single Meshtastic reply IDs. Full channel order is unchanged.",
+  const banner = page.locator(".chain-banner");
+  await expect(banner).toContainText(
+    "Fictional Ridge: North ridge repeater… (3 messages)",
   );
-  await expect(page.locator("#msg-message-51")).toBeVisible();
-  await expect(page.locator("#msg-message-52")).toBeVisible();
-  await expect(page.locator("#msg-message-54")).toBeVisible();
-  await expect(page.locator("#msg-message-53")).toHaveCount(0);
-  await expect(page.locator("#msg-message-55")).toHaveCount(0);
+  await expect(banner).toContainText("Only loaded messages are shown.");
+  for (const shown of [51, 52, 54])
+    await expect(page.locator(`#msg-message-${shown}`)).toBeVisible();
+  for (const hidden of [53, 55])
+    await expect(page.locator(`#msg-message-${hidden}`)).toHaveCount(0);
 
   const showAll = page.getByRole("button", { name: "Show all", exact: true });
   await expect(showAll).toBeFocused();
   await showAll.click();
-
   await expect(page.locator("#msg-message-53")).toBeVisible();
   await expect(page.locator("#msg-message-55")).toBeVisible();
-  await expect(chainsToggle).toBeFocused();
+  await expect(replies).toBeFocused();
+  await expect(replies).toBeInViewport();
+
+  // An open menu takes the first Escape, and the exchange the next one.
+  await page.keyboard.press("Enter");
+  await expect(showAll).toBeFocused();
+  const more = page.getByRole("button", {
+    name: "Insert emoji, quick reply, or mention",
+  });
+  await more.click();
+  await page.keyboard.press("Escape");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(banner).toBeVisible();
+  // The tip of a button under the pointer takes Escape as well.
+  await page.mouse.move(0, 0);
+  await showAll.focus();
+  await page.keyboard.press("Escape");
+  await expect(banner).toHaveCount(0);
+  await expect(replies).toBeFocused();
 });
 
 test("searches via POST body privately, filters, pages, highlights safely, and steps Prev and Next across two conversations including own messages", async ({
@@ -485,7 +488,7 @@ test("searches via POST body privately, filters, pages, highlights safely, and s
   ).toHaveAttribute("aria-pressed", "true");
 });
 
-test("keeps hidden messages unread while a reply chain is focused and returns to the chain's last message on Show all", async ({
+test("keeps hidden messages unread while one exchange is shown, and returns to the answered message", async ({
   page,
 }) => {
   await controlEvents(page);
@@ -519,13 +522,8 @@ test("keeps hidden messages unread while a reply chain is focused and returns to
   service.writes.length = 0;
 
   // Focus the mid-history chain (only 2 messages visible, so filtered bottom is on screen).
-  const chainsToggle = page.getByRole("button", { name: "Reply chains (1)" });
-  await chainsToggle.click();
-  await page
-    .locator(".chain-menu-item", {
-      hasText: "Fictional Ridge: Mid-history chain root…",
-    })
-    .click();
+  const reply = page.getByRole("button", { name: "1 reply", exact: true });
+  await reply.click();
   await expect(page.locator("#msg-message-20")).toBeVisible();
   await expect(page.locator("#msg-message-22")).toBeVisible();
   await expect(page.locator("#msg-message-50")).toHaveCount(0);
@@ -543,14 +541,14 @@ test("keeps hidden messages unread while a reply chain is focused and returns to
     0,
   );
 
-  // Show all restores the full list positioned at the chain's last message (message-22), not at the top.
+  // Show all restores the full list at the answered message, not at the top or the end.
   await page.getByRole("button", { name: "Show all", exact: true }).click();
-  await expect(chainsToggle).toBeFocused();
+  await expect(reply).toBeFocused();
   await expect(page.locator("#msg-message-51")).toBeAttached();
 
   const positions = await page.evaluate(() => {
     const scroll = document.querySelector<HTMLElement>(".messages-scroll");
-    const last = document.getElementById("msg-message-22");
+    const last = document.getElementById("msg-message-20");
     if (!scroll || !last) return null;
     const sRect = scroll.getBoundingClientRect();
     const lRect = last.getBoundingClientRect();

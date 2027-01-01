@@ -1,4 +1,4 @@
-/* Reply chains, interactive reply quotes, and message search styles. */
+/* Exchanges, interactive reply quotes, and message search styles. */
 .messages-list-head,
 .messages-search-head,
 .thread-strip,
@@ -90,8 +90,7 @@
   border-radius: var(--radius-control);
   background: var(--color-background-inset);
 }
-.chain-link-btn,
-.chain-pill {
+.chain-link-btn {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -112,7 +111,6 @@
   background: var(--color-selection-surface);
 }
 .thread-top-strips,
-.chain-banner-text,
 .messages-search {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -122,59 +120,14 @@
 .thread-top-strips {
   gap: var(--space-2);
 }
-.chain-banner-text {
-  gap: var(--space-1);
-}
 .messages-search-form {
   gap: var(--space-3);
 }
-.chain-bar-wrap {
-  position: relative;
-  min-inline-size: 0;
-}
-.chain-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-inline-size: 0;
-  max-inline-size: 100%;
-}
-.chain-pill-quick {
-  display: none;
-  min-inline-size: 0;
-  flex: 0 1 auto;
-  overflow: hidden;
-}
-.chain-pill-label,
-.chain-menu-label,
 .search-hit-reply {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chain-menu-label {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-}
-@media (min-width: 48rem) {
-  .chain-pill-quick {
-    display: inline-flex;
-  }
-}
-.chain-menu {
-  position: absolute;
-  z-index: var(--layer-popover);
-  inset-block-start: calc(100% + var(--space-1));
-  inset-inline: 0;
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border: 1px solid var(--color-border-control);
-  border-radius: var(--radius-panel);
-  background: var(--color-background-surface);
-  box-shadow: var(--shadow-raised);
-}
-.chain-menu-list,
 .search-results {
   display: grid;
   gap: var(--space-2);
@@ -182,12 +135,6 @@
   padding: 0;
   list-style: none;
 }
-.chain-menu-list {
-  gap: var(--space-1);
-  max-block-size: 14rem;
-  overflow-y: auto;
-}
-.chain-menu-item,
 .search-scope-btn {
   min-block-size: var(--size-controlTouch);
   padding: var(--space-1) var(--space-2);
@@ -197,13 +144,6 @@
   color: var(--color-text-primary);
   font-size: var(--typography-role-caption-size);
   cursor: pointer;
-}
-.chain-menu-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  inline-size: 100%;
-  text-align: start;
 }
 .search-scope {
   display: grid;
@@ -261,8 +201,6 @@
   background: var(--color-selection-surface);
   font-size: var(--typography-role-caption-size);
 }
-.chain-pill.is-active,
-.chain-menu-item.is-active,
 .search-scope-btn.is-active,
 .search-hit.is-selected {
   border-color: var(--color-selection-indicator);
@@ -271,8 +209,6 @@
 }
 .reply-quote-btn:hover:not(:disabled),
 .chain-link-btn:hover,
-.chain-pill:hover,
-.chain-menu-item:hover,
 .search-scope-btn:hover,
 .search-hit:hover {
   background: var(--color-background-hover);
@@ -281,8 +217,6 @@
   .reply-quote-btn,
   .reply-quote-unreceived,
   .chain-link-btn,
-  .chain-pill,
-  .chain-menu,
   .thread-strip,
   .search-hit,
   .search-scope-btn.is-active {

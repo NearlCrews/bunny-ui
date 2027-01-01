@@ -2,9 +2,8 @@
   import { tick, untrack } from "svelte";
   import { pluralize } from "../../shared/format";
   import Button from "../../ui/Button.svelte";
-  import { indexChains, type ReplyChain } from "./chains";
-  import { onEscape } from "./labels";
-  import MessageIcon from "./MessageIcon.svelte";
+  import { findExchanges, openingWords } from "./chains";
+  import { nodeName, textLabel } from "./labels";
   import type { SearchBridge, ThreadStore } from "./thread-store-types";
   import { useThreadView } from "./thread-view.svelte";
 
@@ -16,29 +15,18 @@
     searchBridge?: SearchBridge;
   } = $props();
 
-  const menuId = $props.id();
   const threadView = useThreadView();
-  let menuOpen = $state(false);
-  let menuWrap = $state<HTMLDivElement>();
-  let toggleBtn = $state<HTMLButtonElement>();
   let handledJump = 0;
 
-  const chainIndex = $derived(indexChains(store.shown));
-  const chains = $derived(chainIndex.chains);
-  const busiest = $derived(chains[0] ?? null);
-  const activeChain = $derived(
-    threadView?.activeChainId
-      ? (chainIndex.byRoot.get(threadView.activeChainId) ?? null)
-      : null,
+  const exchange = $derived(
+    findExchanges(store.shown).get(threadView?.activeChainId ?? ""),
   );
-  const partialHistory = $derived(
-    Boolean(store.state?.before || store.state?.after),
+  const first = $derived(
+    exchange?.find((message) => message.id === threadView?.activeChainId),
   );
 
   $effect(() => {
-    if (threadView?.activeChainId && !activeChain) {
-      threadView.setChain(null);
-    }
+    if (threadView?.activeChainId && !exchange) threadView.setChain(null);
   });
 
   $effect(() => {
@@ -62,57 +50,31 @@
     });
   });
 
-  $effect(() => {
-    if (!menuOpen) return;
-    const onPointerDown = (event: PointerEvent): void => {
-      if (
-        menuWrap &&
-        event.target instanceof Node &&
-        !menuWrap.contains(event.target)
-      ) {
-        menuOpen = false;
-      }
-    };
-    const onKeyDown = onEscape(() => closeMenu(true));
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  });
-
-  function closeMenu(refocus = false): void {
-    menuOpen = false;
-    if (refocus) void tick().then(() => toggleBtn?.focus());
-  }
-
-  function selectChain(chain: ReplyChain): void {
-    if (!threadView) return;
-    threadView.setChain(chain.rootId);
-    menuOpen = false;
-    store.setStatus(`Following reply chain: ${chain.label}.`);
-    void tick().then(() => {
-      document.getElementById("messages-chain-show-all")?.focus();
-    });
-  }
-
-  function showAll(focusToggle = false): void {
-    if (!threadView) return;
-    const lastMessageId = activeChain?.messages.at(-1)?.id ?? null;
-    threadView.setChain(null);
-    menuOpen = false;
+  /** Go back to the whole conversation, at the button that opened the exchange. */
+  async function showAll(): Promise<void> {
+    const id = threadView?.activeChainId;
+    threadView?.setChain(null);
     store.setStatus("Showing all messages.");
-    void tick().then(() => {
-      if (lastMessageId) {
-        const element = document.getElementById(`msg-${lastMessageId}`);
-        if (element) {
-          store.noteMoved();
-          element.scrollIntoView({ behavior: "auto", block: "center" });
-        }
-      }
-      if (focusToggle) toggleBtn?.focus({ preventScroll: true });
-    });
+    await tick();
+    store.noteMoved();
+    const opener = document.getElementById(`replies-${id}`);
+    opener?.scrollIntoView({ block: "center" });
+    opener?.focus({ preventScroll: true });
+  }
+
+  function pressKey(event: KeyboardEvent): void {
+    // A field, a menu, or a dialog takes Escape first.
+    if (
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      !exchange ||
+      document.querySelector("dialog[open]") ||
+      (event.target instanceof Element &&
+        event.target.closest("input, textarea, select"))
+    )
+      return;
+    event.preventDefault();
+    void showAll();
   }
 
   async function returnToReply(): Promise<void> {
@@ -124,131 +86,48 @@
   }
 </script>
 
-{#if searchBridge || chains.length > 0 || threadView?.returnFromId}
+<svelte:document onkeydown={pressKey} />
+
+{#if searchBridge?.active || exchange || threadView?.returnFromId}
   <div class="thread-top-strips">
-    {#if searchBridge}
-      {#if searchBridge.active}
-        <div class="thread-strip search-match-bar">
-          <p class="search-match-label">{searchBridge.matchLabel}</p>
-          <div class="search-match-actions">
-            <Button
-              variant="quiet"
-              disabled={!searchBridge.canStepPrev}
-              onclick={() => searchBridge.stepPrev()}
-            >
-              Prev
-            </Button>
-            <Button
-              variant="quiet"
-              disabled={!searchBridge.canStepNext}
-              onclick={() => searchBridge.stepNext()}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
-      {/if}
-    {/if}
-
-    {#if chains.length > 0 && threadView}
-      <div bind:this={menuWrap} class="chain-bar-wrap">
-        <div class="chain-bar" role="group" aria-label="Reply chains">
-          <button
-            type="button"
-            class={["chain-pill", { "is-active": !activeChain }]}
-            aria-pressed={!activeChain}
-            onclick={() => showAll()}
+    {#if searchBridge?.active}
+      <div class="thread-strip search-match-bar">
+        <p class="search-match-label">{searchBridge.matchLabel}</p>
+        <div class="search-match-actions">
+          <Button
+            variant="quiet"
+            disabled={!searchBridge.canStepPrev}
+            onclick={() => searchBridge.stepPrev()}
           >
-            All ({store.shown.length})
-          </button>
-
-          {#if busiest}
-            <button
-              type="button"
-              class={[
-                "chain-pill chain-pill-quick",
-                { "is-active": activeChain?.rootId === busiest.rootId },
-              ]}
-              aria-pressed={activeChain?.rootId === busiest.rootId}
-              onclick={() =>
-                activeChain?.rootId === busiest.rootId
-                  ? showAll()
-                  : selectChain(busiest)}
-            >
-              <MessageIcon name="reply" size="small" />
-              <span class="chain-pill-label"><bdi>{busiest.label}</bdi></span>
-              <span>({busiest.messages.length})</span>
-            </button>
-          {/if}
-
-          <button
-            bind:this={toggleBtn}
-            id="messages-chains-toggle"
-            type="button"
-            class={["chain-pill", { "is-active": menuOpen }]}
-            aria-expanded={menuOpen}
-            aria-controls={`${menuId}-menu`}
-            onclick={() => (menuOpen = !menuOpen)}
+            Prev
+          </Button>
+          <Button
+            variant="quiet"
+            disabled={!searchBridge.canStepNext}
+            onclick={() => searchBridge.stepNext()}
           >
-            <MessageIcon name="reply" size="small" />
-            <span>Reply chains ({chains.length})</span>
-          </button>
+            Next
+          </Button>
         </div>
-
-        {#if menuOpen}
-          <div id={`${menuId}-menu`} class="chain-menu" data-floating-layer>
-            <ul class="chain-menu-list">
-              {#each chains as chain (chain.rootId)}
-                <li>
-                  <button
-                    type="button"
-                    class={[
-                      "chain-menu-item",
-                      { "is-active": activeChain?.rootId === chain.rootId },
-                    ]}
-                    aria-current={activeChain?.rootId === chain.rootId
-                      ? "true"
-                      : undefined}
-                    onclick={() => selectChain(chain)}
-                  >
-                    <MessageIcon name="reply" size="small" />
-                    <span class="chain-menu-label">
-                      <bdi>{chain.label}</bdi>
-                    </span>
-                    <span class="metadata">({chain.messages.length})</span>
-                  </button>
-                </li>
-              {/each}
-            </ul>
-            <p class="metadata chain-menu-note">
-              Linked by single Meshtastic reply IDs.{partialHistory
-                ? " Showing chains in loaded messages."
-                : ""}
-            </p>
-          </div>
-        {/if}
       </div>
     {/if}
 
-    {#if activeChain}
+    {#if exchange && first}
       <div class="thread-strip chain-banner">
-        <div class="chain-banner-text">
+        <div>
           <p class="chain-banner-title">
-            <bdi>{activeChain.label}</bdi>
-            ({pluralize(activeChain.messages.length, "message")})
+            <bdi>
+              {nodeName(first.sender)}: {openingWords(
+                first.text ?? textLabel(first),
+              )}
+            </bdi>
+            ({pluralize(exchange.length, "message")})
           </p>
-          <p class="metadata chain-banner-note">
-            Linked by single Meshtastic reply IDs. Full channel order is
-            unchanged.{partialHistory
-              ? " Showing chains in loaded messages."
-              : ""}
-          </p>
+          {#if store.state?.before || store.state?.after}
+            <p class="metadata">Only loaded messages are shown.</p>
+          {/if}
         </div>
-        <Button
-          id="messages-chain-show-all"
-          variant="quiet"
-          onclick={() => showAll(true)}
-        >
+        <Button id="messages-show-all" variant="quiet" onclick={showAll}>
           Show all
         </Button>
       </div>

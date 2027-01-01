@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import { pluralize } from "../../shared/format";
   import type { Message } from "../../shared/messages-api";
-  import { indexChains } from "./chains";
+  import { findExchanges } from "./chains";
   import MessageIcon from "./MessageIcon.svelte";
   import type { ThreadStore } from "./thread-store-types";
   import { useThreadView } from "./thread-view.svelte";
@@ -16,26 +16,29 @@
   } = $props();
 
   const threadView = useThreadView();
-  const chain = $derived(
-    store ? indexChains(store.shown).byAnchor.get(message.id) : undefined,
-  );
-  const visible = $derived(
-    Boolean(chain && threadView && threadView.activeChainId !== chain.rootId),
+  const replies = $derived(
+    store && !threadView?.activeChainId
+      ? (findExchanges(store.shown).get(message.id)?.length ?? 1) - 1
+      : 0,
   );
 
-  function follow(): void {
-    if (!chain || !threadView || !store) return;
-    threadView.setChain(chain.rootId);
-    store.setStatus(`Following reply chain: ${chain.label}.`);
-    void tick().then(() => {
-      document.getElementById("messages-chain-show-all")?.focus();
-    });
+  function show(): void {
+    threadView?.setChain(message.id);
+    store?.setStatus("Showing only this exchange.");
+    void tick().then(() =>
+      document.getElementById("messages-show-all")?.focus(),
+    );
   }
 </script>
 
-{#if visible && chain}
-  <button type="button" class="chain-link-btn" onclick={follow}>
+{#if replies}
+  <button
+    id={`replies-${message.id}`}
+    type="button"
+    class="chain-link-btn"
+    onclick={show}
+  >
     <MessageIcon name="reply" size="small" />
-    <span>Follow {pluralize(chain.replyCount, "reply", "replies")}</span>
+    {pluralize(replies, "reply", "replies")}
   </button>
 {/if}
