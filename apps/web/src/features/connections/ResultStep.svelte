@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { directSourcesApi } from "../../shared/direct-sources-api";
   import { restoreFocusToHeading } from "../../shared/focus";
+  import { type PollResult, startPolling } from "../../shared/poll";
   import { sourcesApi } from "../../shared/sources-api";
   import { PUBLIC_SERVER } from "./regions";
   import { ADD, BY_HAND, condition, heard } from "./words";
@@ -77,9 +78,8 @@
   onMount(() => {
     const controller = new AbortController();
     const began = performance.now();
-    let timer: ReturnType<typeof setTimeout> | undefined;
 
-    async function poll(): Promise<void> {
+    async function poll(): Promise<PollResult> {
       const before = view;
       try {
         const found = await read(controller.signal);
@@ -98,17 +98,17 @@
         )
           view = "late";
       } catch {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) return "done";
         offline = true;
       }
       if (view !== before) await restoreFocusToHeading();
-      if (["waiting", "late", "other"].includes(view))
-        timer = setTimeout(() => void poll(), POLL_MS);
+      if (!["waiting", "late", "other"].includes(view)) return "done";
+      return offline ? "failed" : "again";
     }
-    void poll();
+    const stop = startPolling(poll, POLL_MS);
     return () => {
       controller.abort();
-      clearTimeout(timer);
+      stop();
     };
   });
 </script>

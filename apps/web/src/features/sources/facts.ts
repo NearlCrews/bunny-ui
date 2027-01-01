@@ -13,8 +13,10 @@ export interface FactGroup {
 
 type Health = SourceItem["source"]["health"];
 
-const count = (value: number | null | undefined, missing = "0"): string =>
-  value == null ? missing : value.toLocaleString("en-US");
+const count = (
+  value: number | null | undefined,
+  missing = "Not reported",
+): string => (value == null ? missing : value.toLocaleString("en-US"));
 const seconds = (value: number | null | undefined): string =>
   value == null
     ? "Not measured"
@@ -66,7 +68,12 @@ const delivery = (health: Health, received: string): FactGroup => ({
     ["Dropped since the last connection", count(health?.dropped)],
     ["Lost since it was added", count(health?.recorded_loss)],
     ["Waiting to be stored", count(health?.spool_records)],
-    ["Connected again", `${count(health?.reconnects)} times`],
+    [
+      "Connected again",
+      health?.reconnects == null
+        ? count(null)
+        : `${count(health.reconnects)} times`,
+    ],
   ],
 });
 
@@ -221,11 +228,8 @@ export function sourceFacts(
       title: "Reports that do not count as live",
       facts: [
         ...reasons,
-        [
-          "The same settings again",
-          count(health?.snapshot_suppressed, "Not reported"),
-        ],
-        ["Empty settings", count(health?.unusable_snapshots, "Not reported")],
+        ["The same settings again", count(health?.snapshot_suppressed)],
+        ["Empty settings", count(health?.unusable_snapshots)],
         ["Last check began", time(health?.probe_started_at)],
         ["Last check took", seconds(health?.probe_duration_seconds)],
       ],

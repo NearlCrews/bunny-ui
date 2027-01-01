@@ -138,14 +138,22 @@
     return errorMessage(failure);
   }
 
+  let availabilityReads = 0;
   async function loadAvailability(signal?: AbortSignal): Promise<void> {
+    const read = ++availabilityReads;
     try {
       const next = await analysisApi.availability(signal);
-      if (disposed) return;
+      if (disposed || read !== availabilityReads) return;
       availability = next;
       availabilityError = "";
     } catch (failure) {
-      if (disposed || signal?.aborted || isPermissionDenied(failure)) return;
+      if (
+        disposed ||
+        signal?.aborted ||
+        read !== availabilityReads ||
+        isPermissionDenied(failure)
+      )
+        return;
       availabilityError = failed(failure);
     }
   }

@@ -165,7 +165,7 @@ function radioDashes(
   return ["step", width, ...steps.flat().slice(1)] as ExpressionSpecification;
 }
 
-/** The width and the dashes of a line both follow the last whole zoom, so they agree. */
+/** The width grows with the zoom. The dashes change only at whole zooms, for the width there. */
 function mapLineDash(owner: LineOwner): ExpressionSpecification {
   const dash = (radio: ExpressionSpecification): ExpressionSpecification => [
     "case",

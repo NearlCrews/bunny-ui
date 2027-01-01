@@ -19,7 +19,7 @@
   aria-label={name}
   checked={rule.status === "enabled"}
   aria-busy={pending === rule.id || undefined}
-  disabled={pending !== "" && pending !== rule.id}
+  disabled={pending !== ""}
   onchange={({ currentTarget }) => {
     const on = currentTarget.checked;
     currentTarget.checked = !on;

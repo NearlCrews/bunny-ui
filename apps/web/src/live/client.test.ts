@@ -114,6 +114,39 @@ describe("refresh reasons", () => {
     expect(postMessage).not.toHaveBeenCalled();
   });
 
+  it("reads by itself when the shared worker cannot start", async () => {
+    let fail: (() => void) | undefined;
+    let started = 0;
+    stubBrowser(
+      class {
+        port = { postMessage: vi.fn(), start: vi.fn(), close: vi.fn() };
+        constructor() {
+          started += 1;
+        }
+        set onerror(handler: () => void) {
+          fail = handler;
+        }
+      },
+    );
+    const read = vi
+      .fn<typeof fetch>()
+      .mockImplementation(() => Promise.resolve(Response.json({ cursor: 7 })));
+    vi.stubGlobal("fetch", read);
+    const messages: StreamMessage[] = [];
+    const stream = connectMeshStream((message) => messages.push(message));
+    try {
+      fail?.();
+      await vi.waitFor(() =>
+        expect(messages.at(-1)).toMatchObject({ type: "snapshot" }),
+      );
+      stream.refresh();
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+      expect(started).toBe(1);
+    } finally {
+      stream.close();
+    }
+  });
+
   it("does not overlap direct reads and aborts the active one on close", () => {
     stubBrowser(undefined);
     const signals: Array<AbortSignal | null | undefined> = [];

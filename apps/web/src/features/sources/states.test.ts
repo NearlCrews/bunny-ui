@@ -310,3 +310,16 @@ describe("what the server refuses", () => {
     expect(sourceError(refused(422, "constructor"))).toBe("Server words.");
   });
 });
+
+it("does not show a count of zero that the connection did not report", () => {
+  const counts = (health?: Partial<SourceHealth>) =>
+    Object.fromEntries(
+      sourceFacts(radio(health), "").find(({ title }) => title === "Counts")
+        ?.facts ?? [],
+    );
+  expect(counts({ received: 0 })).toMatchObject({
+    "Reports received": "0",
+    Decoded: "Not reported",
+    "Connected again": "Not reported",
+  });
+});

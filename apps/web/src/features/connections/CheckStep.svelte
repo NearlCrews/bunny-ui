@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { ApiError, errorMessage } from "../../shared/api";
   import { restoreFocusToHeading } from "../../shared/focus";
+  import { type PollResult, startPolling } from "../../shared/poll";
   import {
     type RadioAddressInput,
     type RadioCheck,
@@ -40,7 +41,6 @@
   let busy = $state(false);
   let name = $state("");
   const mesh = new MeshChoice();
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   /** Grows with each change by the person, so an older answer cannot undo it. */
   let changes = 0;
@@ -91,28 +91,28 @@
     if (view !== before && view !== "code") await restoreFocusToHeading();
   }
 
-  async function poll(): Promise<void> {
+  async function poll(): Promise<PollResult> {
     const seen = changes;
     try {
       const next = await radioSetupApi.check(id);
-      if (disposed) return;
+      if (disposed) return "done";
       offline = false;
       if (seen === changes) await show(next);
     } catch (failed: unknown) {
-      if (disposed) return;
+      if (disposed) return "done";
       gone = failed instanceof ApiError && failed.status === 404;
       offline = !gone;
       if (gone) await restoreFocusToHeading();
     }
-    if (offline || ["loading", "waiting", "code"].includes(view))
-      timer = setTimeout(() => void poll(), POLL_MS);
+    if (offline) return "failed";
+    return ["loading", "waiting", "code"].includes(view) ? "again" : "done";
   }
 
   onMount(() => {
-    void poll();
+    const stop = startPolling(poll, POLL_MS);
     return () => {
       disposed = true;
-      clearTimeout(timer);
+      stop();
     };
   });
 

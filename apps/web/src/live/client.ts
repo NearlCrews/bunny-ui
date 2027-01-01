@@ -23,6 +23,7 @@ export function connectMeshStream(
   receive: (message: StreamMessage) => void,
 ): MeshStream {
   let active = true;
+  let workerFailed = false;
   let worker: SharedWorker | null = null;
   let fallback: StreamHub | null = null;
   let unsubscribe: (() => void) | null = null;
@@ -80,7 +81,7 @@ export function connectMeshStream(
 
   function attach(): void {
     if (!active || worker || fallback) return;
-    if (typeof SharedWorker !== "undefined") {
+    if (typeof SharedWorker !== "undefined" && !workerFailed) {
       try {
         worker = new SharedWorker(
           new URL("./events.worker.ts", import.meta.url),
@@ -94,13 +95,11 @@ export function connectMeshStream(
           () => worker?.port.postMessage({ type: "heartbeat" }),
           15_000,
         );
+        // This page then reads by itself, like a browser without shared workers.
         worker.onerror = () => {
+          workerFailed = true;
           release();
-          deliver({
-            type: "state",
-            state: "unavailable",
-            detail: "Live updates could not start. Reload this page.",
-          });
+          attach();
         };
         return;
       } catch {

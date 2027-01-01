@@ -39,6 +39,9 @@ import {
 } from "./scene";
 import { evidenceLayer, hollowArrow, markerLayer } from "./topology-primitives";
 
+/** Names change and radios come and go, so the widths of old names must not stay. */
+const MAX_WIDTHS = 10_000;
+
 /** Measures a name like the library does, letter by letter. */
 function createRuler(font: string): (text: string) => number {
   const context = document.createElement("canvas").getContext("2d");
@@ -52,6 +55,7 @@ function createRuler(font: string): (text: string) => number {
     if (known !== undefined) return known;
     const width =
       context?.measureText(text).width ?? text.length * NAME_SIZE * 0.7;
+    if (widths.size >= MAX_WIDTHS) widths.clear();
     widths.set(text, width);
     return width;
   };
