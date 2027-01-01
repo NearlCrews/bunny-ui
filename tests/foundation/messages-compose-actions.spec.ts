@@ -402,11 +402,15 @@ test("groups reactions with counts, prevents duplicate own reaction, sends custo
   expect(service.sent()).toHaveLength(0);
   const who = first.getByRole("region", { name: "👍 Who reacted" });
   await expect(who).toBeVisible();
+  await expect(
+    who.getByRole("button", { name: "Close who reacted" }),
+  ).toBeFocused();
   await expect(who).toContainText("Fictional radio (you)");
   await expect(who).toContainText("Fictional Valley");
   await expectAccessible(page);
 
   // Custom reaction enforces 16-byte limit and sends valid custom emoji.
+  await first.hover();
   await first.getByRole("button", { name: "React", exact: true }).click();
   await first.getByRole("button", { name: "Any emoji" }).click();
   const customInput = first.getByRole("textbox", {
@@ -534,4 +538,304 @@ test("passes 320 px reflow, light and dark themes, reduced motion, and axe acros
       await pill.click();
     }
   }
+});
+
+test("keeps message boxes and scrollTop still on desktop hover and focus, ignores text selection clicks, and shows own tags", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const service = new MessageService();
+  service.messages[CHANNEL] = [
+    message(1, {
+      at: "2026-12-24T12:01:00Z",
+      text: "First ridge report with enough text to fill the bubble.",
+    }),
+    message(2, {
+      at: "2026-12-24T12:02:00Z",
+      text: "Grouped follow-up from the same sender.",
+    }),
+    message(3, {
+      at: "2026-12-24T12:03:00Z",
+      sender: radio,
+      outgoing: true,
+      origin: "web",
+      verified: true,
+      decoding: {
+        at: "2026-12-24T12:04:00Z",
+        channel_id: "channel-key",
+        key_revision: 2,
+        job_id: "job-own",
+      },
+      text: "Own message confirming bridge status.",
+      receptions: [],
+      delivery: {
+        command_id: "cmd-own-3",
+        source_id: "fictional-radio",
+        state: "delivered",
+        reason: null,
+        changed_at: "2026-12-24T12:03:05Z",
+      },
+    }),
+    message(4, {
+      at: "2026-12-24T12:10:00Z",
+      sender: valley,
+      text: "Valley relay checked in and battery is healthy.",
+    }),
+    message(5, {
+      at: "2026-12-24T12:15:00Z",
+      text: "Another update to ensure the history region scrolls cleanly.",
+    }),
+    message(6, {
+      at: "2026-12-24T12:20:00Z",
+      sender: radio,
+      outgoing: true,
+      origin: "web",
+      text: "OK",
+      receptions: [],
+      delivery: {
+        command_id: "cmd-own-6",
+        source_id: "fictional-radio",
+        state: "sent",
+        reason: null,
+        changed_at: "2026-12-24T12:20:05Z",
+      },
+    }),
+    message(7, {
+      at: "2026-12-24T12:21:00Z",
+      sender: valley,
+      text: "👍",
+      tapback: true,
+      answers_packet: true,
+      reply_to: "message-2",
+    }),
+  ];
+  await openConversation(page, service, CHANNEL);
+
+  // Own message renders its tags (Verified sender, Decoded later).
+  const ownMsg = page
+    .locator(".message")
+    .filter({ hasText: "Own message confirming bridge status." });
+  await expect(ownMsg).toContainText("Verified sender");
+  await expect(ownMsg).toContainText("Decoded later");
+
+  const measure = () =>
+    page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>(".messages-scroll");
+      const items = [...document.querySelectorAll<HTMLElement>(".message")];
+      return {
+        scrollTop: Math.round(scroller?.scrollTop ?? 0),
+        boxes: items.map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            id: el.id,
+            top: Math.round(r.top),
+            height: Math.round(r.height),
+          };
+        }),
+      };
+    });
+
+  const checkNoOverlap = (messageId: string) =>
+    page.evaluate((id) => {
+      const el = document.getElementById(id);
+      if (!el) return { ok: false, reason: "missing" };
+      const bar = el
+        .querySelector<HTMLElement>(".message-actions")
+        ?.getBoundingClientRect();
+      const bubble = el
+        .querySelector<HTMLElement>(".message-bubble")
+        ?.getBoundingClientRect();
+      const time = el
+        .querySelector<HTMLElement>(".message-time")
+        ?.getBoundingClientRect();
+      const rx = el
+        .querySelector<HTMLElement>(".message-rx-bar")
+        ?.getBoundingClientRect();
+      if (!bar || !bubble || !time) return { ok: false, reason: "parts" };
+      const intersects = (a: DOMRect, b: DOMRect) =>
+        a.left < b.right - 1 &&
+        a.right > b.left + 1 &&
+        a.top < b.bottom - 1 &&
+        a.bottom > b.top + 1;
+      if (intersects(bar, bubble)) return { ok: false, reason: "bubble" };
+      if (intersects(bar, time)) return { ok: false, reason: "time" };
+      if (rx && intersects(bar, rx)) return { ok: false, reason: "reactions" };
+      return { ok: true, reason: "" };
+    }, messageId);
+
+  const hoverAtCenter = async (id: string) => {
+    const box = await page.locator(`#${id}`).boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  };
+
+  // Pin scroll at the bottom and verify three visible messages in a row (including final one-word own message).
+  await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>(".messages-scroll");
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  });
+  const bottomBaseline = await measure();
+  expect(bottomBaseline.boxes.length).toBeGreaterThanOrEqual(6);
+  const bottomTargets = ["msg-message-4", "msg-message-5", "msg-message-6"];
+  for (const id of bottomTargets) {
+    await hoverAtCenter(id);
+    expect(await measure()).toEqual(bottomBaseline);
+    expect(await checkNoOverlap(id)).toEqual({ ok: true, reason: "" });
+  }
+  for (const id of bottomTargets) {
+    await page
+      .locator(`#${id}`)
+      .getByRole("button", { name: "React", exact: true })
+      .focus();
+    expect(await measure()).toEqual(bottomBaseline);
+    expect(await checkNoOverlap(id)).toEqual({ ok: true, reason: "" });
+  }
+
+  // Pin scroll at the top and verify three visible messages in a row (received, grouped+reactions, own).
+  await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>(".messages-scroll");
+    if (scroller) scroller.scrollTop = 0;
+  });
+  const topBaseline = await measure();
+  const topTargets = ["msg-message-1", "msg-message-2", "msg-message-3"];
+  for (const id of topTargets) {
+    await hoverAtCenter(id);
+    expect(await measure()).toEqual(topBaseline);
+    expect(await checkNoOverlap(id)).toEqual({ ok: true, reason: "" });
+  }
+  for (const id of topTargets) {
+    await page
+      .locator(`#${id}`)
+      .getByRole("button", { name: "React", exact: true })
+      .focus();
+    expect(await measure()).toEqual(topBaseline);
+    expect(await checkNoOverlap(id)).toEqual({ ok: true, reason: "" });
+  }
+
+  // Selecting text inside a message bubble and clicking must not toggle .is-selected.
+  const firstMsg = page.locator("#msg-message-1");
+  await firstMsg.evaluate((el) => {
+    const textEl = el.querySelector(".message-text");
+    if (!textEl) return;
+    const range = document.createRange();
+    range.selectNodeContents(textEl);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  });
+  await firstMsg.locator(".message-bubble").dispatchEvent("click");
+  await expect(firstMsg).not.toHaveClass(/is-selected/);
+});
+
+test("separates failed own reactions as Not sent so they can be retried, and caps Mention list to 20 radios", async ({
+  page,
+}) => {
+  const service = new MessageService();
+  service.messages[CHANNEL] = [
+    message(1, { text: "Retry reaction target." }),
+    message(2, {
+      sender: valley,
+      text: "👍",
+      tapback: true,
+      answers_packet: true,
+      reply_to: "message-1",
+    }),
+    message(3, {
+      sender: radio,
+      outgoing: true,
+      origin: "web",
+      text: "👍",
+      tapback: true,
+      answers_packet: true,
+      reply_to: "message-1",
+      receptions: [],
+      delivery: {
+        command_id: "cmd-rx-refused",
+        source_id: "fictional-radio",
+        state: "refused",
+        reason: "radio_busy",
+        changed_at: "2026-12-24T12:30:00Z",
+      },
+    }),
+    message(4, {
+      sender: radio,
+      outgoing: true,
+      origin: "web",
+      text: "❤️",
+      tapback: true,
+      answers_packet: true,
+      reply_to: "message-1",
+      receptions: [],
+      delivery: {
+        command_id: "cmd-rx-expired",
+        source_id: "fictional-radio",
+        state: "expired",
+        reason: null,
+        changed_at: "2026-12-24T12:31:00Z",
+      },
+    }),
+  ];
+  // Add 25 extra mesh radios to verify Mention capping while keeping conversation senders first.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "SharedWorker", { value: undefined });
+  });
+  await page.route("**/api/v1/snapshot", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const extras = Array.from({ length: 25 }, (_, i) => ({
+      id: `extra-node-${i + 1}`,
+      protocol: "meshtastic",
+      network_id: "fictional-network",
+      native_id: `!000010${String(i + 1).padStart(2, "0")}`,
+      name: `Extra Relay ${String(i + 1).padStart(2, "0")}`,
+      last_heard: "2026-12-24T12:00:00Z",
+      position: null,
+      telemetry: null,
+      own: false,
+    }));
+    await route.fulfill({
+      response,
+      json: { ...body, nodes: [...(body.nodes ?? []), ...extras] },
+    });
+  });
+
+  await openConversation(page, service, CHANNEL);
+
+  const first = page
+    .locator(".message")
+    .filter({ hasText: "Retry reaction target." });
+
+  // Normal 👍 count is 1 (does not include refused own reaction), and failed attempts show Not sent.
+  const normalPill = first.getByRole("button", { name: "👍, 1 reaction" });
+  await expect(normalPill).toBeVisible();
+  await expect(normalPill.locator(".message-rx-self-dot")).toHaveCount(0);
+  await expect(
+    first.getByRole("button", { name: "👍, not sent" }),
+  ).toContainText("Not sent");
+  await expect(
+    first.getByRole("button", { name: "❤️, not sent" }),
+  ).toContainText("Not sent");
+
+  // Refused 👍 is not marked already sent and can be transmitted again.
+  await first.hover();
+  await first.getByRole("button", { name: "React", exact: true }).click();
+  const thumbsBtn = first.getByRole("button", {
+    name: "Send reaction: Thumbs up",
+  });
+  await expect(thumbsBtn).toHaveAttribute("aria-pressed", "false");
+  await thumbsBtn.click();
+  await expect.poll(() => service.sent().length).toBe(1);
+  expect(service.sent()[0]?.text).toBe("👍");
+
+  // Mention popover caps visible matches at 20, keeps conversation senders first, and shows narrowing hint.
+  await button(page, "Insert emoji, quick reply, or mention").click();
+  await page.getByRole("tab", { name: "Mention" }).click();
+  const mentionList = page.getByRole("list", { name: "Mention a radio" });
+  const mentionButtons = mentionList.getByRole("button");
+  await expect(mentionButtons).toHaveCount(20);
+  await expect(mentionButtons.first()).toContainText("Fictional Ridge");
+  await expect(page.locator(".messages-pick-more")).toContainText(
+    "Type part of a name after @",
+  );
 });

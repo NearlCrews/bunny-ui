@@ -51,6 +51,7 @@
   let customRaw = $state("");
   let whoKey = $state<string | null>(null);
   let customInput = $state<HTMLInputElement>();
+  let whoCloseBtn = $state<HTMLButtonElement>();
 
   const groups = $derived(groupReactions(reactions));
   const quickOptions = $derived(
@@ -107,6 +108,8 @@
       whoKey = `text:${emoji}`;
       trayOpen = false;
       onannounce?.(`You already sent ${emoji}.`);
+      await tick();
+      whoCloseBtn?.focus();
       return;
     }
     const sent = await onreact(emoji);
@@ -160,18 +163,27 @@
     {#each groups as group (group.key)}
       <button
         type="button"
-        class={["message-rx-pill", { "is-mine": group.mine }]}
+        class={[
+          "message-rx-pill",
+          { "is-mine": group.mine, "is-failed": group.failed },
+        ]}
         data-rx-pill={`${messageId}:${group.key}`}
         aria-expanded={whoKey === group.key}
-        aria-label={`${group.label}, ${group.items.length} ${group.items.length === 1 ? "reaction" : "reactions"}${group.mine ? ", includes yours" : ""}`}
+        aria-label={group.failed
+          ? `${group.label}, not sent${group.items.length > 1 ? `, ${group.items.length} attempts` : ""}`
+          : `${group.label}, ${group.items.length} ${group.items.length === 1 ? "reaction" : "reactions"}${group.mine ? ", includes yours" : ""}`}
         onclick={() => {
           whoKey = whoKey === group.key ? null : group.key;
         }}
       >
         <span>{group.label}</span>
-        <span>{group.items.length}</span>
-        {#if group.mine}
-          <span class="message-rx-self-dot" aria-hidden="true"></span>
+        {#if group.failed}
+          <span class="message-rx-failed-label">Not sent</span>
+        {:else}
+          <span>{group.items.length}</span>
+          {#if group.mine}
+            <span class="message-rx-self-dot" aria-hidden="true"></span>
+          {/if}
         {/if}
       </button>
     {/each}
@@ -288,14 +300,18 @@
   <div
     class="message-drawer"
     role="region"
-    aria-label={`${whoGroup.label} Who reacted`}
+    aria-label={whoGroup.failed
+      ? `${whoGroup.label} Not sent`
+      : `${whoGroup.label} Who reacted`}
     onkeydown={onWhoKeyDown}
   >
     <div class="message-drawer-head">
       <p class="message-drawer-title">
-        {whoGroup.label} Who reacted ({whoGroup.items.length})
+        {whoGroup.label}
+        {whoGroup.failed ? "Not sent" : "Who reacted"} ({whoGroup.items.length})
       </p>
       <button
+        bind:this={whoCloseBtn}
         type="button"
         class="messages-icon-btn"
         aria-label="Close who reacted"

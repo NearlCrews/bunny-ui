@@ -34,6 +34,77 @@
 .messages-page [aria-expanded="true"][data-tip]::after {
   display: none;
 }
+.messages-pick-more {
+  margin: var(--space-2) 0 0;
+  padding-inline: var(--space-2);
+  font-size: var(--typography-role-caption-size);
+}
+.message-drawer {
+  display: grid;
+  gap: var(--space-2);
+  inline-size: 100%;
+  margin-block-start: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--color-background-raised);
+  text-align: start;
+}
+.message-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.message-drawer-title {
+  font-size: var(--typography-role-caption-size);
+  font-weight: 700;
+}
+.message-who-list,
+.message-receptions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.message-who-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.message-who-info {
+  min-inline-size: 0;
+}
+.message-who-sender {
+  font-size: var(--typography-role-caption-size);
+  font-weight: 600;
+}
+.message-who-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.message-facts {
+  margin: 0;
+  font-size: var(--typography-role-caption-size);
+}
+.message-facts > div {
+  padding-block: var(--space-2);
+}
+.message-drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+@media (forced-colors: active) {
+  .message-drawer {
+    border: 1px solid CanvasText;
+  }
+}
 .messages-list .link-rows {
   margin: 0;
 }

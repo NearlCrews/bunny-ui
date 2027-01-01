@@ -70,6 +70,7 @@
   let detailsOpen = $state(false);
   let copied = $state(false);
   let activeToolIndex = $state(0);
+  let bubbleEl = $state<HTMLDivElement>();
   let toolbarEl = $state<HTMLDivElement>();
   let reactBtn = $state<HTMLButtonElement>();
   let detailsBtn = $state<HTMLButtonElement>();
@@ -103,6 +104,9 @@
     Math.min(activeToolIndex, Math.max(0, toolKinds.length - 1)),
   );
   const isExpanded = $derived(selected || trayOpen || detailsOpen);
+  const hasTags = $derived(
+    Boolean(message.verified || message.decoding || selectedMatch),
+  );
 
   const textParts = $derived.by(() => {
     const text = message.text;
@@ -142,6 +146,17 @@
   function onBubbleClick(event: MouseEvent): void {
     const target = event.target;
     if (target instanceof Element && target.closest("button, a")) return;
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && selection.toString().trim()) {
+      const anchor = selection.anchorNode;
+      const focus = selection.focusNode;
+      if (
+        (anchor && bubbleEl?.contains(anchor)) ||
+        (focus && bubbleEl?.contains(focus))
+      ) {
+        return;
+      }
+    }
     toggleSelected();
   }
 
@@ -205,6 +220,21 @@
   </p>
 {/snippet}
 
+{#snippet messageTags()}
+  {#if message.verified}
+    <span class="message-tag">
+      <MessageIcon name="shield" size="small" />
+      Verified <span class="sr-only">sender</span>
+    </span>
+  {/if}
+  {#if message.decoding}
+    <span class="message-tag">Decoded later</span>
+  {/if}
+  {#if selectedMatch}
+    <span class="message-tag message-tag-selected">Selected match</span>
+  {/if}
+{/snippet}
+
 <li
   id={`msg-${message.id}`}
   tabindex="-1"
@@ -218,46 +248,22 @@
     },
   ]}
 >
-  {#if message.outgoing}
+  {#if message.outgoing || grouped}
     <p class="sr-only"><bdi>{name}</bdi></p>
-  {:else if grouped}
-    <p class="sr-only"><bdi>{name}</bdi></p>
-    {#if message.verified || message.decoding || selectedMatch}
+    {#if hasTags}
       <div class="message-header">
-        {#if message.verified}
-          <span class="message-tag">
-            <MessageIcon name="shield" size="small" />
-            Verified <span class="sr-only">sender</span>
-          </span>
-        {/if}
-        {#if message.decoding}
-          <span class="message-tag">Decoded later</span>
-        {/if}
-        {#if selectedMatch}
-          <span class="message-tag message-tag-selected">Selected match</span>
-        {/if}
+        {@render messageTags()}
       </div>
     {/if}
   {:else}
     <div class="message-header">
       <p class="message-sender"><bdi>{name}</bdi></p>
-      {#if message.verified}
-        <span class="message-tag">
-          <MessageIcon name="shield" size="small" />
-          Verified <span class="sr-only">sender</span>
-        </span>
-      {/if}
-      {#if message.decoding}
-        <span class="message-tag">Decoded later</span>
-      {/if}
-      {#if selectedMatch}
-        <span class="message-tag message-tag-selected">Selected match</span>
-      {/if}
+      {@render messageTags()}
     </div>
   {/if}
 
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (keyboard users use the toolbar and Actions button) -->
-  <div class="message-bubble" onclick={onBubbleClick}>
+  <div bind:this={bubbleEl} class="message-bubble" onclick={onBubbleClick}>
     <MessageQuote {message} {answered} {onjump} />
     {#if message.text === null}
       <p class="metadata">{textLabel(message)}</p>
@@ -272,89 +278,99 @@
     {/if}
   </div>
 
-  <div class="message-meta">
-    <time class="message-time" datetime={message.at}>{metaLine}</time>
-    <button
-      type="button"
-      class="message-more-trigger"
-      aria-expanded={isExpanded}
-      aria-label={`Actions for message from ${name}`}
-      onclick={toggleSelected}
-    >
-      …
-    </button>
-  </div>
+  <div class="message-foot">
+    <div class="message-meta">
+      <time class="message-time" datetime={message.at}>{metaLine}</time>
+      <button
+        type="button"
+        class="message-more-trigger"
+        aria-expanded={isExpanded}
+        aria-label={`Actions for message from ${name}`}
+        onclick={toggleSelected}
+      >
+        …
+      </button>
+    </div>
 
-  <div
-    bind:this={toolbarEl}
-    class="message-actions"
-    role="toolbar"
-    tabindex="-1"
-    aria-label={`Actions for message from ${name}`}
-    onkeydown={onToolbarKeyDown}
-  >
-    {#each toolKinds as kind, index (kind)}
-      {#if kind === "react"}
-        <button
-          bind:this={reactBtn}
-          type="button"
-          class="message-act-btn"
-          data-tool-index={index}
-          tabindex={clampedToolIndex === index ? 0 : -1}
-          aria-expanded={trayOpen}
-          onfocus={() => (activeToolIndex = index)}
-          onclick={() => {
-            trayOpen = !trayOpen;
-            if (trayOpen) detailsOpen = false;
-          }}
-        >
-          <MessageIcon name="smile" size="small" />
-          <span>React</span>
-        </button>
-      {:else if kind === "reply"}
-        <button
-          type="button"
-          class="message-act-btn"
-          data-tool-index={index}
-          tabindex={clampedToolIndex === index ? 0 : -1}
-          disabled={sending}
-          onfocus={() => (activeToolIndex = index)}
-          onclick={onreply}
-        >
-          <MessageIcon name="reply" size="small" />
-          <span>Reply</span>
-        </button>
-      {:else if kind === "copy"}
-        <button
-          type="button"
-          class={["message-act-btn", { "is-active": copied }]}
-          data-tool-index={index}
-          tabindex={clampedToolIndex === index ? 0 : -1}
-          onfocus={() => (activeToolIndex = index)}
-          onclick={() => void copyMessage()}
-        >
-          <MessageIcon name={copied ? "check" : "copy"} size="small" />
-          <span>{copied ? "Copied" : "Copy"}</span>
-        </button>
-      {:else}
-        <button
-          bind:this={detailsBtn}
-          type="button"
-          class="message-act-btn"
-          data-tool-index={index}
-          tabindex={clampedToolIndex === index ? 0 : -1}
-          aria-expanded={detailsOpen}
-          onfocus={() => (activeToolIndex = index)}
-          onclick={() => {
-            detailsOpen = !detailsOpen;
-            if (detailsOpen) trayOpen = false;
-          }}
-        >
-          <MessageIcon name="info" size="small" />
-          <span>Details</span>
-        </button>
-      {/if}
-    {/each}
+    <div
+      bind:this={toolbarEl}
+      class="message-actions"
+      role="toolbar"
+      tabindex="-1"
+      aria-label={`Actions for message from ${name}`}
+      onkeydown={onToolbarKeyDown}
+    >
+      {#each toolKinds as kind, index (kind)}
+        {#if kind === "react"}
+          <button
+            bind:this={reactBtn}
+            type="button"
+            class="message-act-btn"
+            data-tool-index={index}
+            aria-label="React"
+            data-tip="React"
+            tabindex={clampedToolIndex === index ? 0 : -1}
+            aria-expanded={trayOpen}
+            onfocus={() => (activeToolIndex = index)}
+            onclick={() => {
+              trayOpen = !trayOpen;
+              if (trayOpen) detailsOpen = false;
+            }}
+          >
+            <MessageIcon name="smile" size="small" />
+            <span class="message-act-label">React</span>
+          </button>
+        {:else if kind === "reply"}
+          <button
+            type="button"
+            class="message-act-btn"
+            data-tool-index={index}
+            aria-label="Reply"
+            data-tip="Reply"
+            tabindex={clampedToolIndex === index ? 0 : -1}
+            disabled={sending}
+            onfocus={() => (activeToolIndex = index)}
+            onclick={onreply}
+          >
+            <MessageIcon name="reply" size="small" />
+            <span class="message-act-label">Reply</span>
+          </button>
+        {:else if kind === "copy"}
+          <button
+            type="button"
+            class={["message-act-btn", { "is-active": copied }]}
+            data-tool-index={index}
+            aria-label={copied ? "Copied" : "Copy"}
+            data-tip={copied ? "Copied" : "Copy"}
+            tabindex={clampedToolIndex === index ? 0 : -1}
+            onfocus={() => (activeToolIndex = index)}
+            onclick={() => void copyMessage()}
+          >
+            <MessageIcon name={copied ? "check" : "copy"} size="small" />
+            <span class="message-act-label">{copied ? "Copied" : "Copy"}</span>
+          </button>
+        {:else}
+          <button
+            bind:this={detailsBtn}
+            type="button"
+            class="message-act-btn"
+            data-tool-index={index}
+            aria-label="Details"
+            data-tip="Details"
+            tabindex={clampedToolIndex === index ? 0 : -1}
+            aria-expanded={detailsOpen}
+            onfocus={() => (activeToolIndex = index)}
+            onclick={() => {
+              detailsOpen = !detailsOpen;
+              if (detailsOpen) trayOpen = false;
+            }}
+          >
+            <MessageIcon name="info" size="small" />
+            <span class="message-act-label">Details</span>
+          </button>
+        {/if}
+      {/each}
+    </div>
   </div>
 
   <MessageReactions

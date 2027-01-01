@@ -90,4 +90,57 @@ describe("grouped message reactions", () => {
       valid: false,
     });
   });
+
+  it("keeps refused and expired own reactions separate from sent counts and allows retrying them", () => {
+    const reactions = [
+      makeReaction("r-other", { text: "👍", outgoing: false }),
+      makeReaction("r-refused", {
+        text: "👍",
+        outgoing: true,
+        delivery: {
+          command_id: "cmd-refused",
+          source_id: "s1",
+          state: "refused",
+          reason: "radio_busy",
+          changed_at: "2026-12-31T19:45:00Z",
+        },
+      }),
+      makeReaction("r-expired", {
+        text: "❤️",
+        outgoing: true,
+        delivery: {
+          command_id: "cmd-expired",
+          source_id: "s1",
+          state: "expired",
+          reason: null,
+          changed_at: "2026-12-31T19:45:00Z",
+        },
+      }),
+      makeReaction("r-unknown", {
+        text: "😂",
+        outgoing: true,
+        delivery: {
+          command_id: "cmd-unknown",
+          source_id: "s1",
+          state: "unknown",
+          reason: null,
+          changed_at: "2026-12-31T19:45:00Z",
+        },
+      }),
+    ];
+
+    const groups = groupReactions(reactions);
+    expect(
+      groups.map((g) => [g.label, g.items.length, g.mine, g.failed]),
+    ).toEqual([
+      ["👍", 1, false, false],
+      ["👍", 1, false, true],
+      ["❤️", 1, false, true],
+      ["😂", 1, true, false],
+    ]);
+
+    expect(hasOwnReaction(reactions, "👍")).toBe(false);
+    expect(hasOwnReaction(reactions, "❤️")).toBe(false);
+    expect(hasOwnReaction(reactions, "😂")).toBe(true);
+  });
 });

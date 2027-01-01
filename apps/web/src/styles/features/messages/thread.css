@@ -124,6 +124,9 @@
   gap: var(--space-1) var(--space-2);
   margin-block-end: var(--space-1);
 }
+.message-own > .message-header {
+  justify-content: flex-end;
+}
 .message-sender {
   font-size: var(--typography-role-caption-size);
   font-weight: 600;

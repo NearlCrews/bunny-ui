@@ -63,6 +63,8 @@
     onclose: () => void;
   } = $props();
 
+  const MAX_VISIBLE_MENTIONS = 20;
+
   const tabs: readonly [ComposerMoreTab, string][] = [
     ["emoji", "Emoji"],
     ["quick", "Quick replies"],
@@ -74,6 +76,12 @@
     if (!query) return mentions;
     return mentions.filter((item) => item.name.toLowerCase().includes(query));
   });
+  const visibleMentions = $derived(
+    filteredMentions.slice(0, MAX_VISIBLE_MENTIONS),
+  );
+  const hiddenMentionCount = $derived(
+    Math.max(0, filteredMentions.length - visibleMentions.length),
+  );
 
   function radioDetail(item: MessageSender): string {
     if (!item.ready)
@@ -157,9 +165,9 @@
           </li>
         {/each}
       </ul>
-    {:else if filteredMentions.length}
+    {:else if visibleMentions.length}
       <ul class="messages-pick-list" aria-label="Mention a radio">
-        {#each filteredMentions as item (item.id)}
+        {#each visibleMentions as item (item.id)}
           <li>
             <button
               type="button"
@@ -174,6 +182,12 @@
           </li>
         {/each}
       </ul>
+      {#if hiddenMentionCount > 0}
+        <p class="metadata messages-pick-more">
+          Showing {visibleMentions.length} of {filteredMentions.length} radios. Type
+          part of a name after @ to narrow the list.
+        </p>
+      {/if}
     {:else}
       <p class="metadata">No matching radios.</p>
     {/if}

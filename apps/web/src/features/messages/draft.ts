@@ -40,6 +40,28 @@ export const emptyDraft = (): MessageDraft => ({
   attempt: null,
 });
 
+/** Apply a content/target edit to a draft, starting a fresh idempotency key on the next send. */
+export const editDraft = (
+  draft: MessageDraft,
+  changes: Partial<MessageDraft>,
+): MessageDraft => ({
+  ...draft,
+  attempt: null,
+  ...changes,
+});
+
+/** Dismiss a retry banner without discarding an in-flight or lost-answer idempotency key. */
+export const dismissRetryNotice = (draft: MessageDraft): MessageDraft => ({
+  ...draft,
+  retryMode: null,
+});
+
+/** Reuse a lost-answer attempt key when present, or allocate a new attempt for this send. */
+export const resolveSendAttempt = (
+  draft: MessageDraft,
+  epoch: string,
+): SendAttempt => draft.attempt ?? newAttempt(draft.sourceId, epoch);
+
 /** What a person chose for a new direct message. */
 export const newConversationForm = () => ({
   expanded: false,

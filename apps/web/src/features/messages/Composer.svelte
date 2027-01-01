@@ -16,7 +16,13 @@
     type ComposerMoreTab,
     type MentionCandidate,
   } from "./ComposerPopover.svelte";
-  import { type MessageDraft, newAttempt, type SendAttempt } from "./draft";
+  import {
+    dismissRetryNotice,
+    editDraft,
+    type MessageDraft,
+    resolveSendAttempt,
+    type SendAttempt,
+  } from "./draft";
   import { conversationTitle, reasonLabel } from "./labels";
   import MessageIcon from "./MessageIcon.svelte";
 
@@ -146,7 +152,12 @@
     error = "";
     status = "";
     // Another message needs another request key.
-    draft = { ...draft, attempt: null, ...changes };
+    draft = editDraft(draft, changes);
+  }
+
+  function dismissNotice(): void {
+    if (pending) return;
+    draft = dismissRetryNotice(draft);
   }
 
   function closePopover(restoreFocus = false): void {
@@ -263,7 +274,7 @@
       return;
     }
     // A repeated attempt has the same key, so the message can leave only once.
-    const attempt = draft.attempt ?? newAttempt(draft.sourceId, senders.epoch);
+    const attempt = resolveSendAttempt(draft, senders.epoch);
     draft = { ...draft, text: normalized, attempt };
     pending = true;
     openPopover = null;
@@ -370,7 +381,7 @@
         class="messages-icon-btn"
         aria-label="Dismiss notice"
         data-tip="Dismiss notice"
-        onclick={() => edit({ retryMode: null })}
+        onclick={dismissNotice}
       >
         <MessageIcon name="close" />
       </button>
@@ -386,7 +397,7 @@
         class="messages-icon-btn"
         aria-label="Dismiss notice"
         data-tip="Dismiss notice"
-        onclick={() => edit({ retryMode: null })}
+        onclick={dismissNotice}
       >
         <MessageIcon name="close" />
       </button>
