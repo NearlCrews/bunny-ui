@@ -161,16 +161,18 @@ export function screenCounts(page: Page) {
       )
         words.push(...(textContent?.match(/[\p{L}\p{N}][^\s]*/gu) ?? []));
     }
+    const controls = [
+      ...main.querySelectorAll(
+        "a[href], button, input, select, summary, textarea",
+      ),
+    ].filter((item) => shown(item) && !item.matches(".rule-duration > select"));
     return {
       words: words.length,
       text: words.join(" "),
-      controls: [
-        ...main.querySelectorAll(
-          "a[href], button, input, select, summary, textarea",
-        ),
-      ].filter(
-        (item) => shown(item) && !item.matches(".rule-duration > select"),
-      ).length,
+      controls: controls.length,
+      controlNames: controls
+        .map((item) => item.textContent?.trim() || item.id || item.tagName)
+        .join(", "),
       primary: [...main.querySelectorAll(".button-primary")].filter(shown)
         .length,
     };
@@ -184,7 +186,9 @@ export async function expectSimple(
 ): Promise<void> {
   const count = await screenCounts(page);
   expect.soft(count.words, count.text).toBeLessThanOrEqual(limits.words);
-  expect.soft(count.controls, "controls").toBeLessThanOrEqual(limits.controls);
+  expect
+    .soft(count.controls, `controls: ${count.controlNames}`)
+    .toBeLessThanOrEqual(limits.controls);
   expect.soft(count.primary, "main actions").toBeLessThanOrEqual(1);
 }
 
