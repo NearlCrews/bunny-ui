@@ -116,7 +116,13 @@ IgnoreSIGPIPE=no
 [Install]
 WantedBy=default.target
 EOT
-    [[ $units_changed == true ]] || return 0
+    if [[ $units_changed == false ]]; then
+        systemctl --user is-active --quiet "$button_unit.socket" && return
+        # Too many connections can stop it for good.
+        systemctl --user reset-failed "$button_unit.socket" 2>/dev/null || true
+        systemctl --user start "$button_unit.socket"
+        return
+    fi
     if systemctl --user daemon-reload &&
         # The socket stays as it is while an update runs that it started.
         { [[ -n ${BUNNY_UI_BUTTON_RUN:-} ]] || systemctl --user stop "$button_unit.socket"; } &&
@@ -138,8 +144,9 @@ try_button() {
         sh -c 'docker version && docker compose version && git --version' > /dev/null
 }
 
-# Stopping BunnyUI, or turning the button off, leaves nothing of it behind. The names hold the
-# identity of this installation, so those of another one stay.
+# Turning the button off, or stopping BunnyUI, leaves no unit behind. The names hold the identity
+# of this installation, so those of another one stay. The empty directory stays as long as a
+# container can have it, because Docker does not start one whose directory is gone.
 remove_button() {
     local parts=("$units/$button_unit.socket" "$units/$button_unit@.service" "$units/$finish_unit.service"
         "$units/sockets.target.wants/$button_unit.socket" "$units/default.target.wants/$finish_unit.service")
@@ -149,8 +156,34 @@ remove_button() {
         systemctl --user daemon-reload || true
         systemctl --user reset-failed "$button_unit*" "$finish_unit.service" 2>/dev/null || true
     fi
-    rm -rf -- "$button_dir"
-    rm -f -- "$button_lock" "$button_last" "$button_report" "$button_boot"
+    rm -f -- "${button_dir:?}"/* "$button_lock" "$button_last" "$button_report" "$button_boot"
+}
+
+# Keep only this choice, now that the units match it. The other settings of this start count after
+# it has worked. Without a file, those of an older container would be lost, so they go with it.
+save_button() { # ON_OR_OFF
+    local -A kept=()
+    if [[ -e $state/settings ]]; then
+        read_values "$state/settings" kept
+    elif [[ $1 == on ]]; then
+        copy_values settings kept
+    else
+        return 0
+    fi
+    unset 'kept[update_button]'
+    # shellcheck disable=SC2034 # write_values reads it by its name.
+    [[ $1 == off ]] || kept[update_button]=on
+    write_values "$state/settings" kept
+}
+
+# After a start that worked, or a stop, no container has the directory of a button that is off.
+forget_button() {
+    [[ -n ${settings[update_button]:-} ]] || rm -rf -- "$button_dir"
+}
+
+# What the last update said no longer counts. The button writes its own result.
+forget_result() {
+    [[ -n ${BUNNY_UI_BUTTON_RUN:-} ]] || rm -f -- "$button_dir/status"
 }
 
 # Choose whether the app gets the button. With the option, a problem stops this start.
@@ -161,10 +194,11 @@ choose_button() { # ON_OR_OFF_OR_EMPTY
     case "$1" in
         off)
             unset 'settings[update_button]'
+            save_button off
             remove_button
             return
             ;;
-        on) settings[update_button]=on ;;
+        on) ;;
         *) [[ ${settings[update_button]:-} == on ]] || return 0 ;;
     esac
     if problem=$(button_problem); then
@@ -180,19 +214,29 @@ choose_button() { # ON_OR_OFF_OR_EMPTY
         printf 'The update button is left out. The lines above say why.\n'
         return
     fi
+    if [[ $1 == on ]]; then
+        settings[update_button]=on
+        save_button on
+    fi
     # shellcheck disable=SC2034 # compose.sh reads it.
     button=true
 }
 
+# On a full disk, no result is better than an old one, which would say "running" for hours.
 write_status() { # STATE [REASON] [BACK] [RETURNED]
-    {
-        printf 'state=%s\nstarted=%s\nboot=%s\n' "$1" "$(<"$button_last")" \
-            "$(</proc/sys/kernel/random/boot_id)"
-        [[ -z ${2:-} ]] || printf 'reason=%.1500s\n' "$2"
-        [[ -z ${3:-} ]] || printf 'back=%s\n' "$3"
-        [[ -z ${4:-} ]] || printf 'returned=true\n'
-    } > "$button_dir/status.new"
-    mv -- "$button_dir/status.new" "$button_dir/status"
+    local text
+    printf -v text 'state=%s\nstarted=%s\nboot=%s\n' "$1" "$(<"$button_last")" \
+        "$(</proc/sys/kernel/random/boot_id)"
+    [[ -z ${2:-} ]] || printf -v text '%sreason=%.1500s\n' "$text" "$2"
+    [[ -z ${3:-} ]] || printf -v text '%sback=%s\n' "$text" "$3"
+    [[ -z ${4:-} ]] || text+=$'returned=true\n'
+    if printf '%s' "$text" > "$button_dir/status.new" &&
+        mv -- "$button_dir/status.new" "$button_dir/status"; then
+        return
+    fi
+    note 'The result could not be written. Is the disk full?'
+    rm -f -- "$button_dir/status"
+    return 1
 }
 
 reported() { # NAME
@@ -221,7 +265,7 @@ run_for_page() { # COMMAND
         reason=${reason%% To return to the version *}
         printf -v back 'cd %q && %s' "$root" "$back"
     fi
-    write_status failed "${reason:-The update stopped before its end.}" "$back" "$(reported returned)"
+    write_status failed "${reason:-The update stopped before its end.}" "$back" "$(reported returned)" || true
     note "$1 has ended with the code $status. ${reason:-It gave no reason.}"
 }
 
@@ -242,6 +286,11 @@ answer_button() {
         printf 'busy\n' >&0
         return
     fi
+    if ! flock --nonblock "$state/install.lock" true; then
+        note 'Refused, because another command of the installer is running.'
+        printf 'busy\n' >&0
+        return
+    fi
     now=$(date +%s)
     last=$(cat -- "$button_last" 2>/dev/null) || last=0
     if (( now >= last && now - last < button_pause )); then
@@ -249,8 +298,10 @@ answer_button() {
         printf 'wait\n' >&0
         return
     fi
-    printf '%s\n' "$now" > "$button_last"
-    write_status running
+    if ! printf '%s\n' "$now" > "$button_last" || ! write_status running; then
+        rm -f -- "$button_last"
+        return
+    fi
     note 'An administrator started an update from the page.'
     printf 'started\n' >&0 || true
     exec < /dev/null
@@ -264,7 +315,7 @@ after_button() {
     flock --nonblock 7 || return 0
     grep -sqx 'state=running' "$button_dir/status" || return 0
     note 'The update was stopped before its end.'
-    write_status failed 'The update was stopped before its end.'
+    write_status failed 'The update was stopped before its end.' || true
 }
 
 # After a power failure in the middle of an update, BunnyUI can be off. Start it once.

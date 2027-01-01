@@ -482,7 +482,9 @@ DETAILS = {
     "update_radio_busy": (
         "A radio setting is being read or changed. Wait until that has finished, and try again."
     ),
-    "update_running": "An update is running already.",
+    "update_running": (
+        "An update or another command of the installer is running. Try again when it has finished."
+    ),
     "update_wait": "The last update started less than 10 minutes ago. Wait, and then try again.",
     "search_timed_out": "Search took too long. Narrow your words or choose a shorter time range.",
 }

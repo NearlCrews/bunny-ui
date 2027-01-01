@@ -191,9 +191,12 @@ def test_the_release_and_the_update_command_come_from_the_installer(tmp_path: Pa
     button = {"BUNNY_UI_UPDATER_DIR": "/run/fictional", "BUNNY_UI_UPDATE_LOG": "/home/x/update.log"}
     config = Config.from_env({**values, **button})
     assert (config.updater_dir, config.update_log) == (Path("/run/fictional"), "/home/x/update.log")
-    for wrong in ("one\ntwo", "\x1b[31m", "x" * 1001):
-        with pytest.raises(ConfigError, match="update command"):
-            Config.from_env({**values, "BUNNY_UI_UPDATE_COMMAND": wrong})
+    # A folder can have such a name. The app starts, and shows no command.
+    for hidden in ("", "a\u3000b", "a\u00a0b", "\u200d", "one\ntwo", "\x1b[31m", "x" * 1001):
+        config = Config.from_env(
+            {**values, "BUNNY_UI_UPDATE_COMMAND": hidden, "BUNNY_UI_UPDATE_LOG": hidden}
+        )
+        assert config.update_command is None and config.update_log is None
 
 
 def observation_values(tmp_path: Path, contents: str) -> dict[str, str]:

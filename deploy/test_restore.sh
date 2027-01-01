@@ -479,7 +479,7 @@ again_from_old
 
 step 'The button on the page runs the same update, and its helper finishes an interrupted one'
 # Stand-ins for systemd: this account gets no units.
-mkdir "$work/bin"
+mkdir -p "$work/bin"
 for program in systemctl loginctl systemd-run; do
     printf '#!/bin/sh\necho yes\n' > "$work/bin/$program"
     chmod +x "$work/bin/$program"
@@ -532,7 +532,10 @@ ui update-helper finish
 is "$(button 'print(button.run())')" None
 again_from_old
 kill "$listener"; wait "$listener" 2>/dev/null || true; listener=
-ui up --update-button off
+# After a start that failed, the old containers still need the directory of the button.
+BUNNY_UI_IMAGE=$registry/bunny-ui:missing refused 'Docker could not get' up --update-button off
+docker restart "$project-app-1" > /dev/null
+ui up
 is "$(find "$HOME/.config" "$BUNNY_UI_STATE_DIR" -name 'bunny-ui-*' -o -name 'updater*')" ''
 if button 'button.start()' 2>/dev/null; then exit 1; fi
 settled 1 8

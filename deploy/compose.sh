@@ -797,8 +797,8 @@ remember() {
     if (( ${#settings[@]} )) || [[ -e $state/settings ]]; then
         write_values "$state/settings" settings
     fi
-    # What the last update said no longer counts. The button writes its own result.
-    [[ -n ${BUNNY_UI_BUTTON_RUN:-} ]] || rm -f -- "$button_dir/status"
+    forget_result
+    forget_button
     record_installed
     drop_journal
 }
@@ -1101,6 +1101,7 @@ update() {
             else
                 printf 'BunnyUI stays on version %s, because %s is older.\n' "$old_name" "$version_name"
             fi
+            forget_result
             exit 0
         fi
     fi
@@ -1358,8 +1359,9 @@ case "$command" in
         [[ -d $state ]] || exit 0
         lock_installation
         configure
+        "${compose[@]}" down "$@"
         remove_button
-        exec "${compose[@]}" down "$@"
+        rm -rf -- "$button_dir"
         ;;
     # Only the units of the button run this. Installed units keep the name for good.
     update-helper)

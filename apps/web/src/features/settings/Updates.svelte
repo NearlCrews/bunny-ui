@@ -193,8 +193,9 @@
               </p>{/if}
           {:else}
             <p>
-              This BunnyUI was not started with its installer. Update it the way
-              you installed it.
+              If you installed BunnyUI with its installer, run
+              <code>./deploy/compose.sh update</code> in the folder of BunnyUI. Otherwise,
+              update it the way you installed it.
             </p>
           {/if}
         </section>

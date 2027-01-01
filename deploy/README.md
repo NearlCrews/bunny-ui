@@ -80,7 +80,7 @@ The option installs three units for your account. Their names end with the code 
 - **What the app gets:** the directory with the socket and the result of the last update, without the right to write in it. No container gets the Docker socket. Whoever takes over the app or the session of an administrator can start an update to the newest release, at most every 10 minutes, and nothing else.
 - **Variables:** the units know only the state directory, the address of Docker, and the remembered settings. If a start has another `BUNNY_UI_` variable, such as `BUNNY_UI_BLUETOOTH_RESERVED_ADDRESSES`, the button is left out, because an update would forget that variable.
 - **Messages:** `update.log` in the state directory, and `journalctl --user --unit 'bunny-ui-update-*'`.
-- **Remove it:** `up --update-button off` removes the units and their files. `down` does the same, and the next `up` installs them again. Before you delete this folder or the state directory, run one of the two.
+- **Remove it:** `up --update-button off` removes the units and their files. `down` does the same, and the next `up` installs them again. If the start with `off` fails, an empty directory `updater` stays until the next start that works, because the old containers need it. Before you delete this folder or the state directory, run one of the two.
 
 ### Backups
 

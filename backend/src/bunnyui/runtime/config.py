@@ -160,12 +160,11 @@ def database_volume_path(value: str) -> Path | None:
 
 
 def shown_line(value: str) -> str | None:
-    """Accept one line of text to show. This process never runs it. Empty is none."""
-    if not value:
-        return None
-    if len(value) > 1000 or not value.isprintable():
-        raise ConfigError("the update command and log must be one line of text")
-    return value
+    """Accept one line of text to show. This process never runs it.
+
+    A folder can have a name that no page can show safely. That must not stop the app.
+    """
+    return value if value and len(value) <= 1000 and value.isprintable() else None
 
 
 def device_root(value: str) -> Path | None:
