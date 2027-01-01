@@ -70,8 +70,10 @@
     if (pending) return;
     pending = true;
     error = status = "";
+    let worked = false;
     try {
       await work();
+      worked = true;
       asking = false;
       status = done;
     } catch (failure) {
@@ -79,7 +81,7 @@
       else error = errorMessage(failure);
     } finally {
       pending = false;
-      onchanged(deleted);
+      onchanged(worked && deleted);
     }
   }
 </script>

@@ -1218,6 +1218,105 @@ test("finishes a search that was closed while it was loading when search opens a
   await expect(page.getByText("Searching saved messages…")).toHaveCount(0);
 });
 
+test("keeps deleted text and the selected match right when a search answers late", async ({
+  page,
+}) => {
+  await stopLiveUpdates(page);
+  const { service } = await setupService(page);
+  service.messages[DIRECT] = [];
+  service.messages[CHANNEL] = [1, 2, 3].map((place) =>
+    message(place, { sender: ridge, text: `Beacon number ${place}.` }),
+  );
+  service.list.conversations[0] = {
+    ...firstConversation(service),
+    unread: 0,
+    read_sequence: 3,
+  };
+
+  await page.goto("/messages");
+  await settled(page);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const queryBox = page.getByRole("searchbox", { name: "Words", exact: true });
+  await queryBox.fill("Beacon");
+  await queryBox.press("Enter");
+  const hits = page.locator(".search-hit");
+  await expect(hits).toHaveCount(3);
+  await hits.first().click();
+  await expect(page.getByText("Match 1 of 3", { exact: true })).toBeVisible();
+
+  // The service answers before the deletion, and the answer arrives after it.
+  let started!: () => void;
+  const reading = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let answers = 0;
+  await page.route("**/api/v1/messages/search*", async (route) => {
+    answers += 1;
+    if (answers > 1)
+      return problem(route, 503, "search_timed_out", "Search timed out.");
+    const messages = structuredClone(service.messages[CHANNEL]);
+    started();
+    await gate;
+    const now = service.messages[CHANNEL];
+    service.messages[CHANNEL] = messages ?? [];
+    await route.fallback();
+    service.messages[CHANNEL] = now ?? [];
+  });
+  await refreshObservations(page);
+  await reading;
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByText("Match 2 of 3", { exact: true })).toBeVisible();
+  const last = page.locator("#msg-message-3");
+  await last.hover();
+  await last.getByRole("button", { name: "Details", exact: true }).click();
+  await last
+    .getByRole("button", { name: "Delete message", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Delete message text" }).click();
+  await expect(hits).toHaveCount(2);
+
+  release();
+  await expect.poll(() => answers).toBe(2);
+  await expect(hits).toHaveCount(2);
+  await expect(hits.filter({ hasText: "Beacon number 3." })).toHaveCount(0);
+  await expect(page.getByText("Match 1 of 2", { exact: true })).toBeVisible();
+});
+
+test("keeps the matches when deleting all messages fails", async ({ page }) => {
+  await stopLiveUpdates(page);
+  const { service } = await setupService(page);
+  service.messages[CHANNEL] = [
+    message(1, { sender: ridge, text: "Beacon seen from the ridge." }),
+  ];
+  await page.goto(`/messages/${CHANNEL}`);
+  await settled(page);
+  await page
+    .locator("details.advanced > summary", {
+      hasText: "Advanced: stored messages and older packets",
+    })
+    .click();
+  await page.route("**/api/v1/message-text", (route) =>
+    route.request().method() === "DELETE"
+      ? problem(route, 503, "service_unavailable", "Try again later.")
+      : route.fallback(),
+  );
+  await page.getByRole("button", { name: "Delete all messages" }).click();
+  await page
+    .getByRole("dialog", { name: "Delete all messages?" })
+    .getByRole("button", { name: "Delete all messages" })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Delete all messages?" }),
+  ).toContainText("Try again later.");
+  await expect(page.locator("#msg-message-1")).toContainText(
+    "Beacon seen from the ridge.",
+  );
+});
+
 test("passes 1440, 768, and 320 px layout, light and dark themes, reduced motion, and axe", async ({
   page,
 }) => {

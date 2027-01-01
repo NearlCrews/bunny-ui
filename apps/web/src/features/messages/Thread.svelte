@@ -127,11 +127,18 @@
       untrack(() => store.reload(true));
     }
   });
+  /** Messages without text that the other places were told about. */
+  const told: Record<string, string> = {};
   $effect(() => {
     const shown = store.shown;
     untrack(() => {
       for (const item of shown) {
-        if (item.text === null && item.text_state !== "stored") {
+        if (
+          item.text === null &&
+          item.text_state !== "stored" &&
+          told[item.id] !== item.text_state
+        ) {
+          told[item.id] = item.text_state;
           onclear?.({
             kind: "message",
             id: item.id,

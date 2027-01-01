@@ -33,6 +33,7 @@
   import { conversationTitle, nodeName } from "./labels";
   import {
     applyMarkAllRead,
+    MAX_UNREAD,
     clearDeletedCopies,
     type DeletedCopyTarget,
     preserveRead,
@@ -73,6 +74,8 @@
   let error = $state("");
   let listStatus = $state("");
   let markingAll = $state(false);
+  /** The next list says whether everything is read. */
+  let markedAll = false;
   let loadingMore = $state(false);
   let deletedRevision = $state(0);
   const canRead = $derived(permissions.includes("messages:read"));
@@ -130,6 +133,11 @@
           };
           onunread?.(next.unread_total);
           error = "";
+          if (markedAll)
+            listStatus = next.unread_total
+              ? "Marked as read. Newer messages arrived meanwhile."
+              : "All conversations marked as read.";
+          markedAll = false;
         }, [elementById("page-heading")]);
       } catch (failure) {
         if (signal.aborted || !canRead) return;
@@ -198,6 +206,9 @@
       conversations,
     };
     onunread?.(unreadTotal);
+    // A count at its limit does not say how many messages were read.
+    if (previous && previous.unread >= MAX_UNREAD && delta < 0)
+      refresh.requestBackground("all");
   }
 
   function clearCopies(target: DeletedCopyTarget): void {
@@ -232,13 +243,9 @@
     try {
       await messagesApi.markAllRead({ up_to_sequence: ceiling });
       if (!canRead || !list) return;
-      const { list: next, remaining } = applyMarkAllRead(list, ceiling);
-      list = next;
-      onunread?.(remaining);
-      listStatus =
-        remaining === 0
-          ? "All conversations marked as read."
-          : "Marked as read. Newer messages arrived meanwhile.";
+      list = applyMarkAllRead(list, ceiling);
+      onunread?.(list.unread_total);
+      markedAll = true;
       (
         document.querySelector<HTMLElement>('[data-filter="all"]') ??
         elementById("page-heading")()

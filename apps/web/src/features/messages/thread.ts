@@ -312,15 +312,23 @@ export function withoutText(
   );
 }
 
-/** Mark conversations up to `ceiling` as read, subtracting only what was cleared. */
+/** The service stops counting the unread messages of a conversation here. */
+export const MAX_UNREAD = 100;
+
+/**
+ * Mark conversations up to `ceiling` as read. Only a newer message can be left:
+ * the count of a conversation has a limit, so it cannot be taken from the total.
+ */
 export function applyMarkAllRead(
   list: ConversationList,
   ceiling: number,
-): { list: ConversationList; remaining: number } {
-  let cleared = 0;
+): ConversationList {
+  let left = 0;
   const conversations = list.conversations.map((item) => {
-    if (item.latest_sequence > ceiling) return item;
-    cleared += item.unread;
+    if (item.latest_sequence > ceiling) {
+      left += item.unread;
+      return item;
+    }
     return {
       ...item,
       read_sequence: Math.max(item.read_sequence, item.latest_sequence),
@@ -329,11 +337,7 @@ export function applyMarkAllRead(
       unread_replies_to_own: 0,
     };
   });
-  const remaining = Math.max(0, list.unread_total - cleared);
-  return {
-    list: { ...list, unread_total: remaining, conversations },
-    remaining,
-  };
+  return { ...list, unread_total: left, conversations };
 }
 
 export const lastSequence = (messages: readonly Message[]): number =>

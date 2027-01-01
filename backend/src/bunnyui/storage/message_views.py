@@ -46,7 +46,17 @@ from bunnyui.storage.message_tables import (
 )
 from bunnyui.storage.models import NodeProjection
 from bunnyui.storage.source_tables import NetworkRow, SourceConfigurationRow
-from sqlalchemy import and_, func, select, true, tuple_
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    and_,
+    column,
+    func,
+    select,
+    true,
+    tuple_,
+    values,
+)
 from sqlalchemy.orm import Session
 
 
@@ -433,72 +443,70 @@ def _answered_candidates(
 def _attached_reactions(
     session: Session, rows: Collection[MessageRow]
 ) -> dict[str, list[MessageRow]]:
-    """Fetch reactions belonging to the given non-tapback parent rows in one companion batch."""
+    """Read the first reactions to each of these messages."""
     parents = [row for row in rows if not row.tapback and row.packet_id is not None]
     if not parents:
         return {}
-    by_conv: dict[str, set[int]] = {}
-    parent_ids: set[str] = set()
-    parent_keys: set[tuple[str, str, int]] = set()
-    for row in parents:
-        assert row.packet_id is not None
-        by_conv.setdefault(row.conversation_id, set()).add(row.packet_id)
-        parent_ids.add(row.id)
-        parent_keys.add((row.network_id, row.conversation_id, row.packet_id))
-    conv_packet_pairs = {(cid, pkt) for cid, pkts in by_conv.items() for pkt in pkts}
-    # A crowd can react to one message, so the database keeps only the first ones of each.
-    ranked = (
-        select(
-            MessageRow.id,
-            func.row_number()
-            .over(
-                partition_by=(MessageRow.conversation_id, MessageRow.reply_to),
-                order_by=(MessageRow.at.asc(), MessageRow.id.asc()),
-            )
-            .label("place"),
-        )
-        .where(
-            MessageRow.tapback.is_(True),
-            tuple_(MessageRow.conversation_id, MessageRow.reply_to).in_(conv_packet_pairs),
-        )
-        .subquery()
-    )
-    tapbacks = list(
-        session.scalars(
-            select(MessageRow)
-            .join(ranked, ranked.c.id == MessageRow.id)
-            .where(ranked.c.place <= MAX_REACTIONS_PER_MESSAGE)
-            .order_by(MessageRow.at.asc(), MessageRow.id.asc())
-        )
-    )
-    if not tapbacks:
-        return {}
-    # Load all non-tapback parents sharing these packet IDs so reused packet IDs never cross-attach.
-    candidates: dict[tuple[str, int], list[tuple[str, datetime]]] = {}
-    for cid, pid, pkt, pat in session.execute(
-        select(MessageRow.conversation_id, MessageRow.id, MessageRow.packet_id, MessageRow.at)
+    shown = {row.id for row in parents}
+    keys = {(row.network_id, row.conversation_id, row.packet_id) for row in parents}
+    # A radio uses a packet ID again, so messages that are not shown can share one.
+    sharing: dict[tuple[str, int], list[tuple[str, datetime]]] = {}
+    for conversation_id, packet_id, message_id, at in session.execute(
+        select(MessageRow.conversation_id, MessageRow.packet_id, MessageRow.id, MessageRow.at)
         .where(
             MessageRow.tapback.is_(False),
             tuple_(MessageRow.network_id, MessageRow.conversation_id, MessageRow.packet_id).in_(
-                parent_keys
+                keys
             ),
         )
-        .order_by(MessageRow.at.asc(), MessageRow.id.asc())
+        .order_by(MessageRow.at, MessageRow.id)
     ):
-        if pkt is not None:
-            candidates.setdefault((cid, pkt), []).append((pid, pat.astimezone(UTC)))
+        if packet_id is not None:
+            sharing.setdefault((conversation_id, packet_id), []).append((message_id, at))
+    # The same choice as `resolve_parent_id`: each message answers until the next one with its ID.
+    periods: list[tuple[str, str, int, datetime, datetime]] = []
+    for (conversation_id, packet_id), group in sharing.items():
+        ends = [at for _, at in group[1:]] + [datetime.max.replace(tzinfo=UTC)]
+        for place, ((message_id, at), end) in enumerate(zip(group, ends, strict=True)):
+            start = at if place else at - REPLY_CLOCK_SKEW
+            if message_id in shown and start < end:
+                periods.append((message_id, conversation_id, packet_id, start, end))
+    period = (
+        values(
+            column("parent_id", MessageRow.id.type),
+            column("conversation_id", MessageRow.conversation_id.type),
+            column("packet_id", BigInteger),
+            column("start", DateTime(timezone=True)),
+            column("end", DateTime(timezone=True)),
+            name="period",
+        )
+        .data(periods)
+        .alias("period")
+    )
+    # A crowd can react to one message, so the database keeps only the first ones of each.
+    first = (
+        select(MessageRow.id)
+        .where(
+            MessageRow.tapback.is_(True),
+            MessageRow.conversation_id == period.c.conversation_id,
+            MessageRow.reply_to == period.c.packet_id,
+            MessageRow.at >= period.c.start,
+            MessageRow.at < period.c.end,
+        )
+        .order_by(MessageRow.at, MessageRow.id)
+        .limit(MAX_REACTIONS_PER_MESSAGE)
+        .correlate(period)
+        .lateral("first")
+    )
     attached: dict[str, list[MessageRow]] = {}
-    for tap in tapbacks:
-        if tap.reply_to is None:
-            continue
-        group = candidates.get((tap.conversation_id, tap.reply_to))
-        if not group:
-            continue
-        resolved = resolve_parent_id(tap.id, tap.at.astimezone(UTC), group)
-        if resolved in parent_ids:
-            bucket = attached.setdefault(resolved, [])
-            if len(bucket) < MAX_REACTIONS_PER_MESSAGE:
-                bucket.append(tap)
+    for parent_id, tapback in session.execute(
+        select(period.c.parent_id, MessageRow)
+        .select_from(period)
+        .join(first, true())
+        .join(MessageRow, MessageRow.id == first.c.id)
+        .order_by(MessageRow.at, MessageRow.id)
+    ):
+        attached.setdefault(parent_id, []).append(tapback)
     return attached
 
 

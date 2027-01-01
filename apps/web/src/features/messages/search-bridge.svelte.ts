@@ -76,6 +76,8 @@ export function createSearchBridge(
   let staleWhileHidden = $state(session.search.hits.length > 0);
   let preservedSelectedId: string | null = null;
   let preservedTargetCount = SEARCH_PAGE_LIMIT;
+  /** What lost its text since the last request began. Its answer can still hold that text. */
+  let cleared: DeletedCopyTarget[] = [];
 
   const hits = $derived(session.search.hits as MessageSearchHit[]);
   const selectedHit = $derived(
@@ -122,6 +124,10 @@ export function createSearchBridge(
     Boolean(submitted && (paneVisible || inMatchedConversation)),
   );
 
+  /** The match that is selected now, or the one that waits for its results. */
+  const keptMatch = (): string | null =>
+    selectedHit?.message.id ?? preservedSelectedId;
+
   function abortVisible(): void {
     visibleController?.abort();
     visibleController = null;
@@ -131,9 +137,13 @@ export function createSearchBridge(
 
   function applyResults(
     page: MessageSearchPage | null,
-    nextHits: readonly MessageSearchHit[],
+    found: readonly MessageSearchHit[],
     selectedId: string | null,
   ): void {
+    const nextHits = cleared.reduce(
+      (left, target) => clearDeletedCopies({ hits: left }, target).hits ?? left,
+      found,
+    );
     if (page) retentionDays = page.retention_days;
     session.search.hits = [...nextHits];
     session.search.nextBefore = page?.next_before ?? null;
@@ -164,7 +174,7 @@ export function createSearchBridge(
         hits.length,
         preservedTargetCount,
       );
-      const keepSelectedId = selectedHit?.message.id ?? preservedSelectedId;
+      cleared = [];
 
       try {
         const result = await fetchSearchPages(
@@ -183,18 +193,19 @@ export function createSearchBridge(
           return;
         }
         const { hits: collected, lastPage } = result;
+        const selectedId = keptMatch();
         staleWhileHidden = false;
         preservedSelectedId = null;
         preservedTargetCount = SEARCH_PAGE_LIMIT;
         error = "";
-        applyResults(lastPage, collected, keepSelectedId);
+        applyResults(lastPage, collected, selectedId);
         hasSearched = true;
       } catch (failure) {
         if (signal.aborted) return;
         if (isUnauthorized(failure)) options.onexpired();
         else if (isPermissionDenied(failure)) clear();
         else if (wasStale) {
-          preservedSelectedId = keepSelectedId;
+          preservedSelectedId = keptMatch();
           preservedTargetCount = targetCount;
           staleWhileHidden = false;
           applyResults(null, [], null);
@@ -219,7 +230,11 @@ export function createSearchBridge(
     const before = append ? session.search.nextBefore : null;
     if (append && (!before || loadingMore || loading)) return;
 
+    // One more page does not replace a refresh of the pages before it.
+    if (append && (backgroundRefresh.active || backgroundRefresh.pending))
+      deferredRefresh = true;
     backgroundRefresh.reset();
+    cleared = [];
     staleWhileHidden = false;
     if (!append) abortVisible();
     const nextController = new AbortController();
@@ -230,10 +245,6 @@ export function createSearchBridge(
       error = "";
     }
 
-    const keepSelectedId =
-      mode === "submit"
-        ? null
-        : (selectedHit?.message.id ?? preservedSelectedId);
     const targetCount =
       mode === "retry" ? preservedTargetCount : SEARCH_PAGE_LIMIT;
 
@@ -246,15 +257,17 @@ export function createSearchBridge(
           nextController.signal,
         );
         if (nextController.signal.aborted || !result) return;
+        const selectedId = keptMatch();
         preservedSelectedId = null;
         preservedTargetCount = SEARCH_PAGE_LIMIT;
-        applyResults(result.lastPage, result.hits, keepSelectedId);
+        applyResults(result.lastPage, result.hits, selectedId);
       } else {
         const page = await searchMessages(
           { ...input, before, limit: SEARCH_PAGE_LIMIT },
           nextController.signal,
         );
         if (nextController.signal.aborted) return;
+        const selectedId = mode === "submit" ? null : keptMatch();
         if (mode !== "more") {
           preservedSelectedId = null;
           preservedTargetCount = SEARCH_PAGE_LIMIT;
@@ -262,7 +275,7 @@ export function createSearchBridge(
         applyResults(
           page,
           append ? [...hits, ...page.hits] : page.hits,
-          keepSelectedId,
+          selectedId,
         );
       }
       hasSearched = true;
@@ -350,13 +363,15 @@ export function createSearchBridge(
   }
 
   function clearCopies(target: DeletedCopyTarget): void {
+    if (loading || loadingMore || backgroundRefresh.active)
+      cleared.push(target);
     if (!hits.length) return;
-    const cleared = clearDeletedCopies({ hits }, target).hits;
-    if (!cleared || cleared === hits) return;
+    const left = clearDeletedCopies({ hits }, target).hits;
+    if (!left || left === hits) return;
     const currentId = selectedHit?.message.id ?? null;
-    session.search.hits = [...cleared];
+    session.search.hits = [...left];
     session.search.selectedIndex = currentId
-      ? cleared.findIndex((hit) => hit.message.id === currentId)
+      ? left.findIndex((hit) => hit.message.id === currentId)
       : -1;
   }
 
@@ -505,11 +520,20 @@ export function createSearchBridge(
       ensurePaneVisible();
     },
     close() {
-      // An unfinished search runs again when its results are next in use.
+      // Unfinished work runs again when its results are next in use.
+      const unfinished =
+        deferredRefresh ||
+        backgroundRefresh.active ||
+        backgroundRefresh.pending;
       if (loading) staleWhileHidden = true;
       abortVisible();
       session.search.open = false;
-      if (!inUse) backgroundRefresh.reset();
+      if (inUse) flushDeferredRefresh();
+      else {
+        backgroundRefresh.reset();
+        deferredRefresh = false;
+        if (unfinished) staleWhileHidden = true;
+      }
       void tick().then(() => {
         document.getElementById("messages-search-open")?.focus();
       });

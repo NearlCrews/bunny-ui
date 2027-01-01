@@ -6,6 +6,7 @@
   import { buildThreadRows } from "./grouping";
   import MessageIcon from "./MessageIcon.svelte";
   import MessageItem from "./MessageItem.svelte";
+  import { MAX_UNREAD } from "./thread";
   import { END_DISTANCE } from "./thread-store.svelte";
   import type { MessageContext, ThreadStore } from "./thread-store-types";
   import { useThreadView } from "./thread-view.svelte";
@@ -31,7 +32,6 @@
   let endMarker = $state<HTMLSpanElement>();
   const threadView = useThreadView();
   const chainFocused = $derived(threadView?.chainFocused ?? false);
-  const MAX_UNREAD = 100;
   const unreadLabel = $derived.by(() => {
     const count = store.conversation?.unread ?? 0;
     if (count <= 0) return "New messages";

@@ -339,6 +339,9 @@ test("marks read automatically when all unread messages fit on screen, keeps lon
     .toEqual([
       { call: "mark all read", body: { up_to_sequence: 80 }, key: undefined },
     ]);
+  await expect(
+    page.getByText("All conversations marked as read."),
+  ).toBeVisible();
   await expect(button(page, "Mark all read")).toBeDisabled();
 });
 

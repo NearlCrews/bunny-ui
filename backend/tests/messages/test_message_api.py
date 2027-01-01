@@ -476,6 +476,26 @@ def test_a_message_shows_only_the_first_reactions_of_a_crowd(
     assert shown == [["👍", "🔥"], ["👍", "🔥"]]
 
 
+def test_reactions_to_an_older_message_do_not_use_up_those_of_a_new_one(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(message_views, "MAX_REACTIONS_PER_MESSAGE", 2)
+    store_channel(api.bench)
+    for body, reactions, first_id in (("Older", "👍🔥🎉", 9400), ("Newer", "👋🎈🌲", 9410)):
+        # The radio uses the packet ID 9400 again a day later.
+        api.bench.clock.advance(86_500)
+        hear(api.bench, packet_id=9400, body=body, payload=body)
+        for place, emoji in enumerate(reactions, start=1):
+            api.bench.clock.advance(1)
+            hear(api.bench, packet_id=first_id + place, body=emoji, reply_to=9400, tapback=True)
+    page = api.get(f"/conversations/{CHANNEL_ID}/messages?limit=10&reactions=attached")
+    shown = {
+        message["text"]: [item["text"] for item in message["reactions"]]
+        for message in page["messages"]
+    }
+    assert shown == {"Older": ["👍", "🔥"], "Newer": ["👋", "🎈"]}
+
+
 def test_before_and_after_cursors_survive_expired_boundary_row(api: Api) -> None:
     store_channel(api.bench)
     for idx in range(9):

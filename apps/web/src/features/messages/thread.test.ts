@@ -452,9 +452,10 @@ describe("a conversation's messages", () => {
     expect(all.hits).toHaveLength(0);
   });
 
-  it("subtracts only actually cleared unread counts when marking all read", () => {
+  it("leaves only newer messages unread when marking all read", () => {
     const list = {
-      unread_total: 5,
+      // More than the sum: the count of each conversation has a limit.
+      unread_total: 150,
       max_sequence: 50,
       conversations: [
         {
@@ -477,21 +478,19 @@ describe("a conversation's messages", () => {
     } as unknown as ConversationList;
 
     const partial = applyMarkAllRead(list, 50);
-    expect(partial.remaining).toBe(3);
-    expect(partial.list.unread_total).toBe(3);
-    expect(partial.list.conversations[0]).toMatchObject({
+    expect(partial.unread_total).toBe(3);
+    expect(partial.conversations[0]).toMatchObject({
       read_sequence: 40,
       unread: 0,
       peer_wrote_last: false,
       unread_replies_to_own: 0,
     });
-    expect(partial.list.conversations[1]).toMatchObject({
+    expect(partial.conversations[1]).toMatchObject({
       read_sequence: 47,
       unread: 3,
     });
 
     const complete = applyMarkAllRead(list, 55);
-    expect(complete.remaining).toBe(0);
-    expect(complete.list.unread_total).toBe(0);
+    expect(complete.unread_total).toBe(0);
   });
 });
