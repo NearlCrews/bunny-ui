@@ -21,6 +21,7 @@ The installer pulls the published app and publisher images without a registry lo
 | `./deploy/compose.sh up --usb` | Lets BunnyUI find radios on USB and in your network. A new installation does this without the option. See [Device access](#device-access) |
 | `./deploy/compose.sh up --bluetooth` | The same, with Bluetooth |
 | `./deploy/compose.sh up --no-usb` | Turns off the search on USB, in your network, and over Bluetooth |
+| `./deploy/compose.sh up --tailscale [NAME]` | Gives BunnyUI an [address in your Tailscale network](#the-address-of-bunnyui-in-tailscale), by default with the name `bunnyui` |
 | `./deploy/compose.sh up --build` | Builds and starts this checkout instead of a release |
 | `./deploy/compose.sh down` | Stops BunnyUI, and keeps the database and private files |
 | `./deploy/compose.sh backup [DIRECTORY]` | Saves the database and its version in a new private directory, by default in your home directory |
@@ -288,6 +289,17 @@ Two settings of the connectors role name the other addresses of this computer th
 Meshtastic apps connect without a password, and the TCP protocol is not encrypted. Every device that reaches the port can read the radio's messages and send as the radio. Limit access with the host firewall or the tailnet rules, and never forward the port from the internet.
 
 In the Compose example, loopback is the connectors container itself, so no app outside it can connect. `compose.virtual-node.yaml` opens the container side for each virtual node that has `Local network` selected, and publishes the port on one host address. That host address, not the choice under `Phone app`, then decides who can connect. `Phone app` shows the address that the browser used for BunnyUI, because the container knows only its own, `0.0.0.0`. Enter the address of the host in the app.
+
+## The address of BunnyUI in Tailscale
+
+`./deploy/compose.sh up --tailscale` does the same as **Settings → Other devices**, for a computer without a screen. It starts BunnyUI, prints a link to approve it in Tailscale, and waits for up to 30 minutes. Then it prints the address. While there is no owner account, the address carries the setup token, so keep it private.
+
+- BunnyUI runs while the command waits, and continues after Ctrl+C. Other commands of the installer can run meanwhile. The same command continues later.
+- The command ends with an error if the address does not work yet. BunnyUI then still runs.
+- It also turns on the publisher in an older installation. Names of radios that are already turned on then [start as well](#names-in-tailscale). If the installed version is too old for the address, the command changes nothing and asks for an update first.
+- It works only together with the approval, so it is no option for a script that runs without a person.
+
+The [guide to the name](../backend/WEB_NAME.md) has the details.
 
 ## Names in Tailscale
 

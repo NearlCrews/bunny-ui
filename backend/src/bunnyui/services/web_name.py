@@ -19,8 +19,9 @@ from bunnyui.domain.web_name import (
 from bunnyui.ports.web_name import WebNameRepository
 from bunnyui.services.auth import actor_id
 
-TURN_ON = "BUNNY_UI_ENABLE_PUBLISHER=true ./deploy/compose.sh up"
+TURN_ON = "./deploy/compose.sh up --tailscale"
 START = "./deploy/compose.sh up"
+LOCAL_ACTOR = "local-installer"
 
 
 class WebNameService:
@@ -47,6 +48,10 @@ class WebNameService:
         self._allow(principal)
         return self._present()
 
+    def at_computer(self) -> WebName:
+        """Answer a person who runs a command on this computer, and so needs no session."""
+        return self._present()
+
     def _present(self) -> WebName:
         if not self._available:
             return unavailable(TURN_ON)
@@ -59,12 +64,20 @@ class WebNameService:
         self, principal: Principal, revision: int, label: str, sign_in: bool, request_key: str
     ) -> WebName:
         self._allow(principal)
+        return self._save(revision, label, sign_in, actor_id(principal), request_key)
+
+    def save_at_computer(
+        self, revision: int, label: str, sign_in: bool, request_key: str
+    ) -> WebName:
+        return self._save(revision, label, sign_in, LOCAL_ACTOR, request_key)
+
+    def _save(
+        self, revision: int, label: str, sign_in: bool, actor: str, request_key: str
+    ) -> WebName:
         if not self._available:
             raise WebNameError("web_name_unavailable")
         require_range(revision, 0, 2**31 - 1, "invalid_revision")
-        self._repository.save(
-            revision, publication_label(label), sign_in, actor_id(principal), request_key
-        )
+        self._repository.save(revision, publication_label(label), sign_in, actor, request_key)
         return self._present()
 
     def remove(self, principal: Principal, revision: int, request_key: str) -> WebName:

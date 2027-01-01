@@ -34,6 +34,7 @@ What changed for people who run BunnyUI. Each version has container images on th
 ### On your phone and other computers
 
 - **BunnyUI gets its own address in Tailscale**, such as `https://bunnyui.YOUR-NETWORK.ts.net`. Select **Open it on your phone too** after your first radio, or open **Settings → Other devices**. You approve BunnyUI on a page of Tailscale, so you need no token and no proxy. A QR code brings the address to your phone.
+- On a computer without a screen, such as a Raspberry Pi, `./deploy/compose.sh up --tailscale` prints the link to approve BunnyUI. Then it prints the address where you create your account.
 - Only devices that your Tailscale rules allow can reach the address, and never the public internet. Everyone still signs in to BunnyUI. The local address keeps working.
 - An installation that already exists changes nothing until an administrator asks for the address.
 

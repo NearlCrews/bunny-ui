@@ -6,12 +6,21 @@ BunnyUI can have a name of its own in a private Tailscale network, `bunnyui` by 
 
 A person adds the name through a sign-in page of Tailscale. That needs no token, no tag, and no change of the access rules, and the device belongs to the account that approved it.
 
-1. An administrator presses the button. BunnyUI stores the press with its time and the epoch of the database.
+1. An administrator presses the button, or a person runs `./deploy/compose.sh up --tailscale` on the computer. BunnyUI stores the press with its time and the epoch of the database.
 2. The publication keeper passes the press on to the publisher, for at most 30 minutes and only for the same epoch. A row in the database never starts a sign-in by itself, so a restored backup adds nothing to a network.
-3. The publisher asks Tailscale for a link, and the page shows it. Whoever opens the link adds BunnyUI to **their own** network. Only the browser session of an administrator gets it, and it is in no log and no backup. The keeper and the app both refuse a link that is not `https://login.tailscale.com/a/...`.
+3. The publisher asks Tailscale for a link, and the page shows it. Whoever opens the link adds BunnyUI to **their own** network. Only the browser session of an administrator and the command on the computer get it, and it is in no log and no backup. The keeper and the app both refuse a link that is not `https://login.tailscale.com/a/...`.
 4. After the approval, the publisher gets a certificate through Tailscale, and opens port 443 of the name.
 
 If nobody approves the link within 30 minutes, the publisher deletes the new identity. A later approval of the old link then adds only an entry that never connects.
+
+## The command of the installer
+
+`up --tailscale [NAME]` starts BunnyUI, and then runs `python -m bunnyui.runtime.cli web-name` in the container of the app. A person who can run Docker on the computer already controls BunnyUI, so this command needs no session. The audit log names it `local-installer`.
+
+- It presses once, shows the title and the sentences of each step as the page does, and prints only the address on its standard output.
+- It ends after 30 minutes, when its input closes, or when only a person can go on, such as after an ended sign-in.
+- It runs after the healthy start and without the lock of the installation. Its failure never stops BunnyUI, and never brings back an earlier version.
+- The installer refuses a version from before the database revision `20270101_36`, before it changes anything.
 
 ## What the publisher does
 

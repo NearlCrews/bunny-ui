@@ -14,9 +14,23 @@ cd bunny-ui
 
 The last command downloads the newest release, starts it, and prints a link. If something is missing, such as Docker, it says what to do.
 
-Open the link on the same computer. If you use that computer only over SSH, first [open a tunnel](#open-bunnyui-from-another-computer), and the link works on your own computer. Choose a **Username** and a **Password** of at least 12 characters, then select **Create owner account**. The link works once, so keep it private until then. On later visits, open [http://127.0.0.1:4180](http://127.0.0.1:4180/) and sign in.
+Open the link on the same computer. If that computer has no screen, such as a Raspberry Pi, see [the next part](#start-on-a-computer-without-a-screen). Choose a **Username** and a **Password** of at least 12 characters, then select **Create owner account**. The link works once, so keep it private until then. On later visits, open [http://127.0.0.1:4180](http://127.0.0.1:4180/) and sign in.
 
 ![The Set up BunnyUI page with empty username and password fields](media/owner-setup.webp)
+
+### Start on a computer without a screen
+
+With [Tailscale](https://tailscale.com), a private network for your own devices, you can set up BunnyUI from your phone or another computer. First install the Tailscale app there and sign in. Then start BunnyUI like this, for example over SSH:
+
+```sh
+./deploy/compose.sh up --tailscale
+```
+
+1. The command prints a link to Tailscale. Open it on any device, sign in with the same account, and approve BunnyUI.
+2. The command continues by itself. If your network still lacks a setting, it names the setting and links to it.
+3. At the end, it prints the link to create your account. Open it on a device that uses your Tailscale network.
+
+BunnyUI gets the name `bunnyui`. For another one, add it to the command, such as `up --tailscale ridge`. Without Tailscale, [open a tunnel](#open-bunnyui-from-another-computer) instead.
 
 ## Connect your mesh
 
@@ -50,7 +64,7 @@ For a private MQTT server or a MeshCore radio, see [Connect a radio, server, or 
 
 Use the whole address, such as `https://bunnyui.YOUR-NETWORK.ts.net`. The name and the name of your Tailscale network appear in a public list of certificates.
 
-Tailscale ends the sign-in of BunnyUI after 180 days. To keep the address, follow the link to your machines at Tailscale, and choose **Disable key expiry** for BunnyUI. To approve it again after the end, open BunnyUI on the computer that runs it.
+Tailscale ends the sign-in of BunnyUI after 180 days. To keep the address, follow the link to your machines at Tailscale, and choose **Disable key expiry** for BunnyUI. To approve it again after the end, open BunnyUI on the computer that runs it, or run `./deploy/compose.sh up --tailscale` there.
 
 ## Open BunnyUI from another computer
 

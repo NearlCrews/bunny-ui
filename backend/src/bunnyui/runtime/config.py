@@ -21,6 +21,7 @@ OWNER = "bunnyui"
 ROLE_ACCOUNTS = {
     "app": Account.APP,
     "recover": Account.APP,
+    "web-name": Account.APP,
     "worker": Account.WORKER,
     "connectors": Account.CONNECTORS,
 }

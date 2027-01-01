@@ -136,6 +136,11 @@ if grep -nE '<<< "\$\((docker|query|"\$\{compose)' "$installer"; then exit 1; fi
 # An option in the wrong place must not start something else.
 refused 'Put --usb directly after up' "$installer" up --wait-timeout 5 --usb
 refused 'Put --no-usb directly after up' "$installer" up --wait-timeout 5 --no-usb
+refused 'Put --tailscale directly after up' "$installer" up --wait-timeout 5 --tailscale
+for name in bunny.ui ridge- 'a b' "$(printf 'a%.0s' {1..41})"; do
+    refused 'Use 1 to 40 letters, digits, and hyphens' "$installer" up --tailscale "$name"
+done
+BUNNY_UI_FIXTURE_MODE=true refused 'without fictional data' "$installer" up --tailscale --usb
 for option in --usb --bluetooth; do
     refused 'Use --no-usb without' "$installer" up --no-usb "$option"
 done
@@ -203,11 +208,19 @@ case "$*" in
     pull*) [[ $HAS != *no-download* ]] ;;
     image*Architecture*) echo amd64 ;;
     image*) echo sha256:0000000000000000000000000000000000000000000000000000000000000000 ;;
+    run*--entrypoint\ python\ sha256:*' -c '* | run*--entrypoint\ python\ registry*' -c '*)
+        [[ $HAS == *old* ]] || echo 20270101_36 ;;
     run*) mkdir -p "$BUNNY_UI_STATE_DIR/secrets"
         echo false > "$BUNNY_UI_STATE_DIR/secrets/fixture_mode"
         echo made-up_Token > "$BUNNY_UI_STATE_DIR/secrets/setup_token" ;;
     *'ps --quiet app') [[ $HAS != *running* ]] || echo 0123456789ab ;;
     'ps --all --quiet'*finder) [[ $HAS != *finder* ]] || echo ba9876543210 ;;
+    *' web-name'*)
+        # The installer holds no lock while it waits, and the input of the command stays open.
+        flock --nonblock "$BUNNY_UI_STATE_DIR/install.lock" true || exit 1
+        if read -r -t 0.2; then exit 1; elif (( $? <= 128 )); then exit 1; fi
+        echo 'Approve BunnyUI in Tailscale' >&2
+        [[ $HAS != *no-approval* ]] && echo https://bunnyui.fictional.ts.net ;;
     compose*'FROM auth_owner'*) if [[ $HAS == *owner* ]]; then echo 1; else echo 0; fi ;;
     compose*' up '*database) ;;
     compose*' up '*) [[ $HAS != *no-start* ]] ;;
@@ -299,6 +312,31 @@ first owner > "$state/said"
 if [[ -e $new/finder ]] || grep -Eq 'group|Bluetooth' "$state/said"; then exit 1; fi
 rm -rf -- "$new"
 refused 'up --no-usb' first no-start
+
+# The option gives the page an address in Tailscale, and an earlier installation its publisher.
+first '' --tailscale --no-usb > "$state/said" 2>"$state/error"
+grep -Fxq "BunnyUI is ready at http://127.0.0.1:$port" "$state/said"
+grep -Fxq '  https://bunnyui.fictional.ts.net/#setup=made-up_Token' "$state/said"
+[[ $(grep -c 'setup=' "$state/said") == 1 && -e $new/no-usb ]]
+grep -Fxq 'Approve BunnyUI in Tailscale' "$state/error"
+grep -Eq 'exec -T app .* web-name$' "$calls"
+rm -rf -- "$new/publisher"
+first owner --tailscale Ridge > "$state/said" 2>"$state/error"
+grep -Fxq 'In your Tailscale network, open BunnyUI at https://bunnyui.fictional.ts.net' "$state/said"
+if grep -Fq 'setup=' "$state/said"; then exit 1; fi
+grep -Eq 'exec -T app .* web-name --name ridge$' "$calls"
+grep -Fq compose.publisher.yaml "$calls"
+# Without the approval, BunnyUI runs on, and the same command continues.
+refused 'To go on, run: ' first no-approval --tailscale ridge
+grep -Fq 'up --tailscale ridge' "$state/error"
+grep -Fxq "  http://127.0.0.1:$port/#setup=made-up_Token" <(first no-approval --tailscale 2>/dev/null || true)
+# A plain start asks for nothing, and an old version keeps its services.
+first owner > /dev/null
+if grep -Fq web-name "$calls"; then exit 1; fi
+rm -rf -- "$new/publisher"
+refused 'The installed version cannot do this yet' first 'old owner' --tailscale
+if [[ -e $new/publisher ]] || grep -Eq ' up |web-name' "$calls"; then exit 1; fi
+rm -rf -- "$new"
 
 # A start that waited for another command uses the version and the settings from after the wait.
 mkdir -m 700 "$state/waiting"

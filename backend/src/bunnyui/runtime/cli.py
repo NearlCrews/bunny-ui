@@ -74,18 +74,24 @@ def serve(app: FastAPI, sockets: list[socket.socket], **options: Any) -> None:
 def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = SafeArgumentParser(description="BunnyUI process roles")
     parser.add_argument(
-        "role", choices=("migrate", "app", "worker", "connectors", "restored", "recover")
+        "role",
+        choices=("migrate", "app", "worker", "connectors", "restored", "recover", "web-name"),
     )
     parser.add_argument(
         "--password-file", help="private replacement-password file for local recovery"
     )
+    parser.add_argument("--name", help="name of the web page in Tailscale")
     arguments = parser.parse_args(argv)
     if arguments.password_file and arguments.role != "recover":
         raise CLIArgumentError("password file is only valid for local recovery")
+    if arguments.name and arguments.role != "web-name":
+        raise CLIArgumentError("name is only valid for the web name")
     return arguments
 
 
-def run_role(role: str, config: Config, *, password_file: str | None = None) -> int:
+def run_role(
+    role: str, config: Config, *, password_file: str | None = None, name: str | None = None
+) -> int:
     database = Database(config.database_url)
     try:
         if role == "migrate":
@@ -161,6 +167,10 @@ def run_role(role: str, config: Config, *, password_file: str | None = None) -> 
             services.auth.recover(password)
             print(RECOVERY_RESULT)
             return 0
+        if role == "web-name":
+            from bunnyui.runtime.web_name_command import join_tailnet
+
+            return join_tailnet(services.web_name, name)
         stop = Event()
         with shutdown_signals(stop):
             if role == "worker":
@@ -185,7 +195,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         arguments = _arguments(argv)
         role = str(arguments.role)
         config = Config.from_env(role=role)
-        return run_role(role, config, password_file=arguments.password_file)
+        return run_role(role, config, password_file=arguments.password_file, name=arguments.name)
     except KeyboardInterrupt:
         return 130
     except SystemExit as exc:

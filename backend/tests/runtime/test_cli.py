@@ -88,7 +88,10 @@ def test_main_dispatches_validated_config_and_recovery_file(
     monkeypatch.setenv("BUNNY_UI_DATABASE_PASSWORD_FILE", str(password))
     captured: list[tuple[str, Config, str | None]] = []
 
-    def role(role_name: str, config: Config, *, password_file: str | None = None) -> int:
+    def role(
+        role_name: str, config: Config, *, password_file: str | None = None, name: str | None = None
+    ) -> int:
+        assert name is None
         captured.append((role_name, config, password_file))
         return 0
 

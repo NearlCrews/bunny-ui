@@ -16,6 +16,9 @@ Usage: deploy/compose.sh [COMMAND]
                                      A new installation does. Remembered.
                         --bluetooth  Find Bluetooth radios too. Remembered.
                         --no-usb     Look for no radios, and open no USB port. Remembered.
+                        --tailscale [NAME]
+                                     Give BunnyUI an address in your Tailscale network, by
+                                     default with the name bunnyui. Prints a link to approve it.
                         --build      Build this checkout instead.
                         --update-button [off]
                                      Let an administrator start "update" from the web page.
@@ -56,6 +59,8 @@ if (( $# )); then shift; fi
 arguments=("$@")
 build_checkout=false
 update_button=
+tailscale=false
+tailscale_name=
 usb=false
 bluetooth=false
 no_usb=false
@@ -73,6 +78,10 @@ while (( $# )); do
             update_button=on
             if [[ ${2:-} == off ]]; then update_button=off; shift; fi
             ;;
+        up:--tailscale)
+            tailscale=true
+            if [[ -n ${2:-} && $2 != -* ]]; then tailscale_name=${2,,}; shift; fi
+            ;;
         up:--no-usb) no_usb=true ;;
         restore:--no-backup) save_first=false ;;
         *) break ;;
@@ -82,11 +91,14 @@ done
 if [[ $command == up ]]; then
     for argument in "$@"; do
         case "$argument" in
-            --build | --usb | --bluetooth | --no-usb | --update-button) fail "Put $argument directly after $command." ;;
+            --build | --usb | --bluetooth | --no-usb | --tailscale | --update-button) fail "Put $argument directly after $command." ;;
         esac
     done
 fi
 [[ $no_usb == false || $usb == false ]] || fail 'Use --no-usb without --usb and --bluetooth.'
+[[ -z $tailscale_name || $tailscale_name =~ ^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$ ]] ||
+    fail 'Use 1 to 40 letters, digits, and hyphens as the name for Tailscale. Start and end with a letter or digit.'
+[[ $tailscale == false || ${BUNNY_UI_FIXTURE_MODE:-false} != true ]] || fail 'Use --tailscale without fictional data.'
 [[ $build_checkout == false || -z ${BUNNY_UI_IMAGE:-} ]] || fail 'Use either BUNNY_UI_IMAGE or --build.'
 
 deploy_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -272,7 +284,8 @@ image_label() { # IMAGE NAME
 # Creating its private state directory records the operator's decision across restarts.
 choose_publisher() {
     unset BUNNY_UI_INSTALL_PUBLISHER_IMAGE
-    if [[ -d $BUNNY_UI_SECRET_DIR && ! -d $state/publisher && ${BUNNY_UI_ENABLE_PUBLISHER:-false} != true ]]; then
+    if [[ -d $BUNNY_UI_SECRET_DIR && ! -d $state/publisher && $tailscale == false &&
+        ${BUNNY_UI_ENABLE_PUBLISHER:-false} != true ]]; then
         return
     fi
     export BUNNY_UI_PUBLISHER_DIR="$state/publisher"
@@ -422,6 +435,8 @@ keep_images() {
     done
 }
 
+# Every version since this change of the database has the address in Tailscale.
+tailscale_schema=20270101_36
 get_images() {
     keep_images
     if [[ $build_checkout == true ]]; then
@@ -431,6 +446,10 @@ get_images() {
         get_image "$BUNNY_UI_INSTALL_IMAGE"
     fi
     [[ -n ${BUNNY_UI_INSTALL_PUBLISHER_IMAGE:-} ]] || return 0
+    # Check this before the publisher gets its directory, which turns it on for good.
+    if [[ $tailscale == true ]] && ! knows_schema "$BUNNY_UI_INSTALL_IMAGE" "$tailscale_schema"; then
+        fail "The installed version cannot do this yet. Nothing has changed. First run: $self update"
+    fi
     if [[ $build_checkout == false || -n ${BUNNY_UI_PUBLISHER_IMAGE:-} ]]; then
         get_image "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE"
     else
@@ -883,6 +902,30 @@ invite_owner() {
     link=$(address)
     printf 'BunnyUI is ready. Open this link to create your account:\n  %s/#setup=%s\n' "${link%/}" "$token"
     printf '%s\n' 'It works once. Keep it private until your account exists.'
+}
+
+# BunnyUI works already, so nothing here can stop it or return to another version. The app in
+# its container asks for the link, and says the same as the page.
+join_tailnet() {
+    local link open_end again_command="$self up --tailscale${tailscale_name:+ $tailscale_name}"
+    printf 'BunnyUI is ready at %s\n' "$(address)"
+    # The approval can take a while, and other commands may run meanwhile.
+    exec 9>&-
+    # This input ends with the installer, and then the command in the container ends too.
+    exec {open_end}<> <(:)
+    if link=$("${compose[@]}" exec -T app python -m bunnyui.runtime.cli web-name \
+        ${tailscale_name:+--name "$tailscale_name"} <&"$open_end") && [[ $link == https://*.ts.net ]]; then
+        # Somebody can have created the account meanwhile.
+        if needs_owner; then
+            printf 'Open this link on a device in your Tailscale network to create your account:\n  %s/#setup=%s\n' \
+                "$link" "$(<"$BUNNY_UI_SECRET_DIR/setup_token")"
+        else
+            printf 'In your Tailscale network, open BunnyUI at %s\n' "$link"
+        fi
+        return
+    fi
+    if needs_owner; then invite_owner; fi
+    fail "BunnyUI runs, but it has no address in Tailscale yet. To go on, run: $again_command"
 }
 
 # What this computer has or lacks for radios matters once.
@@ -1404,6 +1447,11 @@ case "$command" in
             printf 'To return to the version from before, run: %s\n' "$back"
         elif [[ -n ${previous[app]:-} && -z ${BUNNY_UI_IMAGE:-} && $build_checkout == false ]]; then
             printf 'The version has not changed. To get the newest one, run: %s update\n' "$self"
+        fi
+        if [[ $tailscale == true ]]; then
+            mention_radios
+            join_tailnet
+            exit
         fi
         if needs_owner; then invite_owner; else printf 'BunnyUI is ready at %s\n' "$(address)"; fi
         mention_radios
