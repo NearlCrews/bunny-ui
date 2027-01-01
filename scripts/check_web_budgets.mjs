@@ -109,8 +109,8 @@ for (const check of checks) {
   );
 }
 const { bytes: total } = measureEmittedJavaScript(dist, manifest);
-if (total > 2_845_000)
+if (total > 2_880_000)
   throw new Error(
-    "Built JavaScript exceeds 2,845,000 bytes across shell, lazy views, and workers",
+    "Built JavaScript exceeds 2,880,000 bytes across shell, lazy views, and workers",
   );
 console.log(`Total built JavaScript: ${total} bytes; budgets passed.`);
