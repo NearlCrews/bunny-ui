@@ -491,7 +491,7 @@ ALONE: dict[str, Allowed] = {
     "committed_work": allowed("the connectors report their state", "processed_at", more=True),
     "maintenance_state": allowed("the limits follow the clock", "late_floor", "settled_floor"),
     "maintenance_task": allowed("the worker keeps the time", anything=True),
-    "publication_status": allowed("the publisher looks at the name", "tailnet_at"),
+    "publication_status": allowed("the publisher looks at the name", "tailnet", "tailnet_at"),
     "rollup_bucket": allowed("summaries are computed again", anything=True),
     "rollup_coverage": allowed("summaries are computed again", anything=True),
     "rule": allowed(

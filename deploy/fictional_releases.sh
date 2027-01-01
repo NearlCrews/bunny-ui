@@ -7,7 +7,8 @@
 #   fictional_releases.sh DIRECTORY latest VERSION
 #
 # DIRECTORY/origin.git is the repository that an installation follows. `release` adds a commit to
-# its main branch. Only `latest` offers the images, as the last step of the release workflow does.
+# its main branch. If DIRECTORY/page.json exists, the page of these releases reads it instead of
+# asking GitHub. Only `latest` offers the images, as the last step of the release workflow does.
 set -euo pipefail
 
 work=$(realpath -m -- "$1")
@@ -81,6 +82,7 @@ change() { # VERSION KIND
             migration "$name" <<< "ALTER TABLE message_retention ADD COLUMN test_${1//[v.]/} integer NOT NULL DEFAULT 1; CREATE INDEX ON message_text (length(body));" ;;
         evidence) evidence ;;
         slow-migration) migration "$name" <<< "$lose_data SELECT pg_sleep(${SECONDS_OF_WORK:-150})" ;;
+        slow-good) migration "$name" <<< "SELECT pg_sleep(${SECONDS_OF_WORK:-150})" ;;
         migration-fails) migration "$name" <<< "$lose_data SELECT 1 / 0" ;;
         # The migration commits, and the work after it stops in the middle.
         evidence-fails)
@@ -120,6 +122,7 @@ build() { # IMAGE VERSION COMMIT
         # The base image has labels of its own, and a label cannot be removed.
         printf 'FROM %s\nCOPY --chown=0:0 --chmod=a+rX src /app/backend/src\nCOPY --chown=0:0 --chmod=a+rX migrations /app/backend/migrations\n' \
             "$(setting app)" > "$context/Dockerfile"
+        printf 'ENV BUNNY_UI_RELEASE=%s\n' "$version" >> "$context/Dockerfile"
     else
         printf 'FROM %s\n' "$(setting publisher)" > "$context/Dockerfile"
     fi
@@ -147,6 +150,22 @@ case "$action" in
         git -C "$tree" rm -rq --cached . > /dev/null
         git -C "$tree" checkout --quiet --force "$(setting base)" -- .
         git -C "$tree" clean -fdq
+        sed -i "s/^VERSION = .*/VERSION = \"${1#v}\"/" "$tree/backend/src/bunnyui/domain/version.py"
+        if [[ -f $work/page.json ]]; then
+            cp -- "$work/page.json" "$tree/backend/src/bunnyui/runtime/"
+            # This is the one function that asks GitHub.
+            cat >> "$tree/backend/src/bunnyui/runtime/github_releases.py" <<'EOT'
+
+
+def get(url: str) -> HttpAnswer:
+    from pathlib import Path
+
+    return HttpAnswer(200, Path(__file__).with_name("page.json").read_bytes())
+
+
+GitHubReleases.__init__.__defaults__ = (get,)
+EOT
+        fi
         change "$1" "$2"
         git -C "$tree" add --all
         git -C "$tree" commit --quiet --allow-empty --message "Release $1 ($2)"
