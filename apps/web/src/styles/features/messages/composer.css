@@ -1,0 +1,18 @@
+.messages-blocked {
+  font-size: var(--typography-role-bodySmall-size);
+}
+.messages-page .messages-blocked:empty,
+.messages-composer .field-hint:empty {
+  display: none;
+}
+.messages-composer {
+  gap: var(--space-3);
+}
+.messages-reply {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  font-size: var(--typography-role-bodySmall-size);
+  overflow-wrap: anywhere;
+}

@@ -11,11 +11,22 @@ export const newAttempt = (sourceId: string, epoch: string): SendAttempt => ({
   key: crypto.randomUUID(),
 });
 
+/** The message being answered by a draft, with enough text for a quiet preview. */
+export interface ReplyTarget {
+  id: string;
+  name: string;
+  snippet: string;
+  textState?: string;
+}
+
+export type RetryMode = "safe" | "duplicate" | null;
+
 /** One unsent message. The application keeps it until it leaves or the person signs out. */
 export interface MessageDraft {
   text: string;
   sourceId: string;
-  replyTo: { id: string; name: string } | null;
+  replyTo: ReplyTarget | null;
+  retryMode: RetryMode;
   attempt: SendAttempt | null;
 }
 
@@ -25,6 +36,7 @@ export const emptyDraft = (): MessageDraft => ({
   text: "",
   sourceId: "",
   replyTo: null,
+  retryMode: null,
   attempt: null,
 });
 

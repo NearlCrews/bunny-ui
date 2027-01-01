@@ -41,7 +41,12 @@
 @import "./features/connections/connections.css";
 @import "./features/sources/sources.css";
 @import "./features/virtual-nodes/virtual-nodes.css";
-@import "./features/messages/messages.css";
+@import "./features/messages/layout.css";
+@import "./features/messages/thread.css";
+@import "./features/messages/actions.css";
+@import "./features/messages/delivery.css";
+@import "./features/messages/composer.css";
+@import "./features/messages/threads-and-search.css";
 @import "./features/rules/list-and-editor.css";
 @import "./features/rules/flow-and-fields.css";
 @import "./features/rules/results.css";

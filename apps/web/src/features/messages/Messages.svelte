@@ -25,7 +25,7 @@
   import NewConversation from "./NewConversation.svelte";
   import StorageSettings from "./StorageSettings.svelte";
   import Thread from "./Thread.svelte";
-  import type { ListForms, MessageDrafts } from "./draft";
+  import { ensureMessageSession, type MessageSessionHolder } from "./session";
   import { conversationTitle, nodeName } from "./labels";
   import { preserveRead } from "./thread";
 
@@ -33,8 +33,7 @@
     conversationId,
     snapshot,
     permissions,
-    drafts = $bindable(),
-    forms = $bindable(),
+    session,
     onnavigate,
     onvisit,
     onrecheck,
@@ -44,14 +43,15 @@
     conversationId: string | null;
     snapshot: Snapshot | null;
     permissions: readonly string[];
-    drafts: MessageDrafts;
-    forms: ListForms;
+    session: MessageSessionHolder;
     onnavigate: (event: MouseEvent, path: string) => void;
     onvisit: (path: string, moveFocus?: boolean) => void;
     /** Asks the server for the permissions again. */
     onrecheck: () => void;
     onexpired: () => void;
   } = $props();
+
+  const messageState = untrack(() => ensureMessageSession(session));
 
   let list = $state.raw<Conversations | null>(null);
   // A deep link can confirm a read before the initial list arrives.
@@ -176,7 +176,7 @@
             <ConversationList
               conversations={list.conversations}
               {networkName}
-              drafted={(id) => Boolean(drafts[id]?.text.trim())}
+              drafted={(id) => Boolean(messageState.drafts[id]?.text.trim())}
               {onnavigate}
             />
             {#if list.truncated}<p class="metadata">
@@ -193,7 +193,7 @@
           {/if}
           {#if canSend}
             <NewConversation
-              bind:form={forms.opening}
+              bind:form={messageState.opening}
               radios={list.radios}
               {snapshot}
               onopened={(next) => {
@@ -206,7 +206,7 @@
           {#if isAdmin}
             <Advanced
               label="Advanced: stored messages and older packets"
-              bind:open={forms.decoding.open}
+              bind:open={messageState.decoding.open}
             >
               <StorageSettings
                 policies={list.policies}
@@ -214,7 +214,7 @@
                 {onexpired}
               />
               <DecodingPanel
-                bind:form={forms.decoding}
+                bind:form={messageState.decoding}
                 policies={list.policies}
                 onchanged={() => refresh.requestBackground("all")}
                 {onexpired}
@@ -244,8 +244,8 @@
                     .join(" and ") || "every radio that has this channel"
                 }.`
               : ""}
-            bind:drafts
-            bind:reactions={forms.reactions}
+            bind:drafts={messageState.drafts}
+            bind:reactions={messageState.reactions}
             onchanged={accept}
             ondeleted={() => refresh.requestPriority("all")}
             {onexpired}

@@ -37,7 +37,7 @@
     newAttempt,
     type SendAttempt,
   } from "./draft";
-  import { nodeName, readersLine } from "./labels";
+  import { nodeName, readersLine, textLabel } from "./labels";
   import {
     arrange,
     fromPages,
@@ -581,7 +581,12 @@
                 drafts[own] = {
                   ...current,
                   attempt: null,
-                  replyTo: { id: message.id, name: nodeName(message.sender) },
+                  replyTo: {
+                    id: message.id,
+                    name: nodeName(message.sender),
+                    snippet: message.text ?? textLabel(message),
+                    textState: message.text_state,
+                  },
                 };
                 document.getElementById(`${id}-text`)?.focus();
               }}

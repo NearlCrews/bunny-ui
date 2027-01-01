@@ -1,0 +1,94 @@
+.messages-readers {
+  margin: 0;
+}
+/* The list has what the rest of the page leaves. While the field below grows with its text, the
+   list gives up that height, and the page stays where it is. */
+.messages-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-4);
+  max-block-size: max(8rem, var(--messages-room, 50dvb));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.messages-items {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  inline-size: 100%;
+  gap: var(--space-3);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.messages-end {
+  block-size: 1px;
+  inline-size: 1px;
+  margin-block-start: calc(-1 * var(--space-4));
+}
+.messages-new {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+  font-weight: 600;
+}
+.messages-new::after {
+  content: "";
+  flex: 1;
+  border-block-start: 1px solid var(--color-selection-indicator);
+}
+.message {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.message-own {
+  justify-items: end;
+}
+.message-sender {
+  margin-block-end: var(--space-1);
+  font-size: var(--typography-role-caption-size);
+  font-weight: 600;
+}
+.message-bubble {
+  max-inline-size: 88%;
+  padding: var(--space-3) var(--space-4);
+  border: var(--stroke-hairline) solid transparent;
+  border-radius: var(--radius-panel);
+  background: var(--color-background-raised);
+}
+.message-own > .message-bubble {
+  background: var(--color-selection-surface);
+}
+.message-quote {
+  display: -webkit-box;
+  margin-block-end: var(--space-2);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--color-border-control);
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.message-text {
+  white-space: pre-wrap;
+}
+.message-verified {
+  font-size: var(--typography-role-caption-size);
+}
+.message-warning {
+  color: var(--color-text-danger);
+  font-size: var(--typography-role-caption-size);
+}
+@media (forced-colors: active) {
+  .message-bubble {
+    border: 1px solid CanvasText;
+  }
+}
