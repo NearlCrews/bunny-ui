@@ -64,6 +64,43 @@ export function dateTime(value: string | null): string {
 
 const DAY_MS = 86_400_000;
 const time = { hour: "numeric", minute: "2-digit" } as const;
+const clockFormat = new Intl.DateTimeFormat("en-US", time);
+const monthDayFormat = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+});
+const monthDayYearFormat = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+/** Regional 12-hour clock time, such as 7:49 PM. */
+export function clockTime(at: string): string {
+  const date = new Date(at);
+  return Number.isNaN(date.valueOf()) ? "Unknown" : clockFormat.format(date);
+}
+
+/** Local calendar day label for conversation dividers. */
+export function dayLabel(at: string, now: Date): string {
+  const date = new Date(at);
+  if (Number.isNaN(date.valueOf())) return "Unknown date";
+  const sameDay = (a: Date, b: Date): boolean =>
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
+  if (sameDay(date, now)) return `Today, ${monthDayFormat.format(date)}`;
+  const yesterday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - 1,
+  );
+  if (sameDay(date, yesterday))
+    return `Yesterday, ${monthDayFormat.format(date)}`;
+  return date.getFullYear() === now.getFullYear()
+    ? monthDayFormat.format(date)
+    : monthDayYearFormat.format(date);
+}
 
 /** A time today, a weekday nearby, and a date for more distant times. */
 export function shortTime(at: string, now: Date, withTime = false): string {

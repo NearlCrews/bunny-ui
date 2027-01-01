@@ -1,17 +1,66 @@
 .messages-readers {
   margin: 0;
 }
-/* The list has what the rest of the page leaves. While the field below grows with its text, the
-   list gives up that height, and the page stays where it is. */
+/* CSS Grid/Flex height allocation replaces manual --messages-room measurement.
+   A growing composer takes height from .messages-scroll without moving the panel. */
+.app-panel-content:has(.messages-thread) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+  padding-block-end: 0;
+}
+.app-panel-content:has(.messages-thread) > div,
+.app-panel-content:has(.messages-thread) > div > div,
+.messages-page:has(.messages-thread) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-block-size: 0;
+}
+.messages-thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-block-size: 0;
+  block-size: 100%;
+  padding-block-end: var(--space-4);
+}
+.messages-thread > * {
+  flex: 0 0 auto;
+}
 .messages-scroll {
+  flex: 1 1 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   justify-items: start;
   gap: var(--space-4);
-  max-block-size: max(8rem, var(--messages-room, 50dvb));
+  min-block-size: 8rem;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.messages-below {
+  gap: var(--space-3);
+}
+/* Desktop panels hold full available height for a thread so composer growth never shifts it. */
+@media (min-width: 48rem) {
+  .app-panel:has(.messages-thread) {
+    block-size: calc(100% - 2 * var(--panel-inset));
+  }
+}
+/* On very short windows or when advanced storage controls open, let the panel content scroll. */
+@media (max-height: 31.999rem) {
+  .app-panel-content:has(.messages-thread) {
+    overflow-y: auto;
+  }
+  .messages-thread {
+    block-size: auto;
+  }
+}
+.app-panel-content:has(.messages-thread .advanced[open]) {
+  overflow-y: auto;
+}
+.app-panel-content:has(.messages-thread .advanced[open]) .messages-thread {
+  block-size: auto;
 }
 .messages-items {
   display: grid;
@@ -26,6 +75,20 @@
   block-size: 1px;
   inline-size: 1px;
   margin-block-start: calc(-1 * var(--space-4));
+}
+.messages-day {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+  font-weight: 600;
+}
+.messages-day::before,
+.messages-day::after {
+  content: "";
+  flex: 1;
+  border-block-start: 1px solid var(--color-border-subtle);
 }
 .messages-new {
   display: flex;
@@ -46,13 +109,41 @@
   justify-items: start;
   inline-size: 100%;
   overflow-wrap: anywhere;
+  scroll-margin-block: var(--space-4);
 }
 .message-own {
   justify-items: end;
 }
-.message-sender {
+.message-grouped {
+  margin-block-start: calc(-1 * var(--space-2));
+}
+.message-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
   margin-block-end: var(--space-1);
+}
+.message-sender {
   font-size: var(--typography-role-caption-size);
+  font-weight: 600;
+}
+.message-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-round);
+  background: var(--color-background-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+  font-weight: 500;
+}
+.message-tag-selected {
+  border-color: var(--color-selection-indicator);
+  background: var(--color-selection-surface);
+  color: var(--color-text-primary);
   font-weight: 600;
 }
 .message-bubble {
@@ -64,6 +155,10 @@
 }
 .message-own > .message-bubble {
   background: var(--color-selection-surface);
+}
+.message-highlighted > .message-bubble {
+  outline: var(--stroke-selected) solid var(--color-selection-indicator);
+  outline-offset: var(--stroke-focusOffset);
 }
 .message-quote {
   display: -webkit-box;
@@ -87,8 +182,12 @@
   color: var(--color-text-danger);
   font-size: var(--typography-role-caption-size);
 }
+.message-reaction-error {
+  margin-block: var(--space-1) 0;
+}
 @media (forced-colors: active) {
-  .message-bubble {
+  .message-bubble,
+  .message-tag {
     border: 1px solid CanvasText;
   }
 }

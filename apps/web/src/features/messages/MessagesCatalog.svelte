@@ -117,7 +117,6 @@
       canAct={false}
       canCancel={false}
       canDelete={false}
-      busy={false}
       onreply={() => {}}
       onreact={() => {}}
       oncancel={() => {}}

@@ -23,11 +23,13 @@
   import ConversationList from "./ConversationList.svelte";
   import DecodingPanel from "./DecodingPanel.svelte";
   import NewConversation from "./NewConversation.svelte";
+  import SearchPane from "./SearchPane.svelte";
   import StorageSettings from "./StorageSettings.svelte";
   import Thread from "./Thread.svelte";
   import { ensureMessageSession, type MessageSessionHolder } from "./session";
   import { conversationTitle, nodeName } from "./labels";
   import { preserveRead } from "./thread";
+  import type { SearchBridge } from "./thread-store-types";
 
   let {
     conversationId,
@@ -149,6 +151,40 @@
       "Unknown mesh"
     );
   }
+
+  const searchBridge: SearchBridge = {
+    get active() {
+      return messageState.search.open;
+    },
+    get highlightTerms() {
+      return [];
+    },
+    get selectedMessageId() {
+      return null;
+    },
+    get openedFromSearch() {
+      return messageState.search.openedFromSearch;
+    },
+    get canStepPrev() {
+      return false;
+    },
+    get canStepNext() {
+      return false;
+    },
+    get matchLabel() {
+      return "";
+    },
+    openInThread() {
+      messageState.search.scope = "conversation";
+      messageState.search.open = true;
+    },
+    backToResults() {
+      messageState.search.open = true;
+      onvisit("/messages");
+    },
+    stepPrev() {},
+    stepNext() {},
+  };
 </script>
 
 {#if !canRead}
@@ -162,64 +198,80 @@
   <div class="page-parts messages-page">
     {#if conversationId === null}
       <section class="page-column messages-list" aria-label="Conversations">
-        <h1 id="page-heading" tabindex="-1">Messages</h1>
-        {#if error}<p class="field-error" role="alert">{error}</p>
-          <Button onclick={() => refresh.requestPriority("all")}>
-            Reload conversations
-          </Button>{/if}
-        {#if !list}
-          {#if !error}<p class="action-status" role="status">
-              Loading conversations…
-            </p>{/if}
+        {#if messageState.search.open}
+          <SearchPane
+            session={messageState}
+            conversations={list?.conversations ?? []}
+            {snapshot}
+            activeConversation={selected ?? null}
+            onselect={(targetConversationId) => {
+              messageState.search.openedFromSearch = true;
+              onvisit(`/messages/${targetConversationId}`);
+            }}
+            onclose={() => {
+              messageState.search.open = false;
+            }}
+          />
         {:else}
-          {#if list.conversations.length}
-            <ConversationList
-              conversations={list.conversations}
-              {networkName}
-              drafted={(id) => Boolean(messageState.drafts[id]?.text.trim())}
-              {onnavigate}
-            />
-            {#if list.truncated}<p class="metadata">
-                Only the conversations with the newest messages are listed.
+          <h1 id="page-heading" tabindex="-1">Messages</h1>
+          {#if error}<p class="field-error" role="alert">{error}</p>
+            <Button onclick={() => refresh.requestPriority("all")}>
+              Reload conversations
+            </Button>{/if}
+          {#if !list}
+            {#if !error}<p class="action-status" role="status">
+                Loading conversations…
               </p>{/if}
           {:else}
-            <div class="empty-state">
-              <h2>No conversations yet</h2>
-              <p>
-                They appear within a minute after a radio is connected. To write
-                to one radio, open it on the map.
-              </p>
-            </div>
-          {/if}
-          {#if canSend}
-            <NewConversation
-              bind:form={messageState.opening}
-              radios={list.radios}
-              {snapshot}
-              onopened={(next) => {
-                accept(next);
-                onvisit(`/messages/${next.id}`);
-              }}
-              {onexpired}
-            />
-          {/if}
-          {#if isAdmin}
-            <Advanced
-              label="Advanced: stored messages and older packets"
-              bind:open={messageState.decoding.open}
-            >
-              <StorageSettings
-                policies={list.policies}
-                onchanged={() => refresh.requestPriority("all")}
+            {#if list.conversations.length}
+              <ConversationList
+                conversations={list.conversations}
+                {networkName}
+                drafted={(id) => Boolean(messageState.drafts[id]?.text.trim())}
+                {onnavigate}
+              />
+              {#if list.truncated}<p class="metadata">
+                  Only the conversations with the newest messages are listed.
+                </p>{/if}
+            {:else}
+              <div class="empty-state">
+                <h2>No conversations yet</h2>
+                <p>
+                  They appear within a minute after a radio is connected. To
+                  write to one radio, open it on the map.
+                </p>
+              </div>
+            {/if}
+            {#if canSend}
+              <NewConversation
+                bind:form={messageState.opening}
+                radios={list.radios}
+                {snapshot}
+                onopened={(next) => {
+                  accept(next);
+                  onvisit(`/messages/${next.id}`);
+                }}
                 {onexpired}
               />
-              <DecodingPanel
-                bind:form={messageState.decoding}
-                policies={list.policies}
-                onchanged={() => refresh.requestBackground("all")}
-                {onexpired}
-              />
-            </Advanced>
+            {/if}
+            {#if isAdmin}
+              <Advanced
+                label="Advanced: stored messages and older packets"
+                bind:open={messageState.decoding.open}
+              >
+                <StorageSettings
+                  policies={list.policies}
+                  onchanged={() => refresh.requestPriority("all")}
+                  {onexpired}
+                />
+                <DecodingPanel
+                  bind:form={messageState.decoding}
+                  policies={list.policies}
+                  onchanged={() => refresh.requestBackground("all")}
+                  {onexpired}
+                />
+              </Advanced>
+            {/if}
           {/if}
         {/if}
       </section>
@@ -244,6 +296,7 @@
                     .join(" and ") || "every radio that has this channel"
                 }.`
               : ""}
+            {searchBridge}
             bind:drafts={messageState.drafts}
             bind:reactions={messageState.reactions}
             onchanged={accept}

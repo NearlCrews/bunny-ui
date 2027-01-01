@@ -1,50 +1,65 @@
 <script lang="ts">
-  import {
-    dateTime,
-    pluralize,
-    shortTime,
-    timeZoneName,
-  } from "../../shared/format";
-  import { ingestClassLabel } from "../../shared/record-labels";
-  import type { Message, MessageDelivery } from "../../shared/messages-api";
+  import { shortTime, timeZoneName } from "../../shared/format";
+  import type { Message } from "../../shared/messages-api";
   import Button from "../../ui/Button.svelte";
-  import {
-    deliveryDetail,
-    deliveryFailed,
-    deliveryLabel,
-    nodeName,
-    textLabel,
-  } from "./labels";
+  import { deliveryDetail, deliveryLabel, nodeName, textLabel } from "./labels";
+  import MessageChainChip from "./MessageChainChip.svelte";
+  import MessageDelivery from "./MessageDelivery.svelte";
+  import MessageDetails from "./MessageDetails.svelte";
+  import MessageIcon from "./MessageIcon.svelte";
+  import MessageQuote from "./MessageQuote.svelte";
+  import type { ThreadStore } from "./thread-store-types";
 
   let {
     message,
     answered,
     tapbacks,
+    grouped = false,
+    highlighted = false,
+    selectedMatch = false,
+    now = new Date(),
     canAct,
     canCancel,
     canDelete,
-    busy,
     sending = false,
+    radioName: _radioName = "",
+    overMqtt: _overMqtt = false,
+    highlightTerms = [],
+    store,
+    isReacting = () => false,
+    isCanceling = () => false,
+    reactionError = "",
     onreply,
     onreact,
     oncancel,
     ondelete,
+    onjump,
   }: {
     message: Message;
     /** The message that this one answers, when it is loaded. */
     answered: Message | undefined;
     tapbacks: readonly Message[];
+    grouped?: boolean;
+    highlighted?: boolean;
+    selectedMatch?: boolean;
+    now?: Date;
     /** Whether a radio can send an answer now. */
     canAct: boolean;
     canCancel: boolean;
     canDelete: boolean;
-    /** A reaction or a cancellation is on its way. */
-    busy: boolean;
     sending?: boolean;
+    radioName?: string;
+    overMqtt?: boolean;
+    highlightTerms?: readonly string[];
+    store?: ThreadStore;
+    isReacting?: (emoji?: string) => boolean;
+    isCanceling?: (commandId: string) => boolean;
+    reactionError?: string;
     onreply: () => void;
-    onreact: (emoji: string) => void;
-    oncancel: (commandId: string) => void;
+    onreact: (emoji: string) => Promise<boolean> | void;
+    oncancel: (commandId: string) => Promise<boolean> | void;
     ondelete: (target: Message) => void;
+    onjump?: (messageId: string) => void;
   } = $props();
 
   const EMOJI = [
@@ -55,15 +70,11 @@
     ["‼️", "Exclamation"],
     ["❓", "Question"],
   ] as const;
-  const origins: Partial<Record<Message["origin"], string>> = {
-    app: "Sent from a connected app",
-    rule: "Sent by a rule",
-    web: "Sent from BunnyUI",
-  };
+
   const name = $derived(nodeName(message.sender));
   const delivery = $derived(message.delivery);
   const time = $derived(
-    `${delivery ? `${deliveryLabel(delivery)}, ` : ""}${shortTime(message.at, new Date(), true)} ${timeZoneName(message.at)}`,
+    `${delivery ? `${deliveryLabel(delivery)}, ` : ""}${shortTime(message.at, now, true)} ${timeZoneName(message.at)}`,
   );
   // Others know a message only by its packet, which one that never left does not have.
   const answerable = $derived(
@@ -71,17 +82,32 @@
       (!delivery ||
         ["sent", "delivered", "no_confirmation"].includes(delivery.state)),
   );
-</script>
 
-{#snippet cancel(sent: MessageDelivery | null, label: string)}
-  {#if canCancel && sent?.state === "waiting"}<Button
-      variant="quiet"
-      disabled={busy}
-      onclick={() => oncancel(sent.command_id)}
-    >
-      {label}
-    </Button>{/if}
-{/snippet}
+  const textParts = $derived.by(() => {
+    const text = message.text;
+    if (text === null) return [];
+    const terms = highlightTerms
+      .map((term) => term.trim())
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+    if (!terms.length) return [{ text, hit: false }];
+    const escaped = terms.map((term) =>
+      term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    );
+    const pattern = new RegExp(`(${escaped.join("|")})`, "gi");
+    const parts: Array<{ text: string; hit: boolean }> = [];
+    let last = 0;
+    for (const match of text.matchAll(pattern)) {
+      const start = match.index ?? 0;
+      if (start > last)
+        parts.push({ text: text.slice(last, start), hit: false });
+      parts.push({ text: match[0], hit: true });
+      last = start + match[0].length;
+    }
+    if (last < text.length) parts.push({ text: text.slice(last), hit: false });
+    return parts.length ? parts : [{ text, hit: false }];
+  });
+</script>
 
 {#snippet conflict()}
   <p class="message-warning">
@@ -90,65 +116,67 @@
   </p>
 {/snippet}
 
-{#snippet facts(entry: Message)}
-  <p class="metadata">
-    {[dateTime(entry.at), origins[entry.origin]].filter(Boolean).join(", ")}
-    {#if entry.outgoing}from <bdi>{nodeName(entry.sender)}</bdi>{/if}
-  </p>
-  {#if entry.verified}<p class="message-verified">Verified sender</p>{/if}
-  {#if entry.receptions.length}
-    <ul class="message-receptions" aria-label="Heard by">
-      {#each entry.receptions as item (item.source_id)}
-        <li>
-          Heard by <bdi>{item.source_name ?? item.source_id}</bdi>
-          <span class="metadata">
-            {[
-              dateTime(item.received_at),
-              item.hops_away === null
-                ? ""
-                : item.hops_away === 0
-                  ? "direct"
-                  : pluralize(item.hops_away, "hop"),
-              item.via_mqtt ? "over MQTT" : "",
-              item.snr_db === null ? "" : `SNR ${item.snr_db} dB`,
-              item.rssi_dbm === null ? "" : `RSSI ${item.rssi_dbm} dBm`,
-              item.ingest_class === "live"
-                ? ""
-                : ingestClassLabel(item.ingest_class),
-            ]
-              .filter(Boolean)
-              .join(", ")}
+<li
+  id={`msg-${message.id}`}
+  tabindex="-1"
+  class={[
+    "message",
+    {
+      "message-own": message.outgoing,
+      "message-grouped": grouped,
+      "message-highlighted": highlighted,
+    },
+  ]}
+>
+  {#if message.outgoing}
+    <p class="sr-only"><bdi>{name}</bdi></p>
+  {:else if grouped}
+    <p class="sr-only"><bdi>{name}</bdi></p>
+    {#if message.verified || message.decoding || selectedMatch}
+      <div class="message-header">
+        {#if message.verified}
+          <span class="message-tag">
+            <MessageIcon name="shield" size="small" />
+            Verified
           </span>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-  {#if entry.decoding}<p class="metadata">
-      Decoded later, on {dateTime(entry.decoding.at)}, with version {entry
-        .decoding.key_revision} of the channel password. Job
-      <code>{entry.decoding.job_id}</code>
-    </p>{/if}
-{/snippet}
-
-<li class={["message", { "message-own": message.outgoing }]}>
-  <p class={message.outgoing ? "sr-only" : "message-sender"}>
-    <bdi>{name}</bdi>
-  </p>
-  <div class="message-bubble">
-    {#if message.answers_packet}
-      <p class="message-quote">
-        {#if answered}<span class="sr-only">
-            {message.tapback ? "Reaction to" : "Reply to"}
-          </span>
-          <bdi>{nodeName(answered.sender)}</bdi>:
-          <bdi>{answered.text ?? textLabel(answered)}</bdi>
-        {:else}{message.tapback ? "Reaction to" : "Reply to"} an earlier message{/if}
-      </p>
+        {/if}
+        {#if message.decoding}
+          <span class="message-tag">Decoded later</span>
+        {/if}
+        {#if selectedMatch}
+          <span class="message-tag message-tag-selected">Selected match</span>
+        {/if}
+      </div>
     {/if}
+  {:else}
+    <div class="message-header">
+      <p class="message-sender"><bdi>{name}</bdi></p>
+      {#if message.verified}
+        <span class="message-tag">
+          <MessageIcon name="shield" size="small" />
+          Verified
+        </span>
+      {/if}
+      {#if message.decoding}
+        <span class="message-tag">Decoded later</span>
+      {/if}
+      {#if selectedMatch}
+        <span class="message-tag message-tag-selected">Selected match</span>
+      {/if}
+    </div>
+  {/if}
+  <div class="message-bubble">
+    <MessageQuote {message} {answered} {onjump} />
     {#if message.text === null}
       <p class="metadata">{textLabel(message)}</p>
     {:else}
-      <p class="message-text" dir="auto">{message.text}</p>
+      <p class="message-text" dir="auto">
+        {#each textParts as part, index (index)}{#if part.hit}<mark
+              class="messages-hit"
+            >
+              {part.text}
+            </mark>{:else}{part.text}{/if}{/each}
+      </p>
     {/if}
   </div>
   {#if tapbacks.length}
@@ -166,10 +194,20 @@
             .filter((part, index) => !index || part)
             .join(", ")}
           {#if tapback.conflicting}{@render conflict()}{/if}
-          {@render cancel(tapback.delivery, "Cancel reaction")}
+          {#if canCancel && tapback.delivery?.state === "waiting"}
+            <Button
+              variant="quiet"
+              pending={isCanceling(tapback.delivery.command_id)}
+              onclick={() =>
+                tapback.delivery && void oncancel(tapback.delivery.command_id)}
+            >
+              Cancel reaction
+            </Button>
+          {/if}
         </li>{/each}
     </ul>
   {/if}
+  <MessageChainChip {message} {store} />
   <details class="message-details">
     <!-- The spoken name starts with the visible text, so that voice control finds it. -->
     <summary aria-label={`${time}. Details of the message from ${name}`}>
@@ -187,49 +225,27 @@
         </Button>
         {#each EMOJI as [emoji, label] (emoji)}<Button
             variant="quiet"
-            disabled={busy}
+            pending={isReacting(emoji)}
             aria-label={`Send reaction: ${label}`}
             data-tip={label}
-            onclick={() => onreact(emoji)}
+            onclick={() => void onreact(emoji)}
           >
             {emoji}
           </Button>{/each}
       </div>
     {/if}
-    {@render facts(message)}
-    {#if canDelete && message.text !== null}<Button
-        onclick={() => ondelete(message)}
-      >
-        Delete message
-      </Button>{/if}
-    {#each tapbacks as tapback (tapback.id)}
-      <div
-        class="message-details-part"
-        role="group"
-        aria-label={`Reaction from ${nodeName(tapback.sender)}`}
-      >
-        <p>
-          {tapback.text ?? "Reaction"} <bdi>{nodeName(tapback.sender)}</bdi>
-        </p>
-        {@render facts(tapback)}
-        {#if canDelete && tapback.text !== null}<Button
-            onclick={() => ondelete(tapback)}
-          >
-            Delete reaction
-          </Button>{/if}
-      </div>
-    {/each}
+    <MessageDetails {message} {tapbacks} {canDelete} {ondelete} />
   </details>
-  {#if message.conflicting}{@render conflict()}{/if}
-  {#if delivery && deliveryDetail(delivery)}
-    <p
-      class={[
-        "metadata",
-        { "message-warning": deliveryFailed(delivery.state) },
-      ]}
-    >
-      {deliveryDetail(delivery)}
+  {#if reactionError}
+    <p class="field-error message-reaction-error" role="alert">
+      {reactionError}
     </p>
   {/if}
-  {@render cancel(delivery, "Cancel message")}
+  {#if message.conflicting}{@render conflict()}{/if}
+  <MessageDelivery
+    {message}
+    {canCancel}
+    canceling={delivery ? isCanceling(delivery.command_id) : false}
+    oncancel={(commandId) => void oncancel(commandId)}
+  />
 </li>
