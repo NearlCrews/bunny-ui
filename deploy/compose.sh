@@ -730,7 +730,7 @@ container_states() {
     list=$(docker ps --all --quiet --filter "label=com.docker.compose.project=$BUNNY_UI_PROJECT" \
         --filter 'label=com.docker.compose.oneoff=False') || return 1
     # shellcheck disable=SC2086 # One ID on each line.
-    docker inspect --format '{{.Id}} {{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}} {{.State.StartedAt}} {{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}}' $list
+    docker inspect --format '{{.ID}} {{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}} {{.State.StartedAt}} {{.State.Status}}{{if .State.Health}} {{.State.Health.Status}}{{end}}' $list
 }
 
 # A program can be healthy for some seconds and then stop, again and again. So look again when
