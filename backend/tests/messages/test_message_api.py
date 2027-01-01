@@ -65,6 +65,7 @@ def routes(message_id: str) -> list[tuple[str, str, Any, set[str]]]:
         ),
         ("PUT", f"/conversations/{CHANNEL_ID}/read", {"sequence": 1}, read),
         ("PUT", "/conversations/read", {"up_to_sequence": 1}, read),
+        ("POST", "/messages/search", {"query": "x"}, read),
         (
             "PUT",
             f"/conversations/{CHANNEL_ID}/storage",
@@ -813,3 +814,145 @@ def test_mark_all_read_advances_monotonically_respects_up_to_sequence_and_announ
     final = api.call("PUT", "/conversations/read", {})
     assert final.status_code == 200 and final.json()["updated"] == 1
     assert api.get("/conversations")["unread_total"] == 0
+
+
+def test_search_matches_terms_filters_paginates_and_reports_unsearchable_coverage(
+    api: Api,
+) -> None:
+    api.bench.introduce(SENDER)
+    api.bench.introduce(SENDER + 1)
+    store_channel(api.bench)
+    unsearchable = ConversationKey.for_channel(NETWORK, "Beacon Test")
+    store_channel(api.bench, key=unsearchable, enabled=False)
+    hear(api.bench, packet_id=9810, channel="Beacon Test", body="bridge hidden")
+
+    t0 = api.bench.clock.now
+    hear(api.bench, sender=SENDER, packet_id=9811, body="Maple Creek bridge plank one")
+    api.bench.clock.advance(60)
+    hear(
+        api.bench,
+        sender=SENDER + 1,
+        packet_id=9812,
+        body="Checked maple creek bridge bolts",
+        reply_to=9811,
+    )
+    api.bench.clock.advance(60)
+    hear(
+        api.bench,
+        sender=SENDER,
+        direct_to=RADIO_NODES[RADIO_A],
+        packet_id=9813,
+        body="Direct bridge update for harbor",
+    )
+    api.bench.clock.advance(60)
+    t_end = api.bench.clock.now
+
+    # Multi-term case-insensitive AND search with pagination.
+    p1 = api.call("POST", "/messages/search", {"query": "MAPLE bridge", "limit": 1})
+    assert p1.status_code == 200, p1.text
+    d1 = p1.json()
+    assert d1["retention_days"] == 30
+    assert len(d1["hits"]) == 1
+    assert d1["hits"][0]["message"]["packet_id"] == 9812
+    assert d1["hits"][0]["message"]["reply_preview"]["text"] == "Maple Creek bridge plank one"
+    assert d1["hits"][0]["message"]["reactions"] == []
+    assert d1["hits"][0]["conversation_channel"] == "Fictional"
+    assert d1["next_before"] is not None
+    assert [c["channel"] for c in d1["unsearchable_channels"]] == ["Beacon Test"]
+    assert d1["unsearchable_channels_truncated"] is False
+    assert d1["missing_text_count"] == 1
+
+    p2 = api.call(
+        "POST",
+        "/messages/search",
+        {"query": "MAPLE bridge", "limit": 1, "before": d1["next_before"]},
+    )
+    assert p2.status_code == 200, p2.text
+    d2 = p2.json()
+    assert [h["message"]["packet_id"] for h in d2["hits"]] == [9811]
+    assert d2["next_before"] is None
+
+    # Filter by conversation_id, sender_id, and date range.
+    direct_only = api.call(
+        "POST",
+        "/messages/search",
+        {"query": "bridge", "conversation_id": DIRECT_ID},
+    )
+    assert direct_only.status_code == 200
+    assert [h["message"]["packet_id"] for h in direct_only.json()["hits"]] == [9813]
+    assert direct_only.json()["hits"][0]["conversation_kind"] == "direct"
+    assert len(direct_only.json()["hits"][0]["conversation_nodes"]) == 2
+    assert direct_only.json()["unsearchable_channels"] == []
+
+    by_sender = api.call("POST", "/messages/search", {"query": "bridge", "sender_id": SENDER_ID})
+    assert by_sender.status_code == 200
+    assert [h["message"]["packet_id"] for h in by_sender.json()["hits"]] == [9813, 9811]
+
+    by_date = api.call(
+        "POST",
+        "/messages/search",
+        {
+            "query": "",
+            "since": (t0 + timedelta(seconds=30)).isoformat(),
+            "until": t_end.isoformat(),
+        },
+    )
+    assert by_date.status_code == 200
+    assert [h["message"]["packet_id"] for h in by_date.json()["hits"]] == [9813, 9812]
+
+    # Validation and error codes.
+    unknown = api.call("POST", "/messages/search", {"query": "bridge", "conversation_id": "nope"})
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "conversation_not_found")
+    for bad_body, code in (
+        ({"query": "   "}, "invalid_search_query"),
+        ({"query": "x" * 121}, "invalid_search_query"),
+        ({"query": "a b c d e f g h i"}, "invalid_search_query"),
+        ({"query": "bad\x07query"}, "invalid_search_query"),
+        (
+            {"since": t_end.isoformat(), "until": t0.isoformat()},
+            "invalid_search_range",
+        ),
+    ):
+        res = api.call("POST", "/messages/search", bad_body)
+        assert (res.status_code, res.json()["code"]) == (422, code), bad_body
+
+
+def test_search_treats_percent_underscore_and_backslash_as_literal_characters(api: Api) -> None:
+    store_channel(api.bench)
+    samples = [
+        (9820, "Battery at 50% now"),
+        (9821, "Battery at 500 now"),
+        (9822, "file_name_1"),
+        (9823, "fileXnameX1"),
+        (9824, r"path\to\log"),
+        (9825, "pathtolog"),
+    ]
+    for pkt, body in samples:
+        api.bench.clock.advance(5)
+        hear(api.bench, packet_id=pkt, body=body)
+
+    for term, expected_pkt in (("50%", 9820), ("file_name", 9822), (r"path\to", 9824)):
+        res = api.call("POST", "/messages/search", {"query": term})
+        assert res.status_code == 200, res.text
+        assert [h["message"]["packet_id"] for h in res.json()["hits"]] == [expected_pkt], term
+
+
+def test_search_excludes_deleted_expired_unsaved_and_tapback_immediately(api: Api) -> None:
+    store_channel(api.bench)
+    hear(api.bench, packet_id=9830, body="Old lantern note")
+    api.bench.clock.advance(31 * 86_400)
+    # Even before maintenance sweeps message_text, 31-day-old text must not match.
+    hear(api.bench, packet_id=9831, body="Fresh lantern note")
+    hear(api.bench, packet_id=9832, body="lantern", reply_to=9831, tapback=True)
+
+    before_del = api.call("POST", "/messages/search", {"query": "lantern"})
+    assert before_del.status_code == 200
+    assert [h["message"]["packet_id"] for h in before_del.json()["hits"]] == [9831]
+
+    fresh_id = next(m.id for m in messages(api.bench) if m.packet_id == 9831)
+    assert api.call("DELETE", f"/messages/{fresh_id}/text").status_code == 204
+
+    after_del = api.call("POST", "/messages/search", {"query": "lantern"})
+    assert after_del.status_code == 200
+    assert after_del.json()["hits"] == []
+    assert after_del.json()["missing_text_count"] == 1

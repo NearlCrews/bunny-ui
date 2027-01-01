@@ -9,6 +9,7 @@ from bunnyui.domain.message_views import (
     MAX_CONVERSATIONS,
     MAX_CURSOR_LENGTH,
     MAX_MESSAGE_PAGE,
+    MAX_SEARCH_PAGE,
     Conversation,
     ConversationList,
     MarkAllReadResult,
@@ -16,6 +17,7 @@ from bunnyui.domain.message_views import (
     MessageAnchor,
     MessagePage,
     MessagePolicy,
+    MessageSearchPage,
     MessageSenders,
     ReactionMode,
     ReadPosition,
@@ -28,7 +30,7 @@ from bunnyui.services.messages import (
     MessageService,
 )
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 Revision = Annotated[int, Field(ge=0, lt=2**31)]
 Name = Annotated[str, Field(min_length=1, max_length=120)]
@@ -41,6 +43,18 @@ class ReadInput(Input):
 class MarkAllReadInput(Input):
     network_id: Annotated[str | None, Field(min_length=1, max_length=120)] = None
     up_to_sequence: Annotated[int | None, Field(ge=0, lt=2**63)] = None
+
+
+class MessageSearchInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = ""
+    conversation_id: Annotated[str | None, Field(min_length=1, max_length=80)] = None
+    sender_id: Annotated[str | None, Field(min_length=1, max_length=120)] = None
+    since: AwareDatetime | None = None
+    until: AwareDatetime | None = None
+    before: Annotated[str | None, Field(min_length=1, max_length=MAX_CURSOR_LENGTH)] = None
+    limit: Annotated[int, Field(ge=1, le=MAX_SEARCH_PAGE)] = 25
 
 
 class OpenConversationInput(Input):
@@ -99,6 +113,26 @@ def router(context: Context) -> APIRouter:
         principal: Annotated[Principal, Depends(sender)],
     ) -> Conversation:
         return service(context).open_direct(principal, value.source_id, value.node_id)
+
+    @routes.post(
+        "/messages/search",
+        response_model=MessageSearchPage,
+        openapi_extra=policy(READ),
+    )
+    def search(
+        value: MessageSearchInput,
+        principal: Annotated[Principal, Depends(reader)],
+    ) -> MessageSearchPage:
+        return service(context).search(
+            principal,
+            query=value.query,
+            conversation_id=value.conversation_id,
+            sender_id=value.sender_id,
+            since=value.since,
+            until=value.until,
+            before=value.before,
+            limit=value.limit,
+        )
 
     @routes.get(
         "/conversations/{conversation_id}/messages",

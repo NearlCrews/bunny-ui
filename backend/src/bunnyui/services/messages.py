@@ -1,7 +1,7 @@
 """Authorized reading, sending, storage choices, and deletion of messages."""
 
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import uuid7
 
 from bunnyui.domain.auth import Principal, require_permissions
@@ -17,6 +17,9 @@ from bunnyui.domain.message_views import (
     MAX_CONVERSATIONS,
     MAX_CURSOR_LENGTH,
     MAX_MESSAGE_PAGE,
+    MAX_SEARCH_PAGE,
+    MAX_SEARCH_QUERY,
+    MAX_SEARCH_TERMS,
     CancelAuthority,
     Conversation,
     ConversationList,
@@ -25,6 +28,8 @@ from bunnyui.domain.message_views import (
     MessageAnchor,
     MessagePage,
     MessagePolicy,
+    MessageSearchPage,
+    MessageSearchQuery,
     MessageSenders,
     ReactionMode,
     ReadPosition,
@@ -128,6 +133,64 @@ class MessageService:
             anchor=anchor,
             limit=limit,
             reactions=reactions,
+            authority=cancel_authority(principal),
+        )
+
+    def search(
+        self,
+        principal: Principal,
+        *,
+        query: str = "",
+        conversation_id: str | None = None,
+        sender_id: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        before: str | None = None,
+        limit: int = 25,
+    ) -> MessageSearchPage:
+        require_permissions(principal, READ)
+        if len(query) > MAX_SEARCH_QUERY:
+            raise MessageError("invalid_search_query")
+        if any(ord(char) < 32 or 127 <= ord(char) < 160 for char in query):
+            raise MessageError("invalid_search_query")
+        seen_folded: set[str] = set()
+        terms: list[str] = []
+        for raw_term in query.strip().split():
+            folded = raw_term.casefold()
+            if folded not in seen_folded:
+                seen_folded.add(folded)
+                terms.append(raw_term)
+        if len(terms) > MAX_SEARCH_TERMS:
+            raise MessageError("invalid_search_query")
+        if (
+            not terms
+            and conversation_id is None
+            and sender_id is None
+            and since is None
+            and until is None
+        ):
+            raise MessageError("invalid_search_query")
+        if conversation_id is not None:
+            identifier(conversation_id)
+        if sender_id is not None:
+            identifier(sender_id)
+        since_utc = since.astimezone(UTC) if since is not None else None
+        until_utc = until.astimezone(UTC) if until is not None else None
+        if since_utc is not None and until_utc is not None and since_utc > until_utc:
+            raise MessageError("invalid_search_range")
+        if before is not None and not 1 <= len(before) <= MAX_CURSOR_LENGTH:
+            raise MessageError("invalid_page_cursor")
+        _range(limit, 1, MAX_SEARCH_PAGE, "invalid_page_limit")
+        return self._repository.search(
+            MessageSearchQuery(
+                terms=tuple(terms),
+                conversation_id=conversation_id,
+                sender_id=sender_id,
+                since=since_utc,
+                until=until_utc,
+                before=before,
+                limit=limit,
+            ),
             authority=cancel_authority(principal),
         )
 

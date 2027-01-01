@@ -16,6 +16,12 @@ MAX_UNREAD = 100
 MAX_UNREAD_TOTAL = 1000
 MAX_REACTIONS_PER_MESSAGE = 100
 MAX_CURSOR_LENGTH = 256
+MAX_SEARCH_QUERY = 120
+MAX_SEARCH_TERMS = 8
+MAX_SEARCH_PAGE = 50
+MAX_UNSEARCHABLE_CHANNELS = 50
+MAX_MISSING_TEXT_COUNT = 1000
+SEARCH_TIMEOUT_MS = 5000
 REPLY_CLOCK_SKEW = timedelta(seconds=30)
 
 ReactionMode = Literal["listed", "attached"]
@@ -310,3 +316,44 @@ class ReadPosition:
 class MarkAllReadResult:
     updated: int
     read_sequence: int
+
+
+@dataclass(frozen=True)
+class MessageSearchQuery:
+    """Validated search parameters. Terms are excluded from repr so words never enter logs."""
+
+    terms: tuple[str, ...] = field(repr=False)
+    conversation_id: str | None = None
+    sender_id: str | None = None
+    since: datetime | None = None
+    until: datetime | None = None
+    before: str | None = None
+    limit: int = 25
+
+
+@dataclass(frozen=True)
+class UnsearchableChannel:
+    id: str
+    network_id: str
+    channel: str
+    everyone: bool
+
+
+@dataclass(frozen=True)
+class MessageSearchHit:
+    conversation_id: str
+    conversation_kind: ConversationKind
+    conversation_channel: str | None
+    conversation_everyone: bool
+    conversation_nodes: tuple[MessageNode, ...]
+    message: Message
+
+
+@dataclass(frozen=True)
+class MessageSearchPage:
+    hits: tuple[MessageSearchHit, ...]
+    next_before: str | None
+    retention_days: int
+    unsearchable_channels: tuple[UnsearchableChannel, ...]
+    unsearchable_channels_truncated: bool
+    missing_text_count: int

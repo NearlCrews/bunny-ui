@@ -20,6 +20,8 @@ from bunnyui.domain.message_views import (
     MessageAnchor,
     MessagePage,
     MessagePolicy,
+    MessageSearchPage,
+    MessageSearchQuery,
     MessageSenders,
     ReactionMode,
     ReadPosition,
@@ -45,6 +47,7 @@ from bunnyui.storage.message_ingestion import (
     native_id,
 )
 from bunnyui.storage.message_paging import list_conversations, message_page
+from bunnyui.storage.message_search import search_messages
 from bunnyui.storage.message_sending import message_route, message_senders
 from bunnyui.storage.message_tables import (
     UNREAD,
@@ -117,6 +120,15 @@ class PostgresMessageRepository:
                 reactions=reactions,
                 authority=authority,
             )
+
+    def search(
+        self,
+        query: MessageSearchQuery,
+        *,
+        authority: CancelAuthority | None = None,
+    ) -> MessageSearchPage:
+        with self._database.session("REPEATABLE READ") as session:
+            return search_messages(session, query, self._clock(), authority=authority)
 
     def read(self, conversation_id: str, account: str, sequence: int) -> ReadPosition:
         """Move the read position forward. A device that is behind changes nothing."""

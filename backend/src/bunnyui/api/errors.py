@@ -460,6 +460,12 @@ DETAILS = {
     "channel_key_changed": "The channel key changed after this job started. Start a new job.",
     "invalid_decoding_range": "Choose a start before now, and a range of up to 90 days.",
     "invalid_read_position": "Provide the sequence number of a message.",
+    "invalid_search_query": (
+        "Enter up to 8 search words of at most 120 characters without control characters, "
+        "or choose a filter."
+    ),
+    "invalid_search_range": "Choose a start time before or equal to the end time.",
+    "search_timed_out": "Search took too long. Narrow your words or choose a shorter time range.",
 }
 
 

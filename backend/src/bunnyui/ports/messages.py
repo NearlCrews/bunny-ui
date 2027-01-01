@@ -14,6 +14,8 @@ from bunnyui.domain.message_views import (
     MessageAnchor,
     MessagePage,
     MessagePolicy,
+    MessageSearchPage,
+    MessageSearchQuery,
     MessageSenders,
     ReactionMode,
     ReadPosition,
@@ -55,6 +57,13 @@ class MessageRepository(Protocol):
         reactions: ReactionMode = "listed",
         authority: CancelAuthority | None = None,
     ) -> MessagePage: ...
+
+    def search(
+        self,
+        query: MessageSearchQuery,
+        *,
+        authority: CancelAuthority | None = None,
+    ) -> MessageSearchPage: ...
 
     def read(self, conversation_id: str, account: str, sequence: int) -> ReadPosition: ...
 

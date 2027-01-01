@@ -708,3 +708,47 @@ def test_reply_preview_never_leaks_deleted_expired_or_unsaved_parent_text(api: A
     raw = str(page)
     for secret in ("Unsaved secret", "Deleted secret", "Expired secret"):
         assert secret not in raw
+
+
+def test_search_requires_messages_read_and_never_logs_or_audits_query_words(
+    api: Api, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    bench = api.bench
+    store_channel(bench)
+    hear(bench, body=f"meeting about {SENTINEL}")
+    secret_term = "topsecret-search-needle-941"
+
+    others = api.credential(*sorted(ALL_PERMISSIONS - {"messages:read"}))
+    denied = api.call("POST", "/messages/search", {"query": secret_term}, headers=others)
+    assert denied.status_code == 403
+    assert SENTINEL not in denied.text and secret_term not in denied.text
+
+    # Browser session POST without valid Origin is refused.
+    bad_origin = api.client.post(
+        "/api/v1/messages/search",
+        headers={"Origin": "https://evil.invalid"},
+        json={"query": secret_term},
+    )
+    assert bad_origin.status_code == 403 and bad_origin.json()["code"] == "origin_denied"
+    assert secret_term not in bad_origin.text
+
+    # Valid search, invalid-query 422, and unknown-conversation 404 never leak query words.
+    ok = api.call("POST", "/messages/search", {"query": f"{secret_term} {SENTINEL}"})
+    assert ok.status_code == 200 and ok.json()["hits"] == []
+
+    bad_ctrl = api.call("POST", "/messages/search", {"query": f"{secret_term}\x07"})
+    assert bad_ctrl.status_code == 422 and bad_ctrl.json()["code"] == "invalid_search_query"
+    assert secret_term not in bad_ctrl.text
+
+    missing = api.call(
+        "POST",
+        "/messages/search",
+        {"query": secret_term, "conversation_id": "missing-conversation"},
+    )
+    assert missing.status_code == 404 and missing.json()["code"] == "conversation_not_found"
+    assert secret_term not in missing.text
+
+    # Search words never enter logs, audit records, UI events, or any database table.
+    assert secret_term not in caplog.text
+    assert tables_with(bench, secret_term) == set()

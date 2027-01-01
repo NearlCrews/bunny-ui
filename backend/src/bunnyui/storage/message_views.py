@@ -53,8 +53,10 @@ def policy_view(network: NetworkRow, row: MessagePolicyRow | None) -> MessagePol
     )
 
 
-def _nodes(session: Session, wanted: Collection[tuple[str, str]]) -> dict[str, MessageNode]:
+def message_nodes(session: Session, wanted: Collection[tuple[str, str]]) -> dict[str, MessageNode]:
     """Name each node, given by its network and native ID, under its node ID."""
+    if not wanted:
+        return {}
     own = {network: own_radios(session, network) for network in {item[0] for item in wanted}}
     ids = {
         mesh_node_id(network, node_number(native)): (network, native) for network, native in wanted
@@ -109,12 +111,14 @@ def _newest(
     }
 
 
-def _everyone(session: Session, networks: Collection[str]) -> set[str]:
+def everyone_channels(session: Session, networks: Collection[str]) -> set[str]:
     """Find the channel of each network that has the name of a modem preset.
 
     A radio gives its unnamed first channel this name. Two of them in one network keep their
     names, because nobody could tell which one is meant.
     """
+    if not networks:
+        return set()
     found: dict[str, list[str]] = {}
     for network, id in session.execute(
         select(ConversationRow.network_id, ConversationRow.id).where(
@@ -201,7 +205,7 @@ def conversation_views(
         for row in rows
     }
     newest = _newest(session, ids)
-    nodes = _nodes(
+    nodes = message_nodes(
         session,
         {
             (row.network_id, native)
@@ -211,7 +215,7 @@ def conversation_views(
         }
         | {(row.network_id, newest[row.id][0]) for row in rows if row.id in newest},
     )
-    everyone = _everyone(session, networks)
+    everyone = everyone_channels(session, networks)
     position = func.coalesce(MessageReadRow.sequence, 0)
     waiting = (
         select(MessageRow.id)
@@ -522,7 +526,7 @@ def message_views(
     wanted_nodes = {(row.network_id, row.sender_id) for row in all_rows} | {
         (parent.network_id, parent.sender_id) for parent in answered.values()
     }
-    nodes = _nodes(session, wanted_nodes)
+    nodes = message_nodes(session, wanted_nodes)
 
     def _build_reaction(row: MessageRow) -> MessageReaction:
         state = TextState(row.text_state)
