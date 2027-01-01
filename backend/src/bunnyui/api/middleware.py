@@ -80,8 +80,11 @@ class RequestBoundary:
     def _accept(self, scope: Scope, request: Request) -> bool:
         """Check the host, and note the origin that the request may come from."""
         server = scope.get("server")
-        if self.private is not None and server is not None and tuple(server) == self.private:
-            return _accept_published(scope, request)
+        if server is None:
+            return False
+        if not isinstance(server[1], int):
+            # Another Unix socket than the private one has no rules, so it gets no answer.
+            return tuple(server) == self.private and _accept_published(scope, request)
         scope["state"][ORIGIN] = self.origin
         return request.headers.get("host", "").lower() == self.host
 

@@ -142,8 +142,8 @@ def test_a_configured_proxy_has_no_say_on_the_private_way(tmp_path: Path) -> Non
         assert ask(tmp_path, *headers)[1]["scheme"] == "https"
 
 
-def test_a_tcp_server_cannot_look_like_the_private_socket(tmp_path: Path) -> None:
-    """Only the exact pair that Uvicorn reports for the socket counts."""
+def test_only_the_private_socket_gets_its_rules(tmp_path: Path) -> None:
+    """Another Unix socket gets neither its rules nor those of the port."""
     path = str(web_path(tmp_path))
     answers: list[int] = []
 
@@ -158,18 +158,28 @@ def test_a_tcp_server_cannot_look_like_the_private_socket(tmp_path: Path) -> Non
             answers.append(cast(int, message["status"]))
 
     boundary = RequestBoundary(app, origin=LOCAL, web_socket=web_path(tmp_path))
-    for server in (None, (path, 4180), ("127.0.0.1", None), (f"{path}x", None)):
+    private = [(b"host", NAME.encode()), (b"x-forwarded-for", PHONE.encode())]
+    local = [(b"host", b"127.0.0.1:4180")]
+    for server, headers in (
+        (None, private),
+        (None, local),
+        ((path, 4180), private),
+        ((path, None), local),
+        (("127.0.0.1", None), local),
+        ((f"{path}x", None), private),
+        ((f"{path}x", None), local),
+    ):
         scope: Scope = {
             "type": "http",
             "method": "GET",
             "path": "/seen",
             "query_string": b"",
-            "headers": [(b"host", NAME.encode()), (b"x-forwarded-for", PHONE.encode())],
+            "headers": headers,
             "server": server,
             "client": None,
         }
         asyncio.run(boundary(scope, receive, send))
-    assert answers == [400] * 4
+    assert answers == [400] * 7
 
 
 def test_the_private_socket_replaces_an_old_one_and_is_private(tmp_path: Path) -> None:

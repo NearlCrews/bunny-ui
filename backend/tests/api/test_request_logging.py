@@ -178,6 +178,7 @@ def test_a_body_that_never_ends_is_refused(
 
     headers = [(b"host", b"fixture.invalid")]
     scope = {"type": "http", "method": "POST", "path": "/body", "headers": headers}
+    scope |= {"server": ("127.0.0.1", 4180)}
     asyncio.run(RequestBoundary(client.app, origin=ORIGIN)(scope, receive, send))
     assert sent[0]["status"] == 408
 

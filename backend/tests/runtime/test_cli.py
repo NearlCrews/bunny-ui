@@ -11,7 +11,7 @@ from pathlib import Path
 from threading import Event, Thread
 from time import monotonic, sleep
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import uvicorn
@@ -20,6 +20,7 @@ from bunnyui.runtime.config import Config, ConfigError, validate_origin
 from bunnyui.runtime.logging import SafeServerFormatter
 from sqlalchemy.engine import URL
 from starlette.types import Receive, Scope, Send
+from uvicorn.config import STARTUP_FAILURE
 
 
 def test_argument_errors_and_secret_file_failures_are_sanitized(
@@ -168,6 +169,29 @@ def test_app_role_trusts_only_the_configured_proxies(
     assert options["proxy_headers"] is bool(proxies)
     # An explicit empty list prevents Uvicorn from reading its own environment fallback.
     assert options["forwarded_allow_ips"] == list(proxies)
+
+
+def test_a_failed_start_ends_with_a_failure(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """Docker and the installer see a failed start only by the exit code."""
+    secret = "fixture-do-not-log-this"
+
+    async def broken(scope: Scope, _receive: Receive, send: Send) -> None:
+        assert scope["type"] == "lifespan"
+        await send({"type": "lifespan.startup.failed", "message": secret})
+
+    def no_configuration(**_options: object) -> Config:
+        return Config(URL.create("postgresql+psycopg"), "fixture")
+
+    def run(*_arguments: object, **_options: object) -> int:
+        cli.serve(cast(Any, broken), [socket.create_server(("127.0.0.1", 0))], log_config=None)
+        return 0
+
+    monkeypatch.setattr(cli.Config, "from_env", no_configuration)
+    monkeypatch.setattr(cli, "run_role", run)
+    assert cli.main(["app"]) == STARTUP_FAILURE != 0
+    assert secret not in "".join(capfd.readouterr())
 
 
 def test_open_event_stream_cannot_hold_up_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
