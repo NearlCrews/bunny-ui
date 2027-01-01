@@ -2,7 +2,7 @@
 
 This guide has the settings and the details of an installation. To try BunnyUI, start with the [quick start](../docs/user-guide/quick-start.md).
 
-You need a regular account on a Linux x86-64 host with Git, access to a local Docker Engine 26 or later, and a [recent Compose plugin](https://docs.docker.com/compose/install/linux/).
+You need a regular account on a 64-bit Linux host (x86-64 or ARM64) with Git, access to a local Docker Engine 26 or later, and a [recent Compose plugin](https://docs.docker.com/compose/install/linux/).
 
 ## Quick installation
 
@@ -33,6 +33,15 @@ The installer pulls the published app and publisher images without a registry lo
 
 The app answers only on this computer. See [HTTPS through a trusted proxy](#https-through-a-trusted-proxy) for access from others.
 
+### Raspberry Pi
+
+BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory. It has not been tested on one yet, so [tell us how it went](https://github.com/NearlCrews/bunny-ui/issues).
+
+- **System.** Use the 64-bit version of Raspberry Pi OS, and install Docker with [Docker's steps for Debian](https://docs.docker.com/engine/install/debian/). The installer stops on a 32-bit system.
+- **Release.** Releases up to v0.1.6 are only for x86-64. Until a newer one is out, `./deploy/compose.sh up --build` builds BunnyUI on the Pi. This can take long.
+- **Memory limits.** Raspberry Pi OS turns off the memory limits of containers, and Docker then warns that it ignores them. To turn them on, add `cgroup_enable=memory` to the end of the one line in `/boot/firmware/cmdline.txt`, and restart the Pi.
+- **Radios.** `--usb` finds radios on a USB cable. It does not find a radio board on the GPIO pins.
+
 ### Backups
 
 Make a backup before each update, while BunnyUI runs. An earlier version cannot use a database that a newer one updated. The archive gets its final name only after the dump succeeded.
@@ -49,7 +58,7 @@ To build a development checkout locally, run `./deploy/compose.sh up --build`. S
 
 ### Requirements and pins
 
-Use a non-root host account with access to a local Linux Docker Engine 26 or later and Compose with volume subpath support, the pinned repository Python environment, and Linux AMD64 images. The harness rejects a remote Docker context or TCP endpoint. Current image versions and immutable platform digests are recorded in [images.json](images.json):
+Use a non-root host account with access to a local Linux Docker Engine 26 or later and Compose with volume subpath support, the pinned repository Python environment, and a Linux AMD64 host, because the MQTT test broker is pinned for it. The harness rejects a remote Docker context or TCP endpoint. Current image versions and immutable digests for AMD64 and ARM64 are recorded in [images.json](images.json):
 
 | Build or service | Version |
 | --- | --- |
@@ -59,7 +68,7 @@ Use a non-root host account with access to a local Linux Docker Engine 26 or lat
 | Database | PostgreSQL 19.0, Debian trixie |
 | Publisher build | Go 1.27.5, into an empty image |
 
-Registry metadata was resolved December 23, 2026. [Dockerfile](Dockerfile) uses the locked Python and npm dependencies, builds the production browser files, and copies the virtual environment, backend source, migrations, fixture and protocol plugins, and browser output into one Python runtime image. App, migration, worker, and connector roles use that same image. The Python container deliberately stays below 3.15 for SDK compatibility. It explicitly selects the base image's Python interpreter instead of downloading the developer patch version from `.python-version`.
+Registry metadata was resolved December 23, 2026, and the ARM64 digests on January 1, 2027. [Dockerfile](Dockerfile) uses the locked Python and npm dependencies, builds the production browser files, and copies the virtual environment, backend source, migrations, fixture and protocol plugins, and browser output into one Python runtime image. App, migration, worker, and connector roles use that same image. The Python container deliberately stays below 3.15 for SDK compatibility. It explicitly selects the base image's Python interpreter instead of downloading the developer patch version from `.python-version`.
 
 ## Create and run a fixture
 
@@ -346,4 +355,4 @@ A further database-only EOF drill cut the prepared script after its complete arc
 - [uv Docker integration](https://docs.astral.sh/uv/guides/integration/docker/).
 - [Node official image source](https://github.com/nodejs/docker-node).
 
-Image tags explain provenance; the Dockerfile and Compose service use immutable AMD64 image digests verified against official registry metadata.
+Image tags explain provenance; the Dockerfiles and the Compose service use immutable digests of multi-platform images, verified against official registry metadata. `deploy/test_start.sh --build` builds a checkout, starts it, checks it, and removes its containers and data.

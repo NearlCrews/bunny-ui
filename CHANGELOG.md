@@ -22,6 +22,7 @@ What changed for people who run BunnyUI. Each version has container images on th
 
 - `./deploy/compose.sh up` now gets the newest release. Setting `BUNNY_UI_IMAGE` is no longer necessary. To build the checkout as before, use `up --build`.
 - `up --usb` and `up --bluetooth` let BunnyUI find the radios of your computer. The installer remembers the choice.
+- There are now images for 64-bit ARM, next to those for x86-64. BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory, but it has not been tested on one yet.
 - `up` shows the setup token until there is an owner account, and `backup` saves the database with one command.
 
 ### Fixed
