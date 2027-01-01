@@ -27,9 +27,11 @@ The installer pulls the published app and publisher images without a registry lo
 
 | Variable | Use |
 | --- | --- |
-| `BUNNY_UI_APP_PORT` | Another port on this computer, if 4180 is taken. Set it on each start |
+| `BUNNY_UI_APP_PORT` | Another port on this computer, if 4180 is taken |
 | `BUNNY_UI_IMAGE` | Another image, such as `ghcr.io/nearlcrews/bunny-ui:v0.1.6` to stay on one version |
 | `BUNNY_UI_STATE_DIR` | The directory with the secrets and private files. The default is `$XDG_STATE_HOME/bunny-ui`, or `~/.local/state/bunny-ui`. Each directory is a separate installation with its own database |
+
+The installer remembers the port, the browser origin, and the trusted proxies in the file `settings` of the state directory, after a start that worked. Set a variable to an empty value to forget it. The file `installed` names the version that runs, and `up` stays on that version. Both are plain lists of names and values, and nothing in them is executed.
 
 The app answers only on this computer. See [HTTPS through a trusted proxy](#https-through-a-trusted-proxy) for access from others.
 
@@ -119,26 +121,27 @@ HTTP readiness endpoint with the configured Host.
 ### HTTPS through a trusted proxy
 
 The installation defaults to loopback HTTP. For an authorized HTTPS proxy, set
-these variables when calling `./deploy/compose.sh up`. The fixture harness
-uses its original loopback settings.
+these variables once when calling `./deploy/compose.sh up`. The installer remembers
+them. The fixture harness uses its original loopback settings.
 
 | Variable | Value |
 | --- | --- |
 | `BUNNY_UI_PUBLIC_ORIGIN` | The exact browser origin, such as `https://mesh.example.net`, without a path |
-| `BUNNY_UI_ALLOW_INSECURE_HTTP` | `false`. Plain HTTP is accepted only for a loopback origin, even when this is `true` |
-| `BUNNY_UI_TRUSTED_PROXY_IPS` | An explicit IP/CIDR allowlist for the address from which the app container sees the proxy |
+| `BUNNY_UI_ALLOW_INSECURE_HTTP` | The installer sets `false` for an HTTPS origin. Plain HTTP is accepted only for a loopback origin, even when this is `true` |
+| `BUNNY_UI_TRUSTED_PROXY_IPS` | `host` for a proxy on this computer. Otherwise, an explicit IP/CIDR allowlist for the address from which the app container sees the proxy |
 
 A proxy on the Docker host usually reaches the container through the gateway
-address of the project's `web` network. Check that address instead of trusting a
-whole private range. The proxy terminates TLS, preserves the original `Host`
+address of the project's `web` network. With `host`, the installer looks up that
+one address at each start, because Docker can change it. Do not trust a whole
+private range. The proxy terminates TLS, preserves the original `Host`
 header, and appends the client address to `X-Forwarded-For`. The app rejects any
 other `Host` or browser `Origin`. The published port stays on `127.0.0.1`, so a
 proxy on another host needs a separately reviewed network path. The proxy manages the certificates.
 Let the proxy close a connection that takes longer than about 15 seconds to send its
 headers, for example with `client_header_timeout` in nginx. The app itself closes a request
 whose body takes longer than 15 seconds.
-Use the same Compose options, overlays, and browser origin for every restart of
-this profile.
+Without the installer, use the same Compose options, overlays, and browser origin
+for every restart of this profile.
 
 ## Local owner recovery
 

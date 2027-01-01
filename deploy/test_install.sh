@@ -73,6 +73,60 @@ radios usb
 mkdir "$state/bluetooth"
 radios bluetooth
 
+# A setting is remembered in a file that is read, and never executed.
+setting() { # NAME
+    "$installer" config --format json | python3 -c '
+import json, sys
+app = json.load(sys.stdin)["services"]["app"]
+print(app["environment"].get(sys.argv[1]), app["ports"][0]["host_ip"], app["ports"][0]["published"])
+' "$1"
+}
+refused() { # MESSAGE COMMAND...
+    local message=$1
+    shift
+    if "$@" > /dev/null 2>"$state/error"; then exit 1; fi
+    grep -Fq -- "$message" "$state/error" || { cat "$state/error" >&2; exit 1; }
+}
+cat > "$state/settings" <<'EOT'
+BUNNY_UI_APP_PORT=4190
+BUNNY_UI_PUBLIC_ORIGIN=https://mesh.example.net
+NAME_OF_A_NEWER_INSTALLER=$(touch executed)
+EOT
+[[ $(setting BUNNY_UI_PUBLIC_ORIGIN) == 'https://mesh.example.net 127.0.0.1 4190' ]]
+[[ $(setting BUNNY_UI_ALLOW_INSECURE_HTTP) == 'false 127.0.0.1 4190' ]]
+[[ $(BUNNY_UI_APP_PORT=4191 setting BUNNY_UI_PUBLIC_ORIGIN) == 'https://mesh.example.net 127.0.0.1 4191' ]]
+[[ $(BUNNY_UI_PUBLIC_ORIGIN='' setting BUNNY_UI_PUBLIC_ORIGIN) == 'http://127.0.0.1:4190 127.0.0.1 4190' ]]
+# The word for a proxy on this computer never reaches the app.
+echo 'BUNNY_UI_TRUSTED_PROXY_IPS=host' > "$state/settings"
+[[ $(setting BUNNY_UI_TRUSTED_PROXY_IPS) == ' 127.0.0.1 4180' ]]
+# shellcheck disable=SC2016 # Nothing here may expand.
+for line in 'BUNNY_UI_APP_PORT=$(touch executed)' 'BUNNY_UI_APP_PORT=4190; touch executed' \
+    'BUNNY_UI_PUBLIC_ORIGIN=https://mesh.example.net/"path"' 'BUNNY_UI_TRUSTED_PROXY_IPS=`id`'; do
+    printf '\n%s\n' "$line" > "$state/settings"
+    refused "Line 2 of $state/settings" "$installer" config --quiet
+done
+rm "$state/settings"
+BUNNY_UI_APP_PORT=zero refused 'The value of BUNNY_UI_APP_PORT' "$installer" config --quiet
+if [[ -e executed || -e $state/executed ]]; then exit 1; fi
+
+# The installed version stays until another one is asked for.
+cat > "$state/installed" <<EOT
+app=registry.example/mesh/app@$digest
+publisher=registry.example/mesh/app-publisher@$digest
+EOT
+images() { "$installer" config --images | sort -u; }
+images | grep -Fx "registry.example/mesh/app@$digest"
+images | grep -Fx "registry.example/mesh/app-publisher@$digest"
+BUNNY_UI_IMAGE=registry.example/other:2 images | grep -Fx 'registry.example/other-publisher:2'
+printf 'app=%s\npublisher=%s\n' "$digest" "$digest" > "$state/installed"
+images | grep -Fx "$digest"
+echo 'app=latest' > "$state/installed"
+refused "Line 1 of $state/installed" "$installer" config --quiet
+rm "$state/installed"
+
+# An option in the wrong place must not start something else.
+refused 'Put --usb directly after up' "$installer" up --wait-timeout 5 --usb
+
 # The state directory identifies a local database, even when the operator switches Docker contexts.
 for command in up down backup ps logs exec; do
     if DOCKER_CONTEXT='' DOCKER_HOST=tcp://127.0.0.1:1 "$installer" "$command" 2>"$state/error"; then exit 1; fi

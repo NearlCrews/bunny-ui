@@ -32,15 +32,23 @@ if (( $# )); then shift; fi
 build_checkout=false
 usb=false
 bluetooth=false
-while [[ $command == up ]]; do
-    case "${1:-}" in
-        --build) build_checkout=true ;;
-        --usb) usb=true ;;
-        --bluetooth) usb=true bluetooth=true ;;
+# Every option of the installer is read here. What follows goes to docker compose.
+while (( $# )); do
+    case "$command:$1" in
+        up:--build) build_checkout=true ;;
+        up:--usb) usb=true ;;
+        up:--bluetooth) usb=true bluetooth=true ;;
         *) break ;;
     esac
     shift
 done
+if [[ $command == up ]]; then
+    for argument in "$@"; do
+        case "$argument" in
+            --build | --usb | --bluetooth) fail "Put $argument directly after $command." ;;
+        esac
+    done
+fi
 [[ $build_checkout == false || -z ${BUNNY_UI_IMAGE:-} ]] || fail 'Use either BUNNY_UI_IMAGE or --build.'
 
 deploy_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -53,21 +61,87 @@ BUNNY_UI_GID=$(id -g)
 export BUNNY_UI_UID BUNNY_UI_GID
 export BUNNY_UI_SECRET_DIR="$state/secrets" BUNNY_UI_RUNTIME_DIR="$state/runtime"
 export BUNNY_UI_FIXTURE_MODE=${BUNNY_UI_FIXTURE_MODE:-false}
-if [[ $build_checkout == true ]]; then
-    export BUNNY_UI_INSTALL_IMAGE="bunny-ui-local:$BUNNY_UI_PROJECT"
-else
-    export BUNNY_UI_INSTALL_IMAGE=${BUNNY_UI_IMAGE:-ghcr.io/nearlcrews/bunny-ui:latest}
-fi
-if [[ ${BUNNY_UI_PUBLIC_ORIGIN:-} == https://* ]]; then
-    export BUNNY_UI_ALLOW_INSECURE_HTTP=false
-fi
-unset BUNNY_UI_INSTALL_PUBLISHER_IMAGE
+
+# Two small files in the state directory remember what the person chose (settings) and
+# which version made the data (installed). They hold NAME=value lines and never run as a script.
+settings_names=(BUNNY_UI_APP_PORT BUNNY_UI_PUBLIC_ORIGIN BUNNY_UI_TRUSTED_PROXY_IPS)
+declare -A settings=() installed=()
+
+# The form that a value must have. An unknown name has none.
+value_pattern() {
+    case "$1" in
+        BUNNY_UI_APP_PORT) printf '^[1-9][0-9]{0,4}$' ;;
+        BUNNY_UI_PUBLIC_ORIGIN) printf '^https?://[][A-Za-z0-9.:-]+/?$' ;;
+        BUNNY_UI_TRUSTED_PROXY_IPS) printf '^(host|[0-9A-Fa-f.:/, ]+)$' ;;
+        commit) printf '^[0-9a-f]{40,64}$' ;;
+        # A name with a digest, or the ID of a local build.
+        app | publisher) printf '^([a-z0-9][A-Za-z0-9._:/-]*@)?sha256:[0-9a-f]{64}$' ;;
+        *) return 1 ;;
+    esac
+}
+
+read_values() { # FILE ARRAY
+    local file=$1 name value pattern number=0
+    local -n values=$2
+    [[ -f $file ]] || return 0
+    while IFS='=' read -r name value || [[ -n $name ]]; do
+        number=$((number + 1))
+        # A newer installer can know more names.
+        pattern=$(value_pattern "$name") || continue
+        [[ $value =~ $pattern ]] || fail "Line $number of $file is not valid. Correct or remove it."
+        # shellcheck disable=SC2034 # It fills the array of the caller.
+        values["$name"]=$value
+    done < "$file"
+}
+
+write_values() { # FILE ARRAY
+    local file=$1 name
+    local -n entries=$2
+    for name in "${!entries[@]}"; do
+        printf '%s=%s\n' "$name" "${entries[$name]}"
+    done | sort > "$file.new"
+    mv -- "$file.new" "$file"
+}
+
+# The shell wins over a remembered value. An empty variable forgets it after the next start.
+load_settings() {
+    local name pattern
+    read_values "$state/settings" settings
+    for name in "${settings_names[@]}"; do
+        if [[ ! -v $name ]]; then
+            [[ -z ${settings[$name]:-} ]] || export "$name=${settings[$name]}"
+        elif [[ -z ${!name} ]]; then
+            unset "settings[$name]"
+        else
+            pattern=$(value_pattern "$name")
+            [[ ${!name} =~ $pattern ]] || fail "The value of $name is not valid."
+            settings[$name]=${!name}
+        fi
+    done
+    if [[ ${BUNNY_UI_PUBLIC_ORIGIN:-} == https://* ]]; then
+        export BUNNY_UI_ALLOW_INSECURE_HTTP=false
+    fi
+}
+
+load_settings
+read_values "$state/installed" installed
 compose=(docker compose --project-name "$BUNNY_UI_PROJECT"
     --file "$deploy_dir/compose.yaml" --file "$deploy_dir/compose.install.yaml")
 
+# The version stays the same until the person asks for another one.
+choose_app() {
+    if [[ $build_checkout == true ]]; then
+        BUNNY_UI_INSTALL_IMAGE="bunny-ui-local:$BUNNY_UI_PROJECT"
+    else
+        BUNNY_UI_INSTALL_IMAGE=${BUNNY_UI_IMAGE:-${installed[app]:-ghcr.io/nearlcrews/bunny-ui:latest}}
+    fi
+    export BUNNY_UI_INSTALL_IMAGE
+}
+
 # A previous installation may already have names waiting for a publisher.
 # Creating its private state directory records the operator's decision across restarts.
-configure_publisher() {
+choose_publisher() {
+    unset BUNNY_UI_INSTALL_PUBLISHER_IMAGE
     if [[ -d $BUNNY_UI_SECRET_DIR && ! -d $state/publisher && ${BUNNY_UI_ENABLE_PUBLISHER:-false} != true ]]; then
         return
     fi
@@ -77,7 +151,9 @@ configure_publisher() {
         BUNNY_UI_INSTALL_PUBLISHER_IMAGE=$BUNNY_UI_PUBLISHER_IMAGE
     elif [[ $build_checkout == true ]]; then
         BUNNY_UI_INSTALL_PUBLISHER_IMAGE="bunny-ui-publisher-local:$BUNNY_UI_PROJECT"
-    elif [[ $app_ref == *@* ]]; then
+    elif [[ $app_ref == "${installed[app]:-}" && -n ${installed[publisher]:-} ]]; then
+        BUNNY_UI_INSTALL_PUBLISHER_IMAGE=${installed[publisher]}
+    elif [[ $app_ref == *@* || $app_ref == sha256:* ]]; then
         fail 'Set BUNNY_UI_PUBLISHER_IMAGE to the matching publisher image when using an app digest.'
     else
         repo=$app_ref
@@ -93,7 +169,7 @@ configure_publisher() {
 }
 
 # These private directories record the choice to use the radios of this computer.
-configure_radios() {
+choose_radios() {
     [[ -d $state/finder ]] || return 0
     export BUNNY_UI_FINDER_DIR="$state/finder"
     # The group that may use serial ports has one of these names, depending on the system.
@@ -107,12 +183,112 @@ configure_radios() {
     fi
 }
 
+# A proxy on this computer reaches the app from the gateway of its network. Docker can choose
+# another address after a stop, so the word stays in the settings and the address does not.
+find_proxy() {
+    [[ ${settings[BUNNY_UI_TRUSTED_PROXY_IPS]:-} == host ]] || return 0
+    local gateways
+    gateways=$(docker network inspect "${BUNNY_UI_PROJECT}_web" \
+        --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}' 2>/dev/null) || gateways=
+    read -ra gateways <<< "$gateways"
+    BUNNY_UI_TRUSTED_PROXY_IPS=$(IFS=,; printf '%s' "${gateways[*]}")
+    export BUNNY_UI_TRUSTED_PROXY_IPS
+}
+
+# Select the images, Compose files, and addresses of this installation.
+configure() {
+    choose_app
+    choose_publisher
+    choose_radios
+    find_proxy
+}
+
 lock_installation() {
     mkdir -p -- "$state"
     [[ -O $state && $(stat -c %a -- "$state") == 700 ]] ||
         fail 'Use a private installation directory owned by this account.'
     exec 9>"$state/install.lock"
     flock 9
+}
+
+pull() {
+    docker pull --platform linux/amd64 "$1"
+}
+
+# A digest and a local build never change, so what is here already is right.
+get_image() {
+    if [[ $1 == *sha256:* ]] && docker image inspect "$1" > /dev/null 2>&1; then return; fi
+    [[ $1 != sha256:* ]] || fail 'The local build of this installation is gone. Build it again with up --build.'
+    pull "$1"
+}
+
+get_images() {
+    if [[ $build_checkout == true ]]; then
+        docker build --platform linux/amd64 --file "$deploy_dir/Dockerfile" \
+            --tag "$BUNNY_UI_INSTALL_IMAGE" "$root"
+    else
+        get_image "$BUNNY_UI_INSTALL_IMAGE"
+    fi
+    [[ -n ${BUNNY_UI_INSTALL_PUBLISHER_IMAGE:-} ]] || return 0
+    if [[ $build_checkout == false || -n ${BUNNY_UI_PUBLISHER_IMAGE:-} ]]; then
+        get_image "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE"
+    else
+        docker build --platform linux/amd64 --tag "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE" "$root/publisher"
+    fi
+    mkdir -p -- "$BUNNY_UI_PUBLISHER_DIR"/{sockets,state}
+}
+
+make_secrets() {
+    mkdir -p -- "$BUNNY_UI_RUNTIME_DIR"
+    [[ ! -e $BUNNY_UI_SECRET_DIR ]] || return 0
+    docker run --rm --interactive --network none --read-only \
+        --cap-drop ALL --security-opt no-new-privileges \
+        --user "$BUNNY_UI_UID:$BUNNY_UI_GID" \
+        --mount "type=bind,source=$state,target=/state" \
+        --entrypoint python "$BUNNY_UI_INSTALL_IMAGE" \
+        - /state "$BUNNY_UI_FIXTURE_MODE" < "$deploy_dir/secret_files.py"
+}
+
+start() {
+    # A new installation has no network yet, and a proxy needs its address.
+    if [[ ${settings[BUNNY_UI_TRUSTED_PROXY_IPS]:-} == host && -z $BUNNY_UI_TRUSTED_PROXY_IPS ]]; then
+        "${compose[@]}" create --no-build app
+        find_proxy
+    fi
+    "${compose[@]}" up --detach --no-build --wait --wait-timeout 120 "$@" ||
+        fail 'BunnyUI did not start. The lines above say why. If its port is already taken, set another one, such as BUNNY_UI_APP_PORT=4190, and start again.'
+}
+
+# Name an image so that it can be found again: by its digest, or by its ID for a local build.
+image_name() {
+    local repo=${1%@*} names name
+    if [[ ${repo##*/} == *:* ]]; then repo=${repo%:*}; fi
+    names=$(docker image inspect --format '{{.Id}}{{range .RepoDigests}} {{.}}{{end}}' "$1")
+    for name in $names; do
+        if [[ $name == "$repo@"* && $repo != *-local ]]; then
+            printf '%s' "$name"
+            return
+        fi
+    done
+    printf '%s' "${names%% *}"
+}
+
+# Record the version after a healthy start. The commit counts only without local changes.
+record_installed() {
+    local app publisher='' commit=''
+    app=$(image_name "$BUNNY_UI_INSTALL_IMAGE")
+    if [[ -n ${BUNNY_UI_INSTALL_PUBLISHER_IMAGE:-} ]]; then
+        publisher=$(image_name "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE")
+    fi
+    if [[ $app == "${installed[app]:-}" && $build_checkout == false ]]; then
+        commit=${installed[commit]:-}
+    elif git -C "$root" diff --quiet HEAD -- 2>/dev/null; then
+        commit=$(git -C "$root" rev-parse HEAD 2>/dev/null) || commit=
+    fi
+    installed=([app]=$app)
+    [[ -z $publisher ]] || installed[publisher]=$publisher
+    [[ -z $commit ]] || installed[commit]=$commit
+    write_values "$state/installed" installed
 }
 
 # Whether nobody has created the owner account yet.
@@ -150,35 +326,14 @@ case "$command" in
         fi
         [[ $usb == false ]] || mkdir -p -- "$state/finder"
         [[ $bluetooth == false ]] || mkdir -p -- "$state/bluetooth"
-        configure_publisher
-        configure_radios
-        if [[ $build_checkout == false ]]; then
-            docker pull --platform linux/amd64 "$BUNNY_UI_INSTALL_IMAGE"
-        else
-            build=(docker build --platform linux/amd64 --file "$deploy_dir/Dockerfile"
-                --tag "$BUNNY_UI_INSTALL_IMAGE" "$root")
-            "${build[@]}"
+        configure
+        get_images
+        make_secrets
+        start "$@"
+        if (( ${#settings[@]} )) || [[ -e $state/settings ]]; then
+            write_values "$state/settings" settings
         fi
-        if [[ -n ${BUNNY_UI_INSTALL_PUBLISHER_IMAGE:-} ]]; then
-            if [[ $build_checkout == false || -n ${BUNNY_UI_PUBLISHER_IMAGE:-} ]]; then
-                docker pull --platform linux/amd64 "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE"
-            else
-                docker build --platform linux/amd64 --tag "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE" "$root/publisher"
-            fi
-            mkdir -p -- "$BUNNY_UI_PUBLISHER_DIR"/{sockets,state}
-        fi
-        if [[ ! -e $BUNNY_UI_SECRET_DIR ]]; then
-            provision=(docker run --rm --interactive --network none --read-only
-                --cap-drop ALL --security-opt no-new-privileges
-                --user "$BUNNY_UI_UID:$BUNNY_UI_GID"
-                --mount "type=bind,source=$state,target=/state"
-                --entrypoint python "$BUNNY_UI_INSTALL_IMAGE"
-                - /state "$BUNNY_UI_FIXTURE_MODE")
-            "${provision[@]}" < "$deploy_dir/secret_files.py"
-        fi
-        mkdir -p -- "$BUNNY_UI_RUNTIME_DIR"
-        "${compose[@]}" up --detach --no-build --wait --wait-timeout 120 "$@" ||
-            fail 'BunnyUI did not start. The lines above say why. If its port is already taken, set another one, such as BUNNY_UI_APP_PORT=4190, and start again.'
+        record_installed
         printf 'BunnyUI is ready at %s\n' "${BUNNY_UI_PUBLIC_ORIGIN:-http://127.0.0.1:${BUNNY_UI_APP_PORT:-4180}}"
         if needs_owner; then
             printf 'To create your owner account, use this setup token: %s\n' \
@@ -186,8 +341,7 @@ case "$command" in
         fi
         ;;
     backup)
-        configure_publisher
-        configure_radios
+        configure
         backup=$(mktemp -d "${1:-$HOME}/bunny-ui-backup.XXXXXXXX")
         # These tables hold text that waits to be sent, and states that only matter now.
         "${compose[@]}" exec -T database pg_dump -U bunnyui -d bunnyui \
@@ -211,13 +365,11 @@ case "$command" in
     down)
         [[ -d $state ]] || exit 0
         lock_installation
-        configure_publisher
-        configure_radios
+        configure
         exec "${compose[@]}" down "$@"
         ;;
     ps | logs | config | exec)
-        configure_publisher
-        configure_radios
+        configure
         exec "${compose[@]}" "$command" "$@"
         ;;
     *)
