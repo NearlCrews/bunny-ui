@@ -203,3 +203,20 @@ def owns_writer(
         )
         is not None
     )
+
+
+def is_any_active(session: Session, now: datetime) -> bool:
+    """Whether a request to any radio waits or runs, which a restart would cut off."""
+    return (
+        session.scalar(
+            select(CommandRow.id)
+            .where(
+                CommandRow.operation.in_(OWNER_OPERATIONS),
+                CommandRow.epoch == session.get_one(RuntimeState, 1).epoch,
+                CommandRow.state.in_(ACTIVE),
+                _expires() > now,
+            )
+            .limit(1)
+        )
+        is not None
+    )

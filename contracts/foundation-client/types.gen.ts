@@ -8377,6 +8377,34 @@ export type Unsupported = {
 export type UpdateProblem = 'unreachable' | 'limited' | 'invalid';
 
 /**
+ * UpdateRun
+ *
+ * An update that the button started. One that worked leaves nothing behind.
+ */
+export type UpdateRun = {
+    /**
+     * Back
+     */
+    back: string | null;
+    /**
+     * Reason
+     */
+    reason: string | null;
+    /**
+     * Returned
+     */
+    returned: boolean;
+    /**
+     * Started At
+     */
+    started_at: string;
+    /**
+     * State
+     */
+    state: 'running' | 'failed';
+};
+
+/**
  * UpdateSettingsInput
  */
 export type UpdateSettingsInput = {
@@ -8395,9 +8423,23 @@ export type UpdateSettingsInput = {
 };
 
 /**
+ * UpdateStartInput
+ */
+export type UpdateStartInput = {
+    /**
+     * Version
+     */
+    version: string;
+};
+
+/**
  * UpdateState
  */
 export type UpdateState = {
+    /**
+     * Button
+     */
+    button: boolean;
     /**
      * Check Enabled
      */
@@ -8419,6 +8461,10 @@ export type UpdateState = {
      */
     local_build: boolean;
     /**
+     * Log
+     */
+    log: string | null;
+    /**
      * Notice
      */
     notice: boolean;
@@ -8431,6 +8477,7 @@ export type UpdateState = {
      * Revision
      */
     revision: number;
+    run: UpdateRun | null;
     /**
      * Skipped Version
      */
@@ -18841,6 +18888,69 @@ export type SaveApiV1UpdatesSettingsPutResponses = {
 };
 
 export type SaveApiV1UpdatesSettingsPutResponse = SaveApiV1UpdatesSettingsPutResponses[keyof SaveApiV1UpdatesSettingsPutResponses];
+
+export type StartApiV1UpdatesStartPostData = {
+    body: UpdateStartInput;
+    headers: {
+        /**
+         * UUID retained for this credential and operation for 24 hours.
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/updates/start';
+};
+
+export type StartApiV1UpdatesStartPostErrors = {
+    /**
+     * Request failed
+     */
+    400: Problem;
+    /**
+     * Request failed
+     */
+    401: Problem;
+    /**
+     * Request failed
+     */
+    403: Problem;
+    /**
+     * Request failed
+     */
+    404: Problem;
+    /**
+     * Request failed
+     */
+    409: Problem;
+    /**
+     * Request failed
+     */
+    413: Problem;
+    /**
+     * Request failed
+     */
+    422: Problem;
+    /**
+     * Request failed
+     */
+    429: Problem;
+    /**
+     * Request failed
+     */
+    503: Problem;
+};
+
+export type StartApiV1UpdatesStartPostError = StartApiV1UpdatesStartPostErrors[keyof StartApiV1UpdatesStartPostErrors];
+
+export type StartApiV1UpdatesStartPostResponses = {
+    /**
+     * Successful Response
+     */
+    202: UpdateState;
+};
+
+export type StartApiV1UpdatesStartPostResponse = StartApiV1UpdatesStartPostResponses[keyof StartApiV1UpdatesStartPostResponses];
 
 export type NodesApiV1VirtualNodesGetData = {
     body?: never;

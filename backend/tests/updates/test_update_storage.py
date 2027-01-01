@@ -1,11 +1,16 @@
 """The decisions about updates in the database, and the migration that adds them."""
 
+from datetime import datetime, timedelta
+
 import pytest
+from bunnyui.domain.observations import utc_now
 from bunnyui.domain.updates import UpdateError, UpdateSettings
 from bunnyui.storage.accounts import Account
 from bunnyui.storage.auth_tables import AuditRow
+from bunnyui.storage.command_tables import CommandRow
 from bunnyui.storage.database import Database
 from bunnyui.storage.migrations import migrate
+from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.updates import PostgresUpdateRepository
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -86,3 +91,41 @@ def test_only_the_app_reads_and_changes_it(database: Database) -> None:
             )
         }
     assert rights == {(Account.APP, "SELECT"), (Account.APP, "UPDATE")}
+
+
+def radio_request(database: Database, state: str, ends: datetime) -> None:
+    now = utc_now()
+    with database.session() as session:
+        session.add(
+            CommandRow(
+                id=state,
+                epoch=session.get_one(RuntimeState, 1).epoch,
+                request_key=state,
+                fingerprint="fictional",
+                actor_id="fixture",
+                source_id="fictional-source",
+                network_id="fictional-network",
+                physical_id="fictional-radio",
+                target_id="!0badcafe",
+                operation="owner_rename",
+                state=state,
+                changed_at=now,
+                request={"created_at": now.isoformat(), "expires_at": ends.isoformat()},
+                evidence=[],
+                outcome_seen=True,
+            )
+        )
+
+
+def test_a_start_is_recorded_and_waits_for_a_radio(database: Database) -> None:
+    repository = PostgresUpdateRepository(database)
+    now = utc_now()
+    # One that ended, and one that ran out of time, do not count.
+    radio_request(database, "owner_verified", now + timedelta(minutes=1))
+    radio_request(database, "owner_reading", now - timedelta(seconds=1))
+    repository.record_start("0.1.8", "session:one", "key-one")
+    radio_request(database, "owner_writing", now + timedelta(minutes=1))
+    with pytest.raises(UpdateError) as error:
+        repository.record_start("0.1.8", "session:one", "key-two")
+    assert (error.value.code, error.value.status) == ("update_radio_busy", 409)
+    assert audited(database) == [("session:one", "update.start", "version", "asked for 0.1.8")]

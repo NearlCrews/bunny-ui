@@ -19,6 +19,11 @@ class UpdateSettingsInput(Input):
     skipped_version: Annotated[str, Field(min_length=5, max_length=20)] | None
 
 
+class UpdateStartInput(Input):
+    # The version that the person saw. Another one is refused.
+    version: Annotated[str, Field(min_length=5, max_length=20)]
+
+
 def service(context: Context) -> UpdateService:
     if context.updates is None:
         raise AuthError("updates_unavailable", 503)
@@ -48,5 +53,20 @@ def router(context: Context) -> APIRouter:
             value.skipped_version,
             idempotency_key(request),
         )
+
+    @routes.post(
+        "/start",
+        status_code=202,
+        response_model=UpdateState,
+        openapi_extra=mutation_policy("admin"),
+    )
+    def start(
+        value: UpdateStartInput, request: Request, principal: Annotated[Principal, admin]
+    ) -> UpdateState:
+        """Ask the helper on the host to run the command that updates this installation.
+
+        This needs the browser of an administrator. An API key cannot do it.
+        """
+        return service(context).start(principal, value.version, idempotency_key(request))
 
     return routes

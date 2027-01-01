@@ -66,6 +66,7 @@ class Source:
 class Repository:
     def __init__(self) -> None:
         self.stored = UpdateSettings()
+        self.started: list[str] = []
 
     def settings(self) -> UpdateSettings:
         return self.stored
@@ -80,6 +81,9 @@ class Repository:
     ) -> None:
         assert revision == self.stored.revision
         self.stored = UpdateSettings(revision + 1, check_enabled, skipped_version)
+
+    def record_start(self, version: str, actor: str, request_key: str) -> None:
+        self.started.append(version)
 
 
 def service(

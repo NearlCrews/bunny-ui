@@ -187,6 +187,10 @@ def test_the_release_and_the_update_command_come_from_the_installer(tmp_path: Pa
         {**values, "BUNNY_UI_RELEASE": "v0.1.7", "BUNNY_UI_UPDATE_COMMAND": command}
     )
     assert not config.local_build and config.update_command == command
+    assert config.updater_dir is None and config.update_log is None
+    button = {"BUNNY_UI_UPDATER_DIR": "/run/fictional", "BUNNY_UI_UPDATE_LOG": "/home/x/update.log"}
+    config = Config.from_env({**values, **button})
+    assert (config.updater_dir, config.update_log) == (Path("/run/fictional"), "/home/x/update.log")
     for wrong in ("one\ntwo", "\x1b[31m", "x" * 1001):
         with pytest.raises(ConfigError, match="update command"):
             Config.from_env({**values, "BUNNY_UI_UPDATE_COMMAND": wrong})

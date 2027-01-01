@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from threading import Lock
 
-from bunnyui.domain.auth import Permission, Principal, require_permissions
+from bunnyui.domain.auth import AuthError, Permission, Principal, require_permissions
 from bunnyui.domain.command_routing import require_range
 from bunnyui.domain.observations import utc_now
 from bunnyui.domain.updates import (
@@ -18,7 +18,7 @@ from bunnyui.domain.updates import (
     version_order,
 )
 from bunnyui.domain.version import VERSION
-from bunnyui.ports.updates import ReleaseSource, UpdateRepository
+from bunnyui.ports.updates import ReleaseSource, Updater, UpdateRepository
 from bunnyui.services.auth import actor_id
 
 CHECK_EVERY = timedelta(hours=6)
@@ -44,7 +44,10 @@ class ReleaseWatch:
         now = self._clock()
         return self._asked_at is None or not self._asked_at <= now < self._asked_at + self._wait
 
-    def refresh(self) -> None:
+    def refresh(self, *, now: bool = False) -> None:
+        """Ask if the last answer is old. Before an update starts, ask in any case."""
+        if now:
+            self._asked_at = None
         if not self._due() or not self._lock.acquire(timeout=WAIT_SECONDS):
             return
         try:
@@ -74,6 +77,8 @@ class UpdateService:
         *,
         local_build: bool = True,
         command: str | None = None,
+        updater: Updater | None = None,
+        log: str | None = None,
         clock: Callable[[], datetime] = utc_now,
         installed: str = VERSION,
     ) -> None:
@@ -81,6 +86,7 @@ class UpdateService:
         self._repository = repository
         self._watch = ReleaseWatch(source, clock) if source is not None else None
         self._local_build, self._command, self._installed = local_build, command, installed
+        self._updater, self._log = updater, log
 
     def state(self, principal: Principal) -> UpdateState | None:
         require_permissions(principal, Permission.ADMIN.value)
@@ -103,6 +109,9 @@ class UpdateService:
             releases=newer,
             notice=bool(newer) and (skipped is None or is_newer(newer[0].version, skipped)),
             command=self._command,
+            button=self._updater is not None,
+            run=self._updater.run() if self._updater is not None else None,
+            log=self._log,
         )
 
     def save(
@@ -122,4 +131,26 @@ class UpdateService:
         self._repository.save(
             revision, check_enabled, skipped_version, actor_id(principal), request_key
         )
+        return self._state(self._watch)
+
+    def start(self, principal: Principal, version: str, request_key: str) -> UpdateState:
+        """Start the update to the release that the person saw, if it is still the newest one."""
+        require_permissions(principal, Permission.ADMIN.value)
+        if principal.kind != "session":
+            raise AuthError("browser_session_required", 403)
+        if self._watch is None or self._updater is None:
+            raise UpdateError("update_button_off", 409)
+        if (run := self._updater.run()) is not None and run.state == "running":
+            raise UpdateError("update_running", 409)
+        if not self._repository.settings().check_enabled:
+            raise UpdateError("update_changed", 409)
+        # A release can be taken back. Then nobody may start it from an old page.
+        self._watch.refresh(now=True)
+        if self._watch.problem is not None:
+            raise UpdateError("update_check_failed", 503)
+        newer = newer_releases(self._watch.found, self._installed)
+        if not newer or newer[0].version != version:
+            raise UpdateError("update_changed", 409)
+        self._repository.record_start(version, actor_id(principal), request_key)
+        self._updater.start()
         return self._state(self._watch)

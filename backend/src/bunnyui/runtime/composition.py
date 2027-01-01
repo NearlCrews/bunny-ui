@@ -11,6 +11,7 @@ from bunnyui.runtime.github_releases import GitHubReleases
 from bunnyui.runtime.open_meteo import OpenMeteoTowns
 from bunnyui.runtime.source_providers import SourceProviderRegistry, default_source_providers
 from bunnyui.runtime.text_patterns import Re2Patterns
+from bunnyui.runtime.updater_link import HostUpdater
 from bunnyui.security.passwords import Argon2Passwords
 from bunnyui.security.secret_fingerprints import HmacSecretFingerprinter
 from bunnyui.security.secrets import HpkeSecretSealer
@@ -167,6 +168,8 @@ def compose(config: Config, database: Database) -> Services:
             None if config.fixture_mode else GitHubReleases(),
             local_build=config.local_build,
             command=config.update_command,
+            updater=HostUpdater(config.updater_dir) if config.updater_dir is not None else None,
+            log=config.update_log,
         ),
         source_providers=source_providers,
     )

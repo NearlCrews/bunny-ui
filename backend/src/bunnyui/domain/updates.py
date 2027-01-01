@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from re import compile as pattern
+from typing import Literal
 
 from bunnyui.domain.release_notes import Notes
 
@@ -74,6 +75,19 @@ class UpdateSettings:
 
 
 @dataclass(frozen=True)
+class UpdateRun:
+    """An update that the button started. One that worked leaves nothing behind."""
+
+    state: Literal["running", "failed"]
+    started_at: datetime
+    reason: str | None
+    # What returns to the version from before. Without it, the same update can be repeated.
+    back: str | None
+    # Whether the version from before runs again, with its data.
+    returned: bool
+
+
+@dataclass(frozen=True)
 class UpdateState:
     installed: str
     # Built from the source, so that it can already contain a part of the next release.
@@ -90,3 +104,8 @@ class UpdateState:
     notice: bool
     # What updates this installation. Without it, the installer did not start BunnyUI.
     command: str | None
+    # Whether this page can start the update, the last update that it started, and the file on
+    # the host with its messages.
+    button: bool
+    run: UpdateRun | None
+    log: str | None

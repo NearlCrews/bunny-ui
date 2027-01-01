@@ -7,6 +7,7 @@ from bunnyui.domain.observations import utc_now
 from bunnyui.domain.updates import UpdateError, UpdateSettings
 from bunnyui.storage.audited_changes import change_once
 from bunnyui.storage.database import Database
+from bunnyui.storage.owner_operations import is_any_active
 from bunnyui.storage.update_tables import UpdateSettingsRow
 from sqlalchemy.orm import Session
 
@@ -49,5 +50,24 @@ class PostgresUpdateRepository:
             actor,
             request_key,
             [revision, check_enabled, skipped_version],
+            apply,
+        )
+
+    def record_start(self, version: str, actor: str, request_key: str) -> None:
+        """Write down who starts an update, unless that would cut off a change of a radio."""
+
+        def apply(session: Session, now: datetime) -> tuple[str, str]:
+            if is_any_active(session, now):
+                raise UpdateError("update_radio_busy", 409)
+            return "version", f"asked for {version}"
+
+        change_once(
+            self._database,
+            self._clock,
+            UPDATE_LOCK,
+            "update.start",
+            actor,
+            request_key,
+            [version],
             apply,
         )

@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from bunnyui.domain.updates import Release, UpdateSettings
+from bunnyui.domain.updates import Release, UpdateRun, UpdateSettings
 
 
 class ReleaseSource(Protocol):
@@ -11,8 +11,18 @@ class ReleaseSource(Protocol):
     def releases(self) -> tuple[Release, ...]: ...
 
 
+class Updater(Protocol):
+    """The helper on the host. It can update to the newest release, and nothing else."""
+
+    def run(self) -> UpdateRun | None: ...
+
+    def start(self) -> None: ...
+
+
 class UpdateRepository(Protocol):
     def settings(self) -> UpdateSettings: ...
+
+    def record_start(self, version: str, actor: str, request_key: str) -> None: ...
 
     def save(
         self,
