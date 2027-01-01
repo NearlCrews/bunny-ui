@@ -101,6 +101,7 @@ func (w *webName) step() bool {
 		report = w.remove(*wanted)
 	default:
 		report = w.open(*wanted, epoch)
+		report.Fresh = !w.memory.Joined
 	}
 	if w.memory != w.saved {
 		if err := w.save(); err != nil {
@@ -201,12 +202,16 @@ func (w *webName) observe() webReport {
 		w.joined(status)
 		return webReport{State: stateNeedsAdmin, Account: account(status)}
 	case ipn.NeedsLogin.String():
+		if w.memory.Pending && status.AuthURL != "" {
+			w.outage = outage{}
+			return webReport{State: stateApproval, SignInURL: status.AuthURL}
+		}
 		if w.memory.Pending {
-			if status.AuthURL == "" && time.Since(w.askedAt) > askForLink {
+			if time.Since(w.askedAt) > askForLink {
 				w.askedAt = time.Now()
 				w.device.askForLink()
 			}
-			return webReport{State: stateApproval, SignInURL: status.AuthURL}
+			return webReport{State: stateApproval, Code: w.silence()}
 		}
 		if w.wasRunning || time.Since(w.device.startedAt) > settleTime {
 			w.memory.Lost = stateRemoved
@@ -218,9 +223,17 @@ func (w *webName) observe() webReport {
 		}
 	}
 	if w.memory.Pending && !w.memory.Joined {
-		return webReport{State: stateApproval}
+		return webReport{State: stateApproval, Code: w.silence()}
 	}
-	return webReport{State: stateConnecting}
+	return webReport{State: stateConnecting, Code: w.silence()}
+}
+
+// silence names the likely cause when Tailscale has said nothing for a while.
+func (w *webName) silence() string {
+	if w.outage.matters(false) {
+		return "tailscale_unreachable"
+	}
+	return ""
 }
 
 func (w *webName) joined(status *ipnstate.Status) {

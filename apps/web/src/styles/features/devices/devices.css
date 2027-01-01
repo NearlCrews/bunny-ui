@@ -4,7 +4,3 @@
   block-size: auto;
   border-radius: var(--radius-control);
 }
-/* Text of the server with empty lines between its paragraphs. */
-.text-lines {
-  white-space: pre-line;
-}

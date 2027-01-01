@@ -111,7 +111,7 @@ func TestALinkOpensThePageInTheTailnet(t *testing.T) {
 		io.WriteString(w, "the page")
 	})
 	b.askWeb("db", "bunnyui", 1, 0)
-	if got := b.webIs(stateSignIn, ""); got.SignInURL != "" || got.Revision != 1 {
+	if got := b.webIs(stateSignIn, ""); got.SignInURL != "" || got.Revision != 1 || !got.Fresh {
 		t.Fatalf("a sign-in without a press: %+v", got)
 	}
 	if len(b.tailnet.Devices()) != 0 {
@@ -119,7 +119,7 @@ func TestALinkOpensThePageInTheTailnet(t *testing.T) {
 	}
 	got := b.ready()
 	expires, err := time.Parse(time.RFC3339, got.ExpiresAt)
-	if got.FullName != page || got.Account == "" || err != nil || time.Until(expires) < 179*24*time.Hour {
+	if got.FullName != page || got.Account == "" || got.Fresh || err != nil || time.Until(expires) < 179*24*time.Hour {
 		t.Fatalf("unexpected report: %+v %v", got, err)
 	}
 	if devices := b.tailnet.Devices(); len(devices) != 1 || len(devices[0].Tags) != 0 {
@@ -425,4 +425,22 @@ func TestNobodyBlocksTheOthersWithConnections(t *testing.T) {
 	if got := listener.open.Load(); got != maxBrowsers {
 		t.Fatalf("%d connections are counted", got)
 	}
+}
+
+func TestTheWebNameSaysThatTheInternetIsGone(t *testing.T) {
+	b := newBench(t)
+	b.app(func(http.ResponseWriter, *http.Request) {})
+	b.tailnet.Refuse("offline", true)
+	b.askWeb("db", "bunnyui", 1, 1)
+	b.webIs(stateApproval, "tailscale_unreachable")
+	b.tailnet.Refuse("offline", false)
+	b.ready()
+
+	b.stop()
+	b.tailnet.Refuse("offline", true)
+	b.start()
+	b.askWeb("db", "bunnyui", 1, 1)
+	b.webIs(stateConnecting, "tailscale_unreachable")
+	b.tailnet.Refuse("offline", false)
+	b.webIs(stateReady, "")
 }

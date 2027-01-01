@@ -11,6 +11,7 @@ from bunnyui.domain.web_name import (
     SIGN_IN_PERIOD,
     Step,
     StoredWebName,
+    WebName,
     WebNameError,
     WebNameReport,
     describe,
@@ -26,6 +27,10 @@ FULL = "bunnyui.fictional.ts.net"
 STORED = StoredWebName(3, "bunnyui", observed_at=NOW)
 READY = WebNameReport("ready", None, FULL, expires_at=NOW + timedelta(days=180), account="owner")
 ADMIN = Principal("one", "session", "owner", frozenset({"admin"}))
+
+
+def words(shown: WebName) -> str:
+    return "\n".join(shown.paragraphs)
 
 
 def said(state: str, code: str | None = None, **values: Any) -> StoredWebName:
@@ -62,7 +67,7 @@ def test_only_a_name_of_a_tailnet_becomes_an_address(name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("state", "code", "step", "words"),
+    ("state", "code", "step", "text"),
     [
         ("sign_in", None, Step.AGAIN, "Approve it"),
         ("sign_in", "expired", Step.AGAIN, "ended the sign-in"),
@@ -71,6 +76,7 @@ def test_only_a_name_of_a_tailnet_becomes_an_address(name: str) -> None:
         ("connecting", "certificate", Step.WAIT, "certificate"),
         ("connecting", "tailscale_unreachable", Step.WAIT, "cannot reach Tailscale"),
         ("connecting", None, Step.WAIT, "a few seconds"),
+        ("waiting_for_approval", "tailscale_unreachable", Step.WAIT, "cannot reach Tailscale"),
         ("needs_approval", None, Step.WAIT, "administrator"),
         ("no_magic_dns", None, Step.WAIT, "MagicDNS"),
         ("no_https", None, Step.WAIT, "HTTPS certificates"),
@@ -78,9 +84,9 @@ def test_only_a_name_of_a_tailnet_becomes_an_address(name: str) -> None:
         ("unavailable", "publisher_absent", Step.STOPPED, "starts it again"),
     ],
 )
-def test_each_state_has_one_sentence(state: str, code: str | None, step: Step, words: str) -> None:
+def test_each_state_has_one_sentence(state: str, code: str | None, step: Step, text: str) -> None:
     shown = describe(said(state, code, retry_at=NOW + timedelta(minutes=5)), NOW, "the command")
-    assert shown.step is step and words in shown.message
+    assert shown.step is step and text in words(shown)
     assert shown.address is None
     linked = state in {"needs_approval", "no_magic_dns", "no_https"}
     assert (shown.link is not None) is linked
@@ -91,14 +97,14 @@ def test_each_state_has_one_sentence(state: str, code: str | None, step: Step, w
 def test_a_ready_name_has_its_address_and_the_end_of_the_sign_in() -> None:
     shown = describe(replace(STORED, report=READY), NOW, None)
     assert (shown.step, shown.address, shown.notice) == (Step.READY, f"https://{FULL}", False)
-    assert "Approved by owner." in shown.message and "Another device" not in shown.message
-    assert "ends this sign-in on July 9, 2027. To keep the address" in shown.message
+    assert "Approved by owner." in words(shown) and "Another device" not in words(shown)
+    assert "ends this sign-in on July 9, 2027. To keep the address" in words(shown)
     soon = replace(READY, expires_at=NOW + timedelta(days=13))
     shown = describe(replace(STORED, report=soon), NOW, None)
     assert shown.notice and shown.title == "Your Tailscale sign-in ends soon"
     never = replace(READY, expires_at=None)
     shown = describe(replace(STORED, report=never), NOW, None)
-    assert not shown.notice and shown.link is None and "ends this" not in shown.message
+    assert not shown.notice and shown.link is None and "ends this" not in words(shown)
     # A person who is away never sees it, so the mark stays after the end.
     assert describe(said("sign_in", "expired"), NOW, None).notice
     assert not describe(said("sign_in", "late"), NOW, None).notice
@@ -108,7 +114,7 @@ def test_a_name_that_was_taken_still_works() -> None:
     other = replace(READY, full_name="bunnyui-1.fictional.ts.net")
     shown = describe(replace(STORED, report=other), NOW, None)
     assert shown.step is Step.READY and shown.address == "https://bunnyui-1.fictional.ts.net"
-    assert "already has the name bunnyui" in shown.message
+    assert "already has the name bunnyui" in words(shown)
 
 
 def test_an_old_report_claims_nothing() -> None:
@@ -117,6 +123,12 @@ def test_an_old_report_claims_nothing() -> None:
         shown = describe(replace(STORED, report=report), later, "the command")
         assert shown.step is Step.STOPPED
         assert shown.address is None and shown.link is None
+
+
+def test_a_name_that_leaves_cannot_be_removed_twice() -> None:
+    for state in ("connecting", "unavailable"):
+        shown = describe(replace(said(state), removing=True), NOW, "the command")
+        assert shown.step is Step.LEAVE and (shown.command is None) is (state == "connecting")
 
 
 def test_a_press_counts_once_for_its_database_and_its_time() -> None:
@@ -172,7 +184,7 @@ def test_without_a_publisher_the_page_names_the_command() -> None:
     subject = service(Repository(), available=False)
     shown = subject.web_name(ADMIN)
     assert shown.step is Step.OFF
-    assert shown.command is not None and "BUNNY_UI_ENABLE_PUBLISHER=true" in shown.command
+    assert shown.command is not None and shown.command.endswith("up --tailscale")
     with pytest.raises(WebNameError, match="web_name_unavailable"):
         subject.save(ADMIN, 0, "bunnyui", True, "key")
 

@@ -19,8 +19,6 @@ from sqlalchemy.orm import Session
 
 TARGET = "web"
 _MOMENTS = ("expires_at", "retry_at")
-# What the page shows after a change, until the publisher answers it.
-_CHANGED = WebNameReport("connecting")
 
 
 def _stored(report: WebNameReport) -> dict[str, Any]:
@@ -88,7 +86,7 @@ class PostgresWebNameRepository:
                 row.sign_in_revision, row.sign_in_at = row.revision, now
                 row.sign_in_epoch = str(state.epoch)
             session.flush()
-            _report(session, _CHANGED, now)
+            _forget(session, "waiting_for_approval" if sign_in else "connecting", now)
             return TARGET, "sign_in" if sign_in else "renamed" if renamed else "saved"
 
         request = [revision, label, sign_in]
@@ -102,7 +100,7 @@ class PostgresWebNameRepository:
             if row is None:
                 raise WebNameError("revision_conflict")
             row.removing_since, row.revision = now, row.revision + 1
-            _report(session, _CHANGED, now)
+            _forget(session, "connecting", now)
             return TARGET, "removing"
 
         self._change("web_name.remove", actor, request_key, [revision], apply)
@@ -162,6 +160,13 @@ def _report(session: Session, report: WebNameReport, at: datetime) -> None:
         .values(id=1, **values)
         .on_conflict_do_update(index_elements=["id"], set_=values)
     )
+
+
+def _forget(session: Session, state: str, at: datetime) -> None:
+    """Drop what was true before a change, such as a link, until the publisher answers it."""
+    status = session.get(WebNameStatusRow, 1)
+    fresh = status is None or _read(status.report).fresh
+    _report(session, WebNameReport(state, fresh=fresh), at)
 
 
 def _locked(session: Session, revision: int) -> WebNameRow | None:

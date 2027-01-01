@@ -6,7 +6,7 @@ person. BunnyUI starts such a sign-in only after a press, and never because a ro
 
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 
@@ -70,6 +70,8 @@ class WebNameReport:
     retry_at: datetime | None = None
     # The Tailscale account that approved the device.
     account: str | None = None
+    # Tailscale has no device of this name yet, so leaving ends nothing.
+    fresh: bool = False
 
 
 @dataclass(frozen=True)
@@ -106,8 +108,7 @@ class WebName:
     # 0 if nobody asked for the name yet.
     revision: int = 0
     label: str = DEFAULT_LABEL
-    # An empty line separates two paragraphs.
-    message: str = ""
+    paragraphs: tuple[str, ...] = ()
     # The one page at Tailscale that helps here.
     link: WebNameLink | None = None
     # A command that helps on the computer that runs BunnyUI.
@@ -116,22 +117,47 @@ class WebName:
     address: str | None = None
     # The sign-in has ended or ends soon, which the person should see on other pages too.
     notice: bool = False
+    # Tailscale has no device of this name yet, so the person can cancel without a question.
+    fresh: bool = False
 
 
 _START = "Open BunnyUI on your other devices"
 _INTRODUCTION = (
-    "Tailscale is a private network for your own devices, and free for personal use. BunnyUI "
-    "joins it with the name below. Nobody on the public internet can open the page, and you "
-    "still sign in to BunnyUI.\n\n"
-    "This name and the name of your Tailscale network go into a public list of certificates."
+    (
+        "Tailscale is a private network for your own devices, and free for personal use. BunnyUI "
+        "joins it with the name below. Nobody on the public internet can open the page, and you "
+        "still sign in to BunnyUI."
+    ),
+    "This name and the name of your Tailscale network go into a public list of certificates.",
 )
 _APPROVE = "Approve BunnyUI in Tailscale"
 _HOW_TO_APPROVE = (
-    "Sign in to Tailscale with the account that you use on your phone, or create one. Then "
-    "approve BunnyUI there. This continues by itself.\n\n"
-    "Keep the link to yourself. Whoever opens it can add BunnyUI to their own network."
+    (
+        "Sign in to Tailscale with the account that you use on your phone, or create one. Then "
+        "approve BunnyUI there. This continues by itself."
+    ),
+    "Keep the link to yourself. Whoever opens it can add BunnyUI to their own network.",
 )
-_MISSING = "One thing is missing"
+ON_YOUR_PHONE = (
+    "On your phone, install Tailscale, and sign in with the same account. Then scan this code, "
+    "or enter the whole address."
+)
+_SOON = "This takes a few seconds."
+# The one thing that a person can change at Tailscale.
+_MISSING = {
+    "needs_approval": (
+        "An administrator of your Tailscale network must approve {label}.",
+        WebNameLink("Open machines at Tailscale", MACHINES),
+    ),
+    "no_magic_dns": (
+        "Turn on MagicDNS at Tailscale, so that your devices find the name.",
+        WebNameLink("Open DNS settings at Tailscale", DNS),
+    ),
+    "no_https": (
+        "Turn on HTTPS certificates at Tailscale, so that the page is encrypted.",
+        WebNameLink("Open DNS settings at Tailscale", DNS),
+    ),
+}
 _AGAIN = {
     None: "BunnyUI is not in your Tailscale network. Approve it to use its address.",
     "expired": "Tailscale ended the sign-in of BunnyUI. Approve it again to keep the address.",
@@ -148,38 +174,13 @@ _CONNECTING = {
 }
 
 
-def _missing(stored: StoredWebName, report: WebNameReport, now: datetime) -> WebName | None:
-    """Name the one thing that a person can change at Tailscale."""
-    label = stored.label
-    match report.state:
-        case "needs_approval":
-            message = f"An administrator of your Tailscale network must approve {label}."
-            link = WebNameLink("Open machines at Tailscale", MACHINES)
-        case "no_magic_dns":
-            message = "Turn on MagicDNS at Tailscale, so that your devices find the name."
-            link = WebNameLink("Open DNS settings at Tailscale", DNS)
-        case "no_https":
-            message = "Turn on HTTPS certificates at Tailscale, so that the page is encrypted."
-            link = WebNameLink("Open DNS settings at Tailscale", DNS)
-        case "no_certificate":
-            wait = report.retry_at - now if report.retry_at is not None else timedelta()
-            minutes = max(1, round(wait / timedelta(minutes=1)))
-            when = "1 minute" if minutes == 1 else f"{minutes} minutes"
-            message = f"Tailscale could not get a certificate. BunnyUI tries again in {when}."
-            link = None
-        case _:
-            return None
-    title = _MISSING if link is not None else "The certificate is not ready yet"
-    return WebName(Step.WAIT, title, stored.revision, label, message, link)
-
-
 def unavailable(command: str) -> WebName:
-    message = "BunnyUI runs without its Tailscale part. This command adds it:"
-    return WebName(Step.OFF, _START, message=message, command=command)
+    said = "BunnyUI runs without its Tailscale part. This command adds it:"
+    return WebName(Step.OFF, _START, paragraphs=(said,), command=command)
 
 
 def unnamed(label: str = DEFAULT_LABEL) -> WebName:
-    return WebName(Step.NEW, _START, label=label, message=_INTRODUCTION)
+    return WebName(Step.NEW, _START, label=label, paragraphs=_INTRODUCTION)
 
 
 def describe(stored: StoredWebName | None, now: datetime, command: str | None) -> WebName:
@@ -187,69 +188,71 @@ def describe(stored: StoredWebName | None, now: datetime, command: str | None) -
     if stored is None:
         return unnamed()
     revision, label, report = stored.revision, stored.label, stored.report
+    fresh = report is not None and report.fresh
 
-    def waiting(title: str, message: str) -> WebName:
-        return WebName(Step.WAIT, title, revision, label, message)
+    def shown(step: Step, title: str, *paragraphs: str) -> WebName:
+        return WebName(step, title, revision, label, paragraphs, fresh=fresh)
 
-    connecting = "Connecting to Tailscale"
-    fresh = stored.observed_at is not None and now - stored.observed_at <= STATUS_LIFETIME
-    if report is None or not fresh or report.state == "unavailable":
-        if stored.observed_at is None:
-            # A backup has no report. The connectors write one within seconds.
-            return waiting(connecting, "This takes a few seconds.")
-        title = "The Tailscale part is not running"
-        message = "Your address does not work now. This command starts it again:"
-        return WebName(Step.STOPPED, title, revision, label, message, command=command)
+    if stored.observed_at is None:
+        # A backup has no report. The connectors write one within seconds.
+        return shown(Step.WAIT, "Connecting to Tailscale", _SOON)
+    old = now - stored.observed_at > STATUS_LIFETIME
+    if report is None or old or report.state == "unavailable":
+        # The one thing left to do for a name that leaves is the same command.
+        step = Step.LEAVE if stored.removing else Step.STOPPED
+        said = "Your address does not work now. This command starts it again:"
+        stopped = shown(step, "The Tailscale part is not running", said)
+        return replace(stopped, command=command)
     if stored.removing:
-        title, message = "Leaving Tailscale", "This takes a few seconds."
-        return WebName(Step.LEAVE, title, revision, label, message)
+        return shown(Step.LEAVE, "Leaving Tailscale", _SOON)
     if report.state == "waiting_for_approval":
         url = sign_in_link(report.sign_in_url)
         if url is None:
-            return waiting(_APPROVE, "Getting a link from Tailscale. This takes a few seconds.")
+            said = f"Getting a link from Tailscale. {_SOON}"
+            return shown(Step.WAIT, _APPROVE, _CONNECTING.get(report.code or "", said))
         link = WebNameLink("Open Tailscale", url)
-        return WebName(Step.APPROVE, _APPROVE, revision, label, _HOW_TO_APPROVE, link)
+        return replace(shown(Step.APPROVE, _APPROVE, *_HOW_TO_APPROVE), link=link)
     if report.state == "sign_in":
-        message = _AGAIN.get(report.code, _AGAIN[None])
-        expired = report.code == "expired"
-        return WebName(Step.AGAIN, _APPROVE, revision, label, message, notice=expired)
-    if missing := _missing(stored, report, now):
-        return missing
+        again = shown(Step.AGAIN, _APPROVE, _AGAIN.get(report.code, _AGAIN[None]))
+        return replace(again, notice=report.code == "expired")
+    if report.state in _MISSING:
+        message, link = _MISSING[report.state]
+        missing = shown(Step.WAIT, "One thing is missing", message.format(label=label))
+        return replace(missing, link=link)
+    if report.state == "no_certificate":
+        wait = report.retry_at - now if report.retry_at is not None else timedelta()
+        minutes = max(1, round(wait / timedelta(minutes=1)))
+        when = "1 minute" if minutes == 1 else f"{minutes} minutes"
+        said = f"Tailscale could not get a certificate. BunnyUI tries again in {when}."
+        return shown(Step.WAIT, "The certificate is not ready yet", said)
     name = full_name(report.full_name)
     if report.state != "ready" or name is None:
-        return waiting(connecting, _CONNECTING.get(report.code or "", "This takes a few seconds."))
+        return shown(
+            Step.WAIT, "Connecting to Tailscale", _CONNECTING.get(report.code or "", _SOON)
+        )
     expires = report.expires_at
     soon = expires is not None and expires - now <= EXPIRY_WARNING
-    return WebName(
-        Step.READY,
-        "Your Tailscale sign-in ends soon" if soon else "BunnyUI is ready for your other devices",
-        revision,
-        label,
-        "\n\n".join(_facts(name, label, report, soon)),
-        WebNameLink("Open machines at Tailscale", MACHINES) if expires is not None else None,
+    title = (
+        "Your Tailscale sign-in ends soon" if soon else "BunnyUI is ready for your other devices"
+    )
+    return replace(
+        shown(Step.READY, title, ON_YOUR_PHONE, *_facts(name, label, report)),
+        link=WebNameLink("Open machines at Tailscale", MACHINES) if expires is not None else None,
         address=f"https://{name}",
         notice=soon,
     )
 
 
-def _facts(name: str, label: str, report: WebNameReport, soon: bool) -> Iterator[str]:
+def _facts(name: str, label: str, report: WebNameReport) -> Iterator[str]:
     """Say what a person should know about an address that works."""
-    device, end = name.split(".", 1)[0], ""
-    if report.expires_at is not None:
-        day = f"{report.expires_at:%B} {report.expires_at.day}, {report.expires_at.year}"
-        end = (
-            f"Tailscale ends this sign-in on {day}. To keep the address, open your machines at "
-            f"Tailscale, and choose Disable key expiry for {device}."
-        )
-    if soon:
-        yield end
-    yield (
-        "On your phone, install Tailscale, and sign in with the same account. Then scan this "
-        "code, or enter the whole address."
-    )
+    device = name.split(".", 1)[0]
     if device != label:
         yield f"Another device already has the name {label}, so this one is {device}."
     if report.account is not None:
         yield f"Approved by {report.account}."
-    if end and not soon:
-        yield end
+    if report.expires_at is not None:
+        day = f"{report.expires_at:%B} {report.expires_at.day}, {report.expires_at.year}"
+        yield (
+            f"Tailscale ends this sign-in on {day}. To keep the address, open your machines at "
+            f"Tailscale, and choose Disable key expiry for {device}."
+        )

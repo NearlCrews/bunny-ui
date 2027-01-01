@@ -115,7 +115,9 @@ def test_a_person_approves_the_page_and_signs_in_from_a_phone(
             link = button.url
             await w.tailnet.do("approve", link=link)
             ready = await becomes(Step.READY)
-            assert ready.address == f"https://{FULL}" and "ends this sign-in" in ready.message
+            assert ready.address == f"https://{FULL}" and "ends this sign-in" in " ".join(
+                ready.paragraphs
+            )
 
             assert (await ask(w, "GET", "/healthz"))[0] == 200
             owner = {"setup_token": "setup", "username": "owner", "password": "a-long-passphrase"}
@@ -125,7 +127,7 @@ def test_a_person_approves_the_page_and_signs_in_from_a_phone(
             assert status == 200 and "; secure" in head and "samesite=strict" in head
 
         assert (await ask(w, "GET", "/healthz"))[0] == 502
-        assert (await becomes(Step.WAIT)).message
+        assert (await becomes(Step.WAIT)).paragraphs
         await asyncio.to_thread(repository.remove, 1, ACTOR, uuid4().hex)
         assert (await becomes(Step.NEW)).revision == 0
         assert not (Path(w.state) / "names" / "web").exists()

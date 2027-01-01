@@ -8880,18 +8880,22 @@ export type WebName = {
      */
     command?: string | null;
     /**
+     * Fresh
+     */
+    fresh?: boolean;
+    /**
      * Label
      */
     label?: string;
     link?: WebNameLink | null;
     /**
-     * Message
-     */
-    message?: string;
-    /**
      * Notice
      */
     notice?: boolean;
+    /**
+     * Paragraphs
+     */
+    paragraphs?: Array<string>;
     /**
      * Revision
      */

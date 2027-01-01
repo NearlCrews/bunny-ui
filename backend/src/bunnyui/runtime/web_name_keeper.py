@@ -79,6 +79,7 @@ class WebNameKeeper:
             _moment(value.get("expires_at")),
             _moment(value.get("retry_at")),
             _text(value.get("account")),
+            value.get("fresh") is True,
         )
         self._seen = revision, report, value.get("removed") is True
 
@@ -90,7 +91,8 @@ class WebNameKeeper:
         if wanted is None:
             self._reported = None
             return
-        report, removed = WebNameReport("connecting"), False
+        known, removed = wanted.report, False
+        report = WebNameReport("connecting", fresh=known is not None and known.fresh)
         if not connected:
             report = ABSENT
         elif self._seen is not None and self._seen[0] == wanted.revision:

@@ -16,7 +16,8 @@ import { SOURCE, serveSetup } from "./radio-setup-mock";
 const signIn = renewedSignIn();
 const LINK = "https://login.tailscale.com/a/fictional1";
 const ADDRESS = "https://bunnyui.fictional-otter.ts.net";
-const QR = `<svg xmlns="http://www.w3.org/2000/svg" width="296" height="296"><rect width="296" height="296" fill="#fff"/><path d="M32 32h72v72H32zM192 32h72v72h-72zM32 192h72v72H32zM136 136h24v24h-24zM192 192h40v40h-40z"/></svg>`;
+/** The real code of the address, drawn by the service. */
+const QR = `<svg xmlns="http://www.w3.org/2000/svg" width="296" height="296" class="segno"><g transform="scale(8)"><path fill="#fff" d="M0 0h37v37h-37z"/><path class="qrline" stroke="#000" d="M4 4.5h7m1 0h2m1 0h1m1 0h2m3 0h1m3 0h7m-29 1h1m5 0h1m4 0h2m1 0h1m2 0h2m1 0h1m1 0h1m5 0h1m-29 1h1m1 0h3m1 0h1m1 0h1m3 0h2m3 0h2m3 0h1m1 0h3m1 0h1m-29 1h1m1 0h3m1 0h1m2 0h1m1 0h1m1 0h3m1 0h3m2 0h1m1 0h3m1 0h1m-29 1h1m1 0h3m1 0h1m4 0h1m1 0h1m3 0h2m3 0h1m1 0h3m1 0h1m-29 1h1m5 0h1m1 0h1m2 0h2m1 0h1m5 0h1m1 0h1m5 0h1m-29 1h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7m-20 1h3m3 0h2m1 0h1m-19 1h1m1 0h1m3 0h2m1 0h2m1 0h3m1 0h1m3 0h1m2 0h1m2 0h1m1 0h1m-29 1h2m5 0h2m2 0h1m3 0h1m1 0h1m1 0h5m3 0h2m-27 1h1m3 0h1m2 0h1m1 0h1m1 0h3m1 0h1m1 0h3m1 0h1m1 0h2m1 0h1m-26 1h3m2 0h2m1 0h2m2 0h1m4 0h2m1 0h3m-26 1h3m3 0h1m1 0h1m1 0h6m2 0h2m2 0h2m4 0h1m-29 1h2m1 0h1m3 0h1m1 0h1m2 0h2m1 0h3m1 0h5m3 0h2m-26 1h2m1 0h2m2 0h2m3 0h3m1 0h1m2 0h2m4 0h1m-27 1h1m1 0h2m2 0h6m2 0h1m1 0h2m1 0h1m1 0h2m-25 1h1m1 0h2m1 0h2m3 0h1m2 0h1m1 0h1m3 0h2m1 0h2m4 0h1m-26 1h3m1 0h3m1 0h2m2 0h3m1 0h2m1 0h2m2 0h3m-29 1h2m2 0h3m1 0h3m1 0h5m2 0h1m1 0h1m2 0h2m2 0h1m-27 1h1m1 0h1m4 0h2m3 0h3m1 0h1m2 0h1m1 0h1m-24 1h2m4 0h2m2 0h5m1 0h1m3 0h6m1 0h1m-20 1h2m1 0h5m2 0h1m1 0h1m3 0h3m1 0h1m-29 1h7m1 0h1m1 0h3m2 0h3m2 0h1m1 0h1m1 0h1m3 0h1m-29 1h1m5 0h1m4 0h1m1 0h1m1 0h1m3 0h2m3 0h1m3 0h1m-29 1h1m1 0h3m1 0h1m2 0h1m2 0h2m1 0h1m3 0h7m2 0h1m-29 1h1m1 0h3m1 0h1m3 0h1m4 0h2m1 0h1m1 0h1m2 0h4m1 0h1m-29 1h1m1 0h3m1 0h1m1 0h1m3 0h4m1 0h1m2 0h2m2 0h1m2 0h2m-29 1h1m5 0h1m2 0h2m2 0h2m1 0h1m3 0h3m1 0h2m-26 1h7m1 0h1m6 0h2m3 0h2m1 0h3m2 0h1"/></g></svg>`;
 
 test.beforeEach(async ({ context, page, request }) => {
   await signIn(context, request);
@@ -33,33 +34,40 @@ const fresh: WebName = {
   title: "Open BunnyUI on your other devices",
   revision: 0,
   label: "bunnyui",
-  message:
-    "Tailscale is a private network for your own devices, and free for personal use. BunnyUI joins it with the name below. Nobody on the public internet can open the page, and you still sign in to BunnyUI.\n\nThis name and the name of your Tailscale network go into a public list of certificates.",
+  paragraphs: [
+    "Tailscale is a private network for your own devices, and free for personal use. BunnyUI joins it with the name below. Nobody on the public internet can open the page, and you still sign in to BunnyUI.",
+    "This name and the name of your Tailscale network go into a public list of certificates.",
+  ],
   link: null,
   command: null,
   address: null,
   notice: false,
+  fresh: false,
 };
 const connecting: WebName = {
   ...fresh,
   step: "wait",
   title: "Connecting to Tailscale",
   revision: 1,
-  message: "This takes a few seconds.",
+  paragraphs: ["This takes a few seconds."],
 };
 const approve: WebName = {
   ...connecting,
+  fresh: true,
   step: "approve",
   title: "Approve BunnyUI in Tailscale",
-  message:
-    "Sign in to Tailscale with the account that you use on your phone, or create one. Then approve BunnyUI there. This continues by itself.\n\nKeep the link to yourself. Whoever opens it can add BunnyUI to their own network.",
+  paragraphs: [
+    "Sign in to Tailscale with the account that you use on your phone, or create one. Then approve BunnyUI there. This continues by itself.",
+    "Keep the link to yourself. Whoever opens it can add BunnyUI to their own network.",
+  ],
   link: { text: "Open Tailscale", url: LINK },
 };
 const missing: WebName = {
   ...connecting,
   title: "One thing is missing",
-  message:
+  paragraphs: [
     "Turn on HTTPS certificates at Tailscale, so that the page is encrypted.",
+  ],
   link: {
     text: "Open DNS settings at Tailscale",
     url: "https://console.tailscale.com/admin/dns",
@@ -69,8 +77,11 @@ const ready: WebName = {
   ...connecting,
   step: "ready",
   title: "BunnyUI is ready for your other devices",
-  message:
-    "On your phone, install Tailscale, and sign in with the same account. Then scan this code, or enter the whole address.\n\nApproved by owner@example.com.\n\nTailscale ends this sign-in on July 9, 2027. To keep the address, open your machines at Tailscale, and choose Disable key expiry for bunnyui.",
+  paragraphs: [
+    "On your phone, install Tailscale, and sign in with the same account. Then scan this code, or enter the whole address.",
+    "Approved by owner@example.com.",
+    "Tailscale ends this sign-in on July 9, 2027. To keep the address, open your machines at Tailscale, and choose Disable key expiry for bunnyui.",
+  ],
   link: {
     text: "Open machines at Tailscale",
     url: "https://console.tailscale.com/admin/machines",
@@ -80,30 +91,36 @@ const ready: WebName = {
 const soon: WebName = {
   ...ready,
   title: "Your Tailscale sign-in ends soon",
-  message:
-    "Tailscale ends this sign-in on January 23, 2027. To keep the address, open your machines at Tailscale, and choose Disable key expiry for bunnyui.\n\nOn your phone, install Tailscale, and sign in with the same account. Then scan this code, or enter the whole address.\n\nApproved by owner@example.com.",
+  paragraphs: [
+    "On your phone, install Tailscale, and sign in with the same account. Then scan this code, or enter the whole address.",
+    "Approved by owner@example.com.",
+    "Tailscale ends this sign-in on January 23, 2027. To keep the address, open your machines at Tailscale, and choose Disable key expiry for bunnyui.",
+  ],
   notice: true,
 };
 const expired: WebName = {
   ...connecting,
   step: "again",
   title: "Approve BunnyUI in Tailscale",
-  message:
+  paragraphs: [
     "Tailscale ended the sign-in of BunnyUI. Approve it again to keep the address.",
+  ],
   notice: true,
 };
 const stopped: WebName = {
   ...connecting,
   step: "stopped",
   title: "The Tailscale part is not running",
-  message: "Your address does not work now. This command starts it again:",
+  paragraphs: ["Your address does not work now. This command starts it again:"],
   command: "./deploy/compose.sh up",
 };
 const off: WebName = {
   ...fresh,
   step: "off",
-  message: "BunnyUI runs without its Tailscale part. This command adds it:",
-  command: "BUNNY_UI_ENABLE_PUBLISHER=true ./deploy/compose.sh up",
+  paragraphs: [
+    "BunnyUI runs without its Tailscale part. This command adds it:",
+  ],
+  command: "./deploy/compose.sh up --tailscale",
 };
 
 /** Answer as the service does, and remember each change. */
@@ -239,6 +256,14 @@ test("the removal says what ends, and asks first", async ({ page }) => {
   await expect(
     panel.getByRole("button", { name: "Continue with Tailscale" }),
   ).toBeVisible();
+});
+
+test("leaving before the approval needs no question", async ({ page }) => {
+  const { writes, panel, heading } = await open(page, approve);
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  await expect(heading).toHaveText("Leaving Tailscale");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(writes).toEqual(["?revision=1"]);
 });
 
 test("an ended sign-in shows on every page, and one press asks again", async ({

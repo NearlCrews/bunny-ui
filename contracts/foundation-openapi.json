@@ -16186,6 +16186,11 @@
             ],
             "title": "Command"
           },
+          "fresh": {
+            "default": false,
+            "title": "Fresh",
+            "type": "boolean"
+          },
           "label": {
             "default": "bunnyui",
             "title": "Label",
@@ -16201,15 +16206,18 @@
               }
             ]
           },
-          "message": {
-            "default": "",
-            "title": "Message",
-            "type": "string"
-          },
           "notice": {
             "default": false,
             "title": "Notice",
             "type": "boolean"
+          },
+          "paragraphs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Paragraphs",
+            "type": "array"
           },
           "revision": {
             "default": 0,

@@ -46,6 +46,7 @@
   });
 
   const revision = (): number => webName?.revision ?? 0;
+  const remove = (): void => void call(() => webNameApi.remove(revision()));
 
   // Approval, a setting at Tailscale, and the end of a sign-in come from elsewhere.
   onMount(() =>
@@ -79,12 +80,19 @@
       alt="QR code of the address"
     />
   {/if}
-  <p class="text-lines" role="status">{webName?.message ?? "Loading…"}</p>
+  <div class="page-column" role="status">
+    {#each webName?.paragraphs ?? ["Loading…"] as text (text)}<p>
+        {text}
+      </p>{/each}
+  </div>
   {#if webName?.command}<CommandText command={webName.command} />{/if}
   {#if webName?.link}
     <div>
       <a
-        class="ui-button button-primary"
+        class={[
+          "ui-button",
+          ready && !webName.notice ? "button-secondary" : "button-primary",
+        ]}
         href={webName.link.url}
         target="_blank"
         rel="noreferrer"
@@ -124,8 +132,11 @@
   {/if}
   {#if revision() && step !== "leave"}
     <div>
-      <Button disabled={working} onclick={() => (asking = true)}>
-        Remove from Tailscale
+      <Button
+        disabled={working}
+        onclick={() => (webName?.fresh ? remove() : (asking = true))}
+      >
+        {webName?.fresh ? "Cancel" : "Remove from Tailscale"}
       </Button>
     </div>
   {/if}
@@ -137,6 +148,6 @@
   description="The address stops working on every device. BunnyUI still opens on its own computer. Then delete the old entry under Machines at Tailscale."
   action="Remove"
   pending={working}
-  onconfirm={() => void call(() => webNameApi.remove(revision()))}
+  onconfirm={remove}
   oncancel={() => (asking = false)}
 />

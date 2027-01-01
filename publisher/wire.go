@@ -108,7 +108,9 @@ type webReport struct {
 	RetryAt   string `json:"retry_at,omitempty"`
 	// Account is the one that approved this device.
 	Account string `json:"account,omitempty"`
-	Removed bool   `json:"removed,omitempty"`
+	// Fresh says that Tailscale has no device of this name yet, so leaving ends nothing.
+	Fresh   bool `json:"fresh,omitempty"`
+	Removed bool `json:"removed,omitempty"`
 }
 
 type reports struct {
