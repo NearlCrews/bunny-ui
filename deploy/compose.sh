@@ -688,8 +688,8 @@ start() {
             fail 'The BunnyUI image does not work on this computer. Nothing has changed.'
         grep -Fxq -- "$schema" <<< "$facts" || reject_older_image
         if is_change_due "$facts"; then
-            # The update has made a backup, and nothing was received since.
-            if [[ $finishing == true && -s ${journal[backup]:-}/database.dump ]]; then
+            # The update has made a backup, and until stage 3, nothing was received since.
+            if [[ $finishing == true && ${journal[stage]} == 1 && -s ${journal[backup]:-}/database.dump ]]; then
                 saved=${journal[backup]}
                 read_values "$saved/version" version
                 # A job of the interrupted run can still work on the database.
@@ -1300,6 +1300,8 @@ case "$command" in
     backup)
         [[ -e $BUNNY_UI_SECRET_DIR ]] || fail 'BunnyUI is not installed here.'
         lock_installation
+        # The image of the version can be gone, and a download needs the platform.
+        choose_platform
         reject_pending_restore
         configure
         note_running

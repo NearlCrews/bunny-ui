@@ -223,6 +223,15 @@ ui backup
 first=$(saved)
 is "$(stat -c %a "$first")" 700
 cmp "$first/version" "$BUNNY_UI_STATE_DIR/installed"
+# A backup names its version too if the image of that version has to be downloaded first.
+cp "$BUNNY_UI_STATE_DIR/installed" "$work/installed"
+missing=$registry/bunny-ui@$(digest 8)
+sed -i "s|^app=.*|app=$missing|" "$BUNNY_UI_STATE_DIR/installed"
+docker image rm --force "$registry/bunny-ui:8" "$missing" > /dev/null 2>&1 || true
+if docker image inspect "$missing" > /dev/null 2>&1; then echo 'The image is still here' >&2; exit 1; fi
+ui backup
+is "$(sed -n 's/^app=//p' "$(saved)/version")" "$missing"
+cp "$work/installed" "$BUNNY_UI_STATE_DIR/installed"
 sql 'UPDATE message_retention SET days = 55'
 # An older installer did not record the version, and its containers still name it.
 rm "$BUNNY_UI_STATE_DIR/installed"
@@ -455,6 +464,17 @@ ui update
 again_from_old
 killed_when at_stage 3
 ui up
+again_from_old
+# After that stage, BunnyUI can have received data, so another change needs a new backup.
+killed_when at_stage 3
+older=$(<"$BUNNY_UI_STATE_DIR/last-backup")
+docker start "$project-database-1" > /dev/null
+for _ in {1..60}; do if sql 'UPDATE evidence_state SET ready = false' 2>/dev/null; then break; fi; sleep 1; done
+is "$(sql 'SELECT ready FROM evidence_state')" f
+ui up
+says 'BunnyUI makes a backup first'
+[[ $(<"$BUNNY_UI_STATE_DIR/last-backup") != "$older" ]]
+echo "$older" > "$BUNNY_UI_STATE_DIR/last-backup"
 again_from_old
 
 step 'Files that are only partly new never start'
