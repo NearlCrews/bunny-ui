@@ -20,15 +20,15 @@ For frontend development against a local API, follow the [web development guide]
 
 ### Choose checks for your change
 
-| Check | Command | Coverage |
-| --- | --- | --- |
-| Ordinary verification | `npm run verify` | Format, lint, types, boundaries, tests, contracts, schemas, builds, and size budgets |
-| Complete foundation gate | `npm run verify:foundation` | Ordinary checks with owned PostgreSQL and MQTT fixtures, browser suites, image build, backup and restore, and dependency audits |
-| Application UI | `npm run verify:foundation:browser` | Compiled app and generated client with fictional data |
-| Compatibility renderer | `npm run verify:browser` | Chromium checks of the renderer sample |
-| Docker installation | `./deploy/test_install.sh` and `npm run test:deploy` | Compose configuration and deployment harness tests |
-| Meshtastic session | `npm run protocol:client` | Compatibility against a loopback fake |
-| MQTT transport and schemas | `npm run test:mqtt:broker` and `npm run mqtt:schemas:check` | Synthetic broker integration and generated schema drift |
+| Check                      | Command                                                                          | Coverage                                                                                                                        |
+| -------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Ordinary verification      | `npm run verify`                                                                 | Format, lint, types, boundaries, tests, contracts, schemas, builds, and size budgets                                            |
+| Complete foundation gate   | `npm run verify:foundation`                                                      | Ordinary checks with owned PostgreSQL and MQTT fixtures, browser suites, image build, backup and restore, and dependency audits |
+| Application UI             | `npm run verify:foundation:browser`                                              | Compiled app and generated client with fictional data                                                                           |
+| Compatibility renderer     | `npm run verify:browser`                                                         | Chromium checks of the renderer sample                                                                                          |
+| Docker installation        | `./deploy/test_install.sh`, `./deploy/test_button.sh`, and `npm run test:deploy` | Compose configuration and deployment harness tests                                                                              |
+| Meshtastic session         | `npm run protocol:client`                                                        | Compatibility against a loopback fake                                                                                           |
+| MQTT transport and schemas | `npm run test:mqtt:broker` and `npm run mqtt:schemas:check`                      | Synthetic broker integration and generated schema drift                                                                         |
 
 Ordinary verification reports integration tests it skipped because a fixture was unavailable. The complete gate provisions and removes its fixtures and requires each backend test marked `integration` to run. Mark tests that need the owned database or broker as integration tests. Optional platform tests can report their reason for skipping. The [Verify workflow](.github/workflows/verify.yml) runs the complete gate on pull requests and pushes to `main`.
 
@@ -48,14 +48,14 @@ Plugins use versioned public contracts and declare their capabilities. Configure
 
 Read the guide for the area you change:
 
-| Area | Reference |
-| --- | --- |
-| Backend and workspace | [Backend structure](backend/README.md) and [workspace API](backend/WORKSPACE.md) |
-| UI and rendering | [Web app](apps/web/README.md), [design principles](docs/design/system/principles.md), and [renderer contract](apps/web/src/rendering/README.md) |
-| Plugins and transports | [Plugin contracts](backend/src/bunnyui/ports/plugins.py), [Meshtastic MQTT](backend/MQTT.md), [direct sources](backend/DIRECT.md), and [MeshCore provider](plugins/meshcore/README.md) |
-| Sending, identity, and phone access | [Radio commands](backend/COMMANDS.md) and [virtual nodes](backend/VIRTUAL_NODES.md) |
-| Messages and automation | [Message privacy and delivery](backend/MESSAGES.md) and [rules](backend/RULES.md) |
-| Installation and release | [Deployment](deploy/README.md) and [container releases](deploy/RELEASING.md) |
+| Area                                | Reference                                                                                                                                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend and workspace               | [Backend structure](backend/README.md) and [workspace API](backend/WORKSPACE.md)                                                                                                       |
+| UI and rendering                    | [Web app](apps/web/README.md), [design principles](docs/design/system/principles.md), and [renderer contract](apps/web/src/rendering/README.md)                                        |
+| Plugins and transports              | [Plugin contracts](backend/src/bunnyui/ports/plugins.py), [Meshtastic MQTT](backend/MQTT.md), [direct sources](backend/DIRECT.md), and [MeshCore provider](plugins/meshcore/README.md) |
+| Sending, identity, and phone access | [Radio commands](backend/COMMANDS.md) and [virtual nodes](backend/VIRTUAL_NODES.md)                                                                                                    |
+| Messages and automation             | [Message privacy and delivery](backend/MESSAGES.md) and [rules](backend/RULES.md)                                                                                                      |
+| Installation and release            | [Deployment](deploy/README.md) and [container releases](deploy/RELEASING.md)                                                                                                           |
 
 Direct transport tests use loopback gateways, pseudo terminals, and fake GATT clients. Host `dbus-daemon` enables the optional private-bus recovery test. Run the [MeshCore resource measurement](plugins/meshcore/README.md) separately from browser and Docker acceptance workloads.
 

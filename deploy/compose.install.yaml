@@ -10,6 +10,9 @@ services:
   app:
     <<: *installed-app
     build: !reset null
+    environment:
+      # The page for updates shows it. The app never runs it.
+      BUNNY_UI_UPDATE_COMMAND: "${BUNNY_UI_UPDATE_COMMAND:-}"
     restart: unless-stopped
   worker:
     <<: *installed-app

@@ -30,6 +30,7 @@ What changed for people who run BunnyUI. Each version has container images on th
 ### Updates
 
 - **Settings → Updates** says when there is a new version, what changed in each one after yours, and which command installs it. Administrators see a badge in the menu. Select **Skip this version** to wait for the next one.
+- `./deploy/compose.sh up --update-button` adds a button to that page, which starts the same update as the command. It needs Linux with systemd, and is off until you turn it on.
 - For this, BunnyUI asks GitHub for the public list of its versions, at most every 6 hours while an administrator has it open. GitHub sees your internet address, and nothing about your mesh. You can turn this off on the same page.
 
 ### Fixed
