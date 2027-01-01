@@ -4,6 +4,7 @@ import { defineConfig } from "vite";
 import { compactChunks } from "./build/compact-chunks.ts";
 import { compactMarkup } from "./build/markup-text.ts";
 import { compactSigmaShaders } from "./build/shader-text.ts";
+import { dropSlotFlags } from "./build/slot-flags.ts";
 
 // The browser receives the final bundles. Keep license notices and omit build annotations.
 const output = { comments: { legal: true, annotation: false } };
@@ -12,6 +13,7 @@ export default defineConfig({
   root: import.meta.dirname,
   plugins: [
     svelte({ preprocess: compactMarkup }),
+    dropSlotFlags(),
     compactSigmaShaders(),
     compactChunks(),
   ],
