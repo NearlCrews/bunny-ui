@@ -93,6 +93,7 @@ change() { # VERSION KIND
         plain-app-crashes) in_role app 'raise SystemExit(7)' ;;
         slow-app) in_role app "time.sleep(${SECONDS_OF_WORK:-150})" ;;
         connectors-crash) migration "$name" <<< 'SELECT 1'; in_role connectors 'raise SystemExit(7)' ;;
+        plain-connectors-crash) in_role connectors 'raise SystemExit(7)' ;;
         worker-crashes) migration "$name" <<< 'SELECT 1'; in_role worker 'raise SystemExit(7)' ;;
         other-publisher) publisher_commit=$(printf '%040d' 7) ;;
         no-labels) app_commit=none publisher_commit=none ;;

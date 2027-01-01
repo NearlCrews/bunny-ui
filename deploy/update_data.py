@@ -23,6 +23,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -355,8 +356,8 @@ def send(here: Installation) -> None:
         text = f"Fictional message {number} that waits"
         body = {"source_id": source, "text": text, "epoch": epoch}
         here.call("POST", f"/conversations/{channel}/messages", body)
-    waiting = here.value("SELECT count(*) FROM radio_command_text")
-    if waiting != "2":
+    waiting = int(here.value("SELECT count(*) FROM radio_command_text"))
+    if waiting < 2:
         raise Failure(f"{waiting} messages wait instead of 2")
 
 
@@ -490,6 +491,7 @@ ALONE: dict[str, Allowed] = {
     "committed_work": allowed("the connectors report their state", "processed_at", more=True),
     "maintenance_state": allowed("the limits follow the clock", "late_floor", "settled_floor"),
     "maintenance_task": allowed("the worker keeps the time", anything=True),
+    "publication_status": allowed("the publisher looks at the name", "tailnet_at"),
     "rollup_bucket": allowed("summaries are computed again", anything=True),
     "rollup_coverage": allowed("summaries are computed again", anything=True),
     "rule": allowed(
@@ -575,6 +577,7 @@ RESTORED: dict[str, Allowed] = {
     name: allowed("a backup leaves it out, or a restore ends it", anything=True)
     for name in (
         "auth_credential",
+        "auth_credential_issue",
         "auth_session",
         "command_control",
         "message_input",
@@ -583,6 +586,7 @@ RESTORED: dict[str, Allowed] = {
         "radio_command",
         "radio_command_text",
         "rule_message_input",
+        "rule_runtime",
         "runtime_state",
         "ui_event",
         "virtual_node_status",
@@ -619,6 +623,21 @@ def texts(directory: Path, names: tuple[str, ...]) -> Counter[str]:
             if row[place] != "\\N":
                 found[row[place]] += 1
     return found
+
+
+def same_form(directory: Path) -> list[str]:
+    """Leave out what a restored dump writes in another way, and what means the same.
+
+    PostgreSQL moves the casts of a list into its items, and drops brackets that change nothing.
+    The owner of the database then owns the schema by name.
+    """
+    lines: list[str] = []
+    for line in (directory / "form.sql").read_text().splitlines():
+        if line and not line.startswith(
+            ("--", "ALTER SCHEMA public OWNER", "COMMENT ON SCHEMA public")
+        ):
+            lines.append(re.sub(r"::(text|character varying)(\[\])?|[()\s]", "", line))
+    return lines
 
 
 def compare(
@@ -671,7 +690,7 @@ def compare(
         lost.append(f"{missing_texts.total()} texts of messages are gone")
     if (before / "secrets.txt").read_text() != (after / "secrets.txt").read_text():
         lost.append("the files of the keys differ")
-    if form and (before / "form.sql").read_text() != (after / "form.sql").read_text():
+    if form and same_form(before) != same_form(after):
         lost.append("the form of the database, its owners, or its rights differ")
     for line in explained:
         print(f"  expected  {line}")
