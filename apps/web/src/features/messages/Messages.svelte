@@ -171,13 +171,13 @@
     const merged = previous ? preserveRead(next, previous) : next;
     const delta = previous ? merged.unread - previous.unread : merged.unread;
     const unreadTotal = Math.max(0, list.unread_total + delta);
-    const conversations = sortConversations(
-      previous
-        ? list.conversations.map((item) =>
-            item.id === next.id ? merged : item,
-          )
-        : [merged, ...list.conversations],
-    );
+    const updated = previous
+      ? list.conversations.map((item) => (item.id === next.id ? merged : item))
+      : [merged, ...list.conversations];
+    const conversations =
+      previous && merged.latest_at === previous.latest_at
+        ? updated
+        : sortConversations(updated);
     list = {
       ...list,
       unread_total: unreadTotal,

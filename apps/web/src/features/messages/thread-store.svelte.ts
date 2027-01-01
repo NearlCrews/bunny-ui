@@ -165,6 +165,26 @@ export function createThreadStore(
     else region.scrollTop = region.scrollHeight;
   }
 
+  /** Scroll a child inside the message history only, without moving outer shell containers. */
+  function scrollChildIntoRegion(
+    child: Element,
+    align: "start" | "center",
+    smooth = false,
+  ): void {
+    if (!region) return;
+    const containerRect = region.getBoundingClientRect();
+    const childRect = child.getBoundingClientRect();
+    const delta =
+      align === "center"
+        ? childRect.top -
+          containerRect.top -
+          (containerRect.height - childRect.height) / 2
+        : childRect.top - containerRect.top - 8;
+    const top = Math.max(0, region.scrollTop + delta);
+    if (smooth) region.scrollTo({ top, behavior: "smooth" });
+    else region.scrollTop = top;
+  }
+
   async function anchorUnread(): Promise<void> {
     await tick();
     if (!region) return;
@@ -172,7 +192,7 @@ export function createThreadStore(
     if (anchor) {
       const target = anchor.previousElementSibling ?? anchor;
       movedAt = performance.now();
-      target.scrollIntoView({ behavior: "auto", block: "start" });
+      scrollChildIntoRegion(target, "start");
     }
     anchoredAt = performance.now();
     anchoredScrollTop = region.scrollTop;
@@ -337,7 +357,7 @@ export function createThreadStore(
         }
         const { conversation: newest, firstUnread, state: next } = read;
         const first = state === null;
-        if (first && (newest.unread || firstUnread)) {
+        if (first && firstUnread) {
           readBefore = newest.read_sequence;
           firstUnreadId = firstUnread;
           openedUnread = true;
@@ -658,10 +678,7 @@ export function createThreadStore(
       "(prefers-reduced-motion: reduce)",
     ).matches;
     movedAt = performance.now();
-    element.scrollIntoView({
-      behavior: reduced ? "auto" : "smooth",
-      block: "center",
-    });
+    scrollChildIntoRegion(element, "center", !reduced);
     element.focus({ preventScroll: true });
     scrolled();
     highlightedId = messageId;

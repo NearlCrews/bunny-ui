@@ -18,7 +18,7 @@ export const REFUSALS: CodeMap = {
   radio_channels_unknown:
     "BunnyUI has not read the channels of this radio yet. Wait for the radio connection to finish loading, then try again.",
   radio_channel_missing:
-    "This radio does not have this channel. Choose another radio, or add the channel on the radio.",
+    "This radio does not have the channel. Choose another radio, or add the channel on the radio.",
   radio_channel_disabled:
     "This channel is turned off on the radio. Turn it on in the radio settings, or choose another radio.",
   command_target_not_found:

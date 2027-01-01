@@ -1,10 +1,30 @@
 # Use messages and rules
 
+## Catch up and read messages
+
+Open **Messages** to see your Meshtastic channels and direct conversations. On wide screens, the conversation list stays beside the open conversation. The **Messages** menu item shows a badge with your unread count whenever unread messages are waiting.
+
+- Use **All**, **Unread**, **For you**, and **Direct** to filter the list. Conversations where the other radio wrote last or replied to your message appear first under **For you**.
+- Open an unread conversation to start at the **New messages** divider instead of jumping past unread text. Messages count as read only when you reach the real end of the conversation, send a message, or select **Mark read**.
+- Use **Next unread** in a conversation header to jump to the next unread conversation, or **Mark all read** in the list header to mark everything currently listed as read.
+
 ## Send a message
 
-Open **Messages** and select a Meshtastic channel or direct conversation. To start a direct conversation, use **Write to one radio**, select the destination, and choose **Open conversation**. You can also open a radio from the map and select **Message** if that action is available.
+Select a Meshtastic channel or direct conversation, or use **Write to one radio** to open a direct conversation. You can also open a radio from the map and select **Message** if that action is available.
 
-Check the sending radio under **Send from** if several can send. Type your message, then select **Send**. A channel message requires a connected sending radio with that channel. A direct message also requires the recipient's public key. The message history shows delivery evidence. **Sent** means the transmission was observed. **Delivered** means the direct recipient confirmed it. **Sent, not confirmed** means there was no confirmation in time.
+If several radios can send in this conversation, select **From <radio>** below the field to switch radios. Type your message, use **+** for emoji, quick replies, or mentions, and select **Send** (or press **Enter** on desktop; **Shift+Enter** adds a line). A channel message requires a connected sending radio with that channel. A direct message also requires the recipient's public key.
+
+The line below each sent message shows what BunnyUI actually observed:
+
+- **Waiting to be sent**: queued in BunnyUI, with an estimate of when radio pacing allows it to leave. Select **Cancel** if you are allowed to cancel it before dispatch.
+- **Handed to radio**: BunnyUI gave the message to the radio, and no other radio has reported hearing it yet. With a single radio on a channel, this is the normal outcome.
+- **Sent**: another radio or transmit report observed the transmission.
+- **Delivered**: the direct recipient confirmed receipt.
+- **Sent, not confirmed**: the direct recipient did not confirm within 2 minutes, though the message may still have arrived.
+- **Not sent**: refused by the queue, the radio, or expired after 10 minutes, with a plain explanation of what happened and what to do next. Select **Edit and send again** to revise and retry.
+- **May have been sent**: the connection to the radio ended while the message was leaving, so BunnyUI does not send it again automatically.
+
+Select **What happened** on any outgoing message to inspect its step-by-step timeline and any firmware error code. For **Sent, not confirmed** or **May have been sent**, **Send again as new** warns that the recipient may see a duplicate before loading the text into the composer.
 
 ### Choose what BunnyUI saves
 
@@ -12,7 +32,7 @@ Check the sending radio under **Send from** if several can send. Type your messa
 - For direct messages to or from your own radios, open **Advanced: stored messages and older packets** on the Messages list. Use **Save direct messages** for that mesh. Eligible direct messages are saved by default.
 - Saved text is kept for 30 days. Turning saving off affects future messages. The same menus let you delete text that was already stored. Existing backups can still hold previously saved text.
 
-Check the channel before you send. People who share a channel can receive its messages. To stop a waiting message, choose **Cancel message** in the conversation. [Message storage and delivery reference](../../backend/MESSAGES.md#sending)
+Check the channel before you send. People who share a channel can receive its messages. [Message storage and delivery reference](../../backend/MESSAGES.md#sending)
 
 ## Preview and turn on a rule
 
