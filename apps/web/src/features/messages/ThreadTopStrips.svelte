@@ -192,7 +192,7 @@
     {/if}
 
     {#if activeChain}
-      <div class="chain-banner">
+      <div class="thread-strip chain-banner">
         <div class="chain-banner-text">
           <p class="chain-banner-title">
             <bdi>{activeChain.label}</bdi>
@@ -216,7 +216,7 @@
     {/if}
 
     {#if threadView?.returnFromId}
-      <div class="return-bar">
+      <div class="thread-strip return-bar">
         <p class="return-bar-text">
           Showing the answered message in its original place.
         </p>
