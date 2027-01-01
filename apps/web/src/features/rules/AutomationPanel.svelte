@@ -214,6 +214,7 @@
   </p>
   <form
     class="rule-budgets"
+    data-held="/rules"
     onsubmit={(event) => {
       event.preventDefault();
       void save({}, "Limits saved.", true);

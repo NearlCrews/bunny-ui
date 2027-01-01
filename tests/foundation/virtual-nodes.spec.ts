@@ -2,13 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import {
-  type APIRequestContext,
-  expect,
-  type Page,
-  type Route,
-  test,
-} from "@playwright/test";
+import { expect, type Page, type Route, test } from "@playwright/test";
 import type {
   DirectSource,
   Identity,
@@ -21,6 +15,7 @@ import {
   allowReauthentication,
   fixtureMetadata,
   reauthenticate,
+  renewedSignIn,
   signInFixture,
 } from "./fixture-auth";
 import { expectReflow, tabTo, withPermissions } from "./page-checks";
@@ -33,13 +28,10 @@ import {
 
 const evidence = resolve(".cache/bunny-ui/reviews/m5a-ui");
 mkdirSync(evidence, { recursive: true, mode: 0o700 });
-let authenticated: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
-test.beforeAll(async ({ request }) => {
-  authenticated = await signInFixture(request);
-});
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(authenticated.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== fixtureMetadata.origin && url.protocol !== "blob:")
@@ -841,10 +833,6 @@ for (const { permissions, text, enable } of [
 test.describe("Virtual node recovery", () => {
   // Exercise recovery in its own session so unrelated catalog reads in the
   // earlier cases cannot exhaust this session's request allowance.
-  test.beforeAll(async ({ request }) => {
-    authenticated = await signInFixture(request);
-  });
-
   for (const path of ["publications", "integrations/tailscale"]) {
     test(`keeps the port controls available when ${path} fails`, async ({
       page,
@@ -1004,9 +992,6 @@ test.describe("Virtual node recovery", () => {
 });
 
 test.describe("The pages of the phone app", () => {
-  test.beforeAll(async ({ request }) => {
-    authenticated = await signInFixture(request);
-  });
   const second = endpoint({ id: "second-endpoint", status: { state: "off" } });
   second.settings = { ...second.settings, name: "Otter Cove", enabled: false };
 

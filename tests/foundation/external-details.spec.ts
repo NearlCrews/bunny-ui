@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { type APIRequestContext, expect, test } from "@playwright/test";
 import type { NodeData } from "../../contracts/foundation-client/types.gen";
 import { expectAccessible } from "./page-checks";
+import { leaving } from "./radio-mesh";
 import {
   backLink,
   fact,
@@ -466,6 +467,7 @@ test("lists a key that was made after the person went back, and offers an empty 
     .getByRole("button", { name: "Generate API key", exact: true })
     .click();
   await backLink(page).click();
+  await leaving(page).getByRole("button", { name: "Leave page" }).click();
   await expect(main).toContainText("No API keys yet.");
   release();
   await expect(
@@ -511,6 +513,8 @@ test("says at the next visit that a key was made after the person went elsewhere
   await page
     .getByRole("button", { name: "Generate API key", exact: true })
     .click();
+  await backLink(page).click();
+  await leaving(page).getByRole("button", { name: "Leave page" }).click();
   await openPlace(page, "Settings");
   await expect(page).toHaveURL(/\/settings$/);
   const made = page.waitForResponse(
@@ -528,6 +532,98 @@ test("says at the next visit that a key was made after the person went elsewhere
   await openSettings(page, "Sharing and access");
   await expect(page.locator("#main")).toContainText("No API keys yet.");
   await expect(notice).toHaveCount(0);
+});
+
+test("says at the next visit that a key was not made, but not to the next person", async ({
+  page,
+}) => {
+  await stopLiveUpdates(page);
+  let release = () => {};
+  await page.route("**/api/v1/auth/credentials**", async (route) => {
+    if (route.request().method() !== "POST")
+      return route.fulfill({ json: { items: [], next_cursor: null } });
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await route.fulfill({
+      status: 429,
+      json: { code: "rate_limited", detail: "Wait a minute, then try again." },
+    });
+  });
+  const notice = page.getByText(
+    /^The key for Late display was not generated\./,
+  );
+  async function leaveWhileItIsMade(): Promise<void> {
+    await page
+      .getByLabel("Name of the key", { exact: true })
+      .fill("Late display");
+    const asked = page.waitForRequest((request) => request.method() === "POST");
+    await page
+      .getByRole("button", { name: "Generate API key", exact: true })
+      .click();
+    await asked;
+    await backLink(page).click();
+    await leaving(page).getByRole("button", { name: "Leave page" }).click();
+    await openPlace(page, "Settings");
+    const answered = page.waitForResponse(
+      (response) => response.request().method() === "POST",
+    );
+    release();
+    await (await answered).finished();
+  }
+
+  await page.goto("/settings/access/new");
+  await leaveWhileItIsMade();
+  await openSettings(page, "Sharing and access");
+  await expect(notice).toBeVisible();
+
+  await page.getByRole("link", { name: "New API key", exact: true }).click();
+  await leaveWhileItIsMade();
+  await openPlace(page, "Settings");
+  await page.locator("#main a[href='/settings/account']").click();
+  await page.route("**/api/v1/auth/logout", (route) =>
+    route.fulfill({ status: 204 }),
+  );
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.route("**/api/v1/auth/login", async (route) =>
+    route.fulfill({
+      json: await (await page.request.get("/api/v1/auth/me")).json(),
+    }),
+  );
+  await page.getByLabel("Username", { exact: true }).fill("someone-else");
+  await page.getByLabel("Password", { exact: true }).fill("fictional-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await openSettings(page, "Sharing and access");
+  await expect(page.locator("#main")).toContainText("No API keys yet.");
+  await expect(notice).toHaveCount(0);
+});
+
+test("asks before a link or Back discards typed text", async ({ page }) => {
+  await stopLiveUpdates(page);
+  await page.goto("/settings");
+  await openSettings(page, "Sharing and access");
+  await page.getByRole("link", { name: "New API key", exact: true }).click();
+  const name = page.getByLabel("Name of the key", { exact: true });
+  await name.fill("Kitchen display");
+
+  await backLink(page).click();
+  await leaving(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(name).toHaveValue("Kitchen display");
+  await page.goBack();
+  await expect(leaving(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/settings\/access\/new$/);
+  await leaving(page).getByRole("button", { name: "Leave page" }).click();
+  await expect(page).toHaveURL(/\/settings\/access$/);
+
+  // The button of the form itself needs no question, and an empty form has nothing to lose.
+  await page.getByRole("link", { name: "New API key", exact: true }).click();
+  await name.fill("Kitchen display");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/access$/);
+  await page.getByRole("link", { name: "New API key", exact: true }).click();
+  await backLink(page).click();
+  await expect(page).toHaveURL(/\/settings\/access$/);
+  await expect(leaving(page)).toHaveCount(0);
 });
 
 test("distinguishes onboarding, awaiting-packet, filtered-empty, encrypted-key, and query-too-large workspace states", async ({

@@ -12,6 +12,7 @@ import type {
   Workspace,
 } from "../../contracts/foundation-client/types.gen";
 import { expectReflow } from "./page-checks";
+import { leaving } from "./radio-mesh";
 import {
   backLink,
   clearCenter,
@@ -510,6 +511,8 @@ test("reauthenticates on 401 from node inspector subpanels while keeping drafts 
     { times: 1 },
   );
   await backLink(page).click();
+  // The position was not saved.
+  await leaving(page).getByRole("button", { name: "Leave page" }).click();
   await openRadioPage(page, "Details");
   await expect(dialog).toBeVisible();
   const recoveredMetadata = page.waitForResponse(

@@ -6,12 +6,22 @@ const TEXT =
 
 /**
  * The application keeps the text of a form that says `kept` while its page is
- * closed. A field out of sight belongs to a choice that the person left, unless
- * its form says `lost`.
+ * closed, and a `sample` is quick to type again. A field out of sight belongs to
+ * a choice that the person left, unless its form says `lost`.
  */
 function isLost(field: TextField): boolean {
   const text = field.closest<HTMLElement>("[data-text]")?.dataset.text;
-  return text ? text !== "kept" : !field.closest("[hidden]");
+  return text ? text === "lost" : !field.closest("[hidden]");
+}
+
+/** `data-held` names the pages that keep what is typed here for each other. */
+function isHeld(element: Element, target: string | undefined): boolean {
+  const pages = element.closest<HTMLElement>("[data-held]")?.dataset.held;
+  return (
+    pages !== undefined &&
+    target !== undefined &&
+    (target === pages || target.startsWith(`${pages}/`))
+  );
 }
 
 /** Whether the open page holds typed text, or a new key, that is lost with it. */
@@ -44,11 +54,18 @@ export function createUnsaved(root: string) {
     },
     /**
      * `data-unsaved` marks something that BunnyUI shows only once, or a changed
-     * form that waits on another page.
+     * form that waits on another page. `target` is the page that opens next.
      */
-    any: (): boolean =>
+    any: (target?: string): boolean =>
       [...fields].some(
-        (field) => field.isConnected && field.value && isLost(field),
-      ) || document.querySelector(`${root} [data-unsaved]`) !== null,
+        (field) =>
+          field.isConnected &&
+          field.value &&
+          isLost(field) &&
+          !isHeld(field, target),
+      ) ||
+      [...document.querySelectorAll(`${root} [data-unsaved]`)].some(
+        (element) => !isHeld(element, target),
+      ),
   };
 }

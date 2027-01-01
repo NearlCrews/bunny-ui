@@ -12,6 +12,7 @@ import type {
   Workspace,
 } from "../../contracts/foundation-client/types.gen";
 import { expectAccessible, expectReflow, withPermissions } from "./page-checks";
+import { leaving } from "./radio-mesh";
 import {
   backLink,
   openMapOptions,
@@ -683,6 +684,9 @@ test("keeps Access mounted behind inert background on expiry to preserve one-tim
     await expect(tokenField).toBeVisible();
     await expect(tokenField).toHaveValue(tokenValue);
 
+    // BunnyUI cannot show this key again.
+    await backLink(page).click();
+    await leaving(page).getByRole("button", { name: "Leave page" }).click();
     await openSettings(page, "Account");
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(

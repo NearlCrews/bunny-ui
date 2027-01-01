@@ -123,7 +123,12 @@
       {onexpired}
     />{/if}
   <!-- What a person typed stays while they add a place. -->
-  <div class="page-column" data-text="lost" hidden={adding}>
+  <div
+    class="page-column"
+    data-text="lost"
+    data-held="/settings/analysis"
+    hidden={adding}
+  >
     {#if error}<Notice title="The settings could not be read" tone="error">
         <p role="alert">{error}</p>
       </Notice>{/if}

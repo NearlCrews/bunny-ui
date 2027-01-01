@@ -191,13 +191,13 @@
   const unsaved = createUnsaved(".app-panel-content");
   onWritten(unsaved.written);
   /** A press on the map that waits for an answer, because text would be lost. */
-  let pressed = $state.raw<{
-    action?: string;
-    json?: boolean;
-    open: () => void;
-  } | null>(null);
-  const leavingJson = () =>
-    (route === "rule-json" || route === "rule-new-json") && unsaved.any();
+  let pressed = $state.raw<{ action?: string; open: () => void } | null>(null);
+  const onJson = () => route === "rule-json" || route === "rule-new-json";
+  const leavingJson = () => onJson() && unsaved.any();
+  const leaveLabel = () => (onJson() ? "Discard JSON" : "Leave page");
+  const leavingText = (pathname: string): boolean =>
+    pathname !== path && unsaved.any(pathname);
+  const accessNotice = { text: "" };
 
   const selectionOpen = $derived(isWorkspaceView(route) && mesh.selectionOpen);
   const places = $derived<PanelLink[]>(
@@ -393,7 +393,10 @@
 
   function visit(target: string, moveFocus = true): void {
     if (target !== path && leavingJson()) {
-      pressed = { json: true, open: () => showPage(target, moveFocus) };
+      pressed = {
+        action: leaveLabel(),
+        open: () => showPage(target, moveFocus),
+      };
       return;
     }
     showPage(target, moveFocus);
@@ -437,14 +440,22 @@
   function navigate(event: MouseEvent, href: string): void {
     if (!isPlainClick(event)) return;
     event.preventDefault();
-    visit(href || "/map");
+    follow(href || "/map");
   }
 
   function goBack(event: MouseEvent): void {
     if (!isPlainClick(event) || !back) return;
     event.preventDefault();
-    if (selectionOpen) mesh.back();
-    else visit(back.href);
+    if (selectionOpen) ask(mesh.back, leaveLabel());
+    else follow(back.href);
+  }
+
+  /** A page that closes itself goes at once. A followed link asks when text would be lost. */
+  function follow(target: string): void {
+    const open = (): void => showPage(target, true);
+    if (leavingText(target.split("?")[0] ?? ""))
+      pressed = { action: leaveLabel(), open };
+    else open();
   }
 
   /** A link that no page handled itself. Without this, it loads the application again. */
@@ -606,13 +617,13 @@
       history.replaceState(null, "", workspaceHref(initialRoute, context));
     let leaving = false;
     const pop = (): void => {
-      if (!leaving && leavingJson()) {
-        if (path === location.pathname) return;
+      if (!leaving && onJson() && path === location.pathname) return;
+      if (!leaving && leavingText(location.pathname)) {
         // Return to the page, and go the same way again after the answer.
         const steps = historyIndex() - pageIndex || -1;
         history.go(-steps);
         pressed = {
-          json: true,
+          action: leaveLabel(),
           open: () => {
             leaving = true;
             history.go(steps);
@@ -973,6 +984,7 @@
           heading
         >
           {#snippet children({ default: Access })}<Access
+              notice={accessNotice}
               making={route === "new-key"}
               onnavigate={navigate}
               onvisit={visit}
@@ -1053,9 +1065,7 @@
   open={active && pressed !== null}
   title="Leave this page?"
   description="What you have not saved here is lost."
-  action={pressed?.json
-    ? "Discard JSON"
-    : (pressed?.action ?? "Open the radio")}
+  action={pressed?.action ?? "Open the radio"}
   onconfirm={leaveForMap}
   oncancel={() => {
     pressed = null;

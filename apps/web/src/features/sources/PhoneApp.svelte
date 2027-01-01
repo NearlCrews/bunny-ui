@@ -357,6 +357,7 @@
 <!-- A changed form can wait on another of these pages. All of them go together. -->
 <div
   class="page-column page-parts"
+  data-held="/settings/phone"
   data-unsaved={Object.values(forms).some(isEdited) ||
   Object.values(nameForms).some(({ label }) => label.trim())
     ? ""

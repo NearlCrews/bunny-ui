@@ -4,6 +4,7 @@
     api,
     errorMessage,
     isUnauthorized,
+    mayHaveArrived,
     MutationKey,
   } from "../../shared/api";
   import { keepFocus, pageHeading } from "../../shared/focus";
@@ -20,11 +21,14 @@
     onexpired,
     oncancel,
     onmade,
+    onfailed,
   }: {
     onexpired: () => void;
     oncancel: () => void;
     /** A person can leave before the answer comes. */
     onmade: (key: IssuedCredential) => void;
+    /** Only after the person left. Otherwise, this page says it. */
+    onfailed: (text: string) => void;
   } = $props();
 
   const common = ["observe:read", "messages:read", "messages:send"];
@@ -75,7 +79,14 @@
       );
       onmade(made);
     } catch (failure) {
-      if (left) return;
+      if (left) {
+        onfailed(
+          mayHaveArrived(failure)
+            ? `It is not clear whether the key for ${wanted} was generated. If it is in this list, remove it, and generate a new one.`
+            : `The key for ${wanted} was not generated. ${errorMessage(failure)}`,
+        );
+        return;
+      }
       if (isUnauthorized(failure)) onexpired();
       error = errorMessage(failure);
     } finally {

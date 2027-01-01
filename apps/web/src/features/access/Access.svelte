@@ -1,8 +1,3 @@
-<script module lang="ts">
-  /** A key that arrived when no page was open to show it. The next visit says so. */
-  let unseen = "";
-</script>
-
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { api, errorMessage, isUnauthorized } from "../../shared/api";
@@ -27,11 +22,14 @@
   const PAGE = "/settings/access";
 
   let {
+    notice,
     making,
     onnavigate,
     onvisit,
     onexpired,
   }: {
+    /** What became of a key when no page was open to say it. The next visit does. */
+    notice: { text: string };
     /** The page that makes a key, instead of the list. */
     making: boolean;
     onnavigate: (event: MouseEvent, path: string) => void;
@@ -122,11 +120,16 @@
       status = "";
       void restoreFocusToHeading();
     } else {
-      const text = `The key for ${key.name} was generated after you left its page, so you did not see it. Remove it, and generate a new one.`;
-      if (closed) unseen = text;
-      else status = text;
-      if (!making && !closed) void load();
+      tell(
+        `The key for ${key.name} was generated after you left its page, so you did not see it. Remove it, and generate a new one.`,
+      );
     }
+  }
+
+  function tell(text: string): void {
+    if (closed) notice.text = text;
+    else status = text;
+    if (!making && !closed) void load();
   }
 
   // The list can be old after a new key, which is shown only on its own page.
@@ -134,8 +137,8 @@
     if (making) return;
     untrack(() => {
       issued = null;
-      if (unseen) status = unseen;
-      unseen = "";
+      if (notice.text) status = notice.text;
+      notice.text = "";
       void load();
     });
   });
@@ -219,7 +222,12 @@
         </CopyButton>{/if}
     </div>
   {:else if making}
-    <NewKey {onexpired} oncancel={() => onvisit(PAGE)} onmade={made} />
+    <NewKey
+      {onexpired}
+      oncancel={() => onvisit(PAGE)}
+      onmade={made}
+      onfailed={tell}
+    />
   {:else}
     <h1 id="page-heading" tabindex="-1">Sharing and access</h1>
     <p>An API key lets another program use BunnyUI.</p>

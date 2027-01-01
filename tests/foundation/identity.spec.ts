@@ -21,6 +21,7 @@ import {
   signInFixture,
 } from "./fixture-auth";
 import { expectReflow } from "./page-checks";
+import { leaving } from "./radio-mesh";
 import {
   backLink,
   openInspector,
@@ -489,6 +490,7 @@ test("clears a retained key decision when another node is selected", async ({
   await expect(resume).toBeVisible();
   const nodes = page.locator(".radio-rows");
   await backLink(page).click();
+  await leaving(page).getByRole("button", { name: "Leave page" }).click();
   await expect(selectionPanel(page)).toContainText("Fixture Ridge");
   await backLink(page).click();
   await nodes.getByRole("button", { name: /Fixture Base/ }).click();

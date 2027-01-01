@@ -137,7 +137,7 @@
   $effect(() => () => request?.abort());
 </script>
 
-<section class="rule-preview" aria-label="Preview results">
+<section class="rule-preview" aria-label="Preview results" data-text="sample">
   {#if issues.length}
     <Notice title="Fix this rule before you preview">
       <ul>
