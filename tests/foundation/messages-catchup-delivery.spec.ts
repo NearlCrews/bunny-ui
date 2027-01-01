@@ -105,9 +105,10 @@ test("shows unread badge on Messages menu across places and clears it after read
   await openPlace(page, "Messages");
   await page.getByRole("link", { name: /Fictional trail/ }).click();
   await expect(history(page)).toBeVisible();
-  await button(page, "Mark read").click();
+  // All 2 unread messages fit on screen, so anchoring settles at the real end and marks read.
   await expect(messagesLink).toHaveAccessibleName("Messages");
   await expect(messagesLink.locator(".app-place-badge")).toHaveCount(0);
+  await expect(page.locator("#unread-anchor")).toHaveText("New messages");
 
   await openPlace(page, "Map");
   service.receive(CHANNEL);
@@ -257,12 +258,6 @@ test("filters conversations by All, Unread, For you, and Direct without hiding p
   await expect(channelRow).toContainText("Replied to your message");
   await expect(channelRow).toContainText("Channel");
 
-  // Save a draft and verify the real preview stays visible alongside Draft saved.
-  await directRow.click();
-  await composer(page).fill("Draft note for Cedar");
-  await expect(directRow).toContainText("Draft saved");
-  await expect(directRow).toContainText("Signal jumped 6 dB here.");
-
   // Load more conversations by cursor.
   await button(page, "Load more conversations").click();
   const beaconRow = list.getByRole("link", { name: /Beacon Test/ });
@@ -272,7 +267,7 @@ test("filters conversations by All, Unread, For you, and Direct without hiding p
     list.getByRole("heading", { name: "Other conversations" }),
   ).toBeVisible();
 
-  // Exercise all four filter chips.
+  // Exercise all four filter chips before opening the short unread thread.
   const filters = page.getByRole("group", { name: "Filter conversations" });
   await filters.getByRole("button", { name: /^Unread \(5\)$/ }).click();
   await expect(directRow).toBeVisible();
@@ -290,23 +285,55 @@ test("filters conversations by All, Unread, For you, and Direct without hiding p
 
   await filters.getByRole("button", { name: "All", exact: true }).click();
   await expect(beaconRow).toBeVisible();
+
+  // Save a draft and verify the real preview stays visible alongside Draft saved.
+  await directRow.click();
+  await composer(page).fill("Draft note for Cedar");
+  await expect(directRow).toContainText("Draft saved");
+  await expect(directRow).toContainText("Signal jumped 6 dB here.");
+
+  // Verify filter-specific empty copy: Direct vs Unread and For you.
+  await button(page, "Mark all read").click();
+  await filters.getByRole("button", { name: /^Unread \(0\)$/ }).click();
+  await expect(list.locator(".messages-filter-empty")).toHaveText(
+    "All caught up.",
+  );
+  await filters.getByRole("button", { name: /^For you \(0\)$/ }).click();
+  await expect(list.locator(".messages-filter-empty")).toHaveText(
+    "All caught up.",
+  );
+
+  service.list.conversations = service.list.conversations.filter(
+    (entry) => entry.kind !== "direct",
+  );
+  await page.goto("/messages");
+  await page
+    .getByRole("group", { name: "Filter conversations" })
+    .getByRole("button", { name: "Direct", exact: true })
+    .click();
+  await expect(
+    page.locator(".messages-list .messages-filter-empty"),
+  ).toHaveText("No direct conversations yet.");
 });
 
-test("opens unread conversation anchored at New messages, keeps unread until reaching bottom or Mark read, and steps via Next unread and Mark all read", async ({
+test("marks read automatically when all unread messages fit on screen, keeps long unread threads unread until end or Mark read, and steps via Next unread and Mark all read", async ({
   page,
 }) => {
   const service = new MessageService();
-  service.messages[DIRECT] = [
-    message(1, { sequence: 61, text: "Direct check 1" }),
-    message(2, { sequence: 62, text: "Direct check 2" }),
-  ];
+  // Direct has 20 unread messages (taller than the scroll viewport); channel has 20 unread too.
+  service.messages[DIRECT] = Array.from({ length: 20 }, (_, index) =>
+    message(index + 1, {
+      sequence: 61 + index,
+      text: `Direct check ${index + 1}`,
+    }),
+  );
   service.update(CHANNEL, {
-    unread: 2,
-    read_sequence: 58,
+    unread: 20,
+    read_sequence: 40,
     latest_at: "2026-12-24T13:10:00Z",
   });
   service.update(DIRECT, {
-    unread: 2,
+    unread: 20,
     read_sequence: 0,
     peer_wrote_last: true,
     latest_at: "2026-12-24T13:05:00Z",
@@ -314,36 +341,75 @@ test("opens unread conversation anchored at New messages, keeps unread until rea
   await service.install(page);
 
   await page.goto(`/messages/${CHANNEL}`);
+  await expect(
+    page.getByRole("button", { name: "Search this conversation", exact: true }),
+  ).toBeVisible();
   await expect(page.locator("#unread-anchor")).toHaveText(
-    "New messages (2) since you last read",
+    "New messages (20) since you last read",
   );
   await expect(page.locator(".messages-catchup")).toContainText(
-    "2 unread messages",
+    "20 unread messages",
   );
   expect(service.writes.filter((w) => w.call === "read")).toEqual([]);
 
-  // Next unread jumps straight to the other unread conversation.
+  // Next unread jumps straight to the other unread conversation, also taller than viewport.
   await button(page, "Next unread").click();
   await expect(page).toHaveURL(`/messages/${DIRECT}`);
   await expect(page.locator("#unread-anchor")).toHaveText(
-    "New messages (2) since you last read",
+    "New messages (20) since you last read",
   );
+  expect(service.writes.filter((w) => w.call === "read")).toEqual([]);
 
-  // Mark read sends latest_sequence (62) for the direct conversation.
+  // Mark read sends latest_sequence (80) for the direct conversation and keeps divider while open.
   await button(page, "Mark read").click();
   await expect
     .poll(() => service.writes.filter((w) => w.call === "read"))
-    .toEqual([{ call: "read", body: { sequence: 62 }, key: undefined }]);
+    .toEqual([{ call: "read", body: { sequence: 80 }, key: undefined }]);
   await expect(composer(page)).toBeFocused();
+  await expect(page.locator("#unread-anchor")).toHaveText("New messages");
 
-  // Mark all read sends PUT /conversations/read with up_to_sequence = max_sequence (62).
+  // Mark all read sends PUT /conversations/read with up_to_sequence = max_sequence (80).
   await button(page, "Mark all read").click();
   await expect
     .poll(() => service.writes.filter((w) => w.call === "mark all read"))
     .toEqual([
-      { call: "mark all read", body: { up_to_sequence: 62 }, key: undefined },
+      { call: "mark all read", body: { up_to_sequence: 80 }, key: undefined },
     ]);
   await expect(button(page, "Mark all read")).toBeDisabled();
+});
+
+test("saves reading position only while one page is loaded and opens at the end after loading earlier pages", async ({
+  page,
+}) => {
+  const service = new MessageService();
+  service.update(CHANNEL, { unread: 0, read_sequence: 60 });
+  service.update(DIRECT, { unread: 0, read_sequence: 1 });
+  await service.install(page);
+
+  await page.goto(`/messages/${CHANNEL}`);
+  await expect(item(page, "Fictional report 60")).toBeInViewport();
+  // Scroll up within the first page (depth === 1).
+  await item(page, "Fictional report 25").scrollIntoViewIfNeeded();
+  const savedTop = await history(page).evaluate((el) => el.scrollTop);
+  expect(savedTop).toBeGreaterThan(0);
+
+  await page.getByRole("link", { name: /Fictional Ridge/ }).click();
+  await expect(item(page, "Fictional report 1")).toBeVisible();
+  await page.getByRole("link", { name: /Fictional trail/ }).click();
+  await expect(item(page, "Fictional report 25")).toBeInViewport();
+
+  // Load an earlier page (depth === 2), leave while scrolled up, and verify return opens at the end.
+  await history(page).evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await button(page, "Earlier messages").click();
+  await expect(item(page, "Fictional report 5")).toHaveCount(1);
+  await item(page, "Fictional report 5").scrollIntoViewIfNeeded();
+
+  await page.getByRole("link", { name: /Fictional Ridge/ }).click();
+  await expect(item(page, "Fictional report 1")).toBeVisible();
+  await page.getByRole("link", { name: /Fictional trail/ }).click();
+  await expect(item(page, "Fictional report 60")).toBeInViewport();
 });
 
 test("loads >50 unread messages via anchor=unread and pages newer to live end before marking read", async ({
@@ -487,6 +553,42 @@ test("distinguishes Handed to radio from Sent and Delivered, hides Cancel when c
         can_cancel: false,
       }),
     }),
+    message(10, {
+      id: "rx-no-cancel",
+      sender: radio,
+      at: oldTime,
+      origin: "web",
+      outgoing: true,
+      text: "👍",
+      tapback: true,
+      answers_packet: true,
+      reply_to: "message-1",
+      receptions: [],
+      delivery: delivery({
+        command_id: "cmd-rx-no-cancel",
+        state: "waiting",
+        queued_at: oldTime,
+        can_cancel: false,
+      }),
+    }),
+    message(11, {
+      id: "rx-can-cancel",
+      sender: radio,
+      at: oldTime,
+      origin: "web",
+      outgoing: true,
+      text: "❤️",
+      tapback: true,
+      answers_packet: true,
+      reply_to: "message-1",
+      receptions: [],
+      delivery: delivery({
+        command_id: "cmd-rx-can-cancel",
+        state: "waiting",
+        queued_at: oldTime,
+        can_cancel: true,
+      }),
+    }),
     message(2, {
       sender: radio,
       outgoing: true,
@@ -580,16 +682,55 @@ test("distinguishes Handed to radio from Sent and Delivered, hides Cancel when c
   await page.goto(`/messages/${CHANNEL}`);
   const dispatchedMsg = item(page, "Channel status check");
   await expect(dispatchedMsg).toContainText("Handed to radio");
-  await expect(dispatchedMsg).toContainText(
-    "Fictional radio has the message. No other radio reported hearing it, so BunnyUI cannot tell whether it went out.",
-  );
-  // Calm neutral tone: no warning or danger class, no retry button.
-  await expect(dispatchedMsg.locator(".message-delivery")).toHaveClass(
-    /is-neutral/,
-  );
+  // Normal deliveries stay quiet: no inline delivery row or What happened button below.
+  await expect(dispatchedMsg.locator(".message-delivery")).toHaveCount(0);
+  await expect(
+    dispatchedMsg.getByRole("button", { name: "What happened", exact: true }),
+  ).toHaveCount(0);
   await expect(
     dispatchedMsg.getByRole("button", { name: /Edit and send|Send again/ }),
   ).toHaveCount(0);
+
+  // One click on Details shows the explanation and chronological steps without a second button.
+  await dispatchedMsg.hover();
+  const chDetailsBtn = dispatchedMsg.getByRole("button", {
+    name: "Details",
+    exact: true,
+  });
+  await chDetailsBtn.click();
+  const chDetails = dispatchedMsg.getByRole("region", {
+    name: "Message details",
+  });
+  await expect(chDetails).toContainText("Handed to radio");
+  await expect(chDetails).toContainText(
+    "Fictional radio has the message. No other radio reported hearing it, so BunnyUI cannot tell whether it went out.",
+  );
+  await expect(chDetails).toContainText("Queued in BunnyUI");
+  await expect(chDetails).toContainText("Handed to Fictional radio");
+  await expect(chDetails).toContainText("Confirmation window ended");
+  await page.keyboard.press("Escape");
+  await expect(chDetails).toHaveCount(0);
+  await expect(chDetailsBtn).toBeFocused();
+
+  // Reaction Cancel also depends strictly on delivery.can_cancel.
+  await dispatchedMsg
+    .getByRole("button", { name: "👍, 1 reaction, includes yours" })
+    .click();
+  await expect(
+    dispatchedMsg
+      .getByRole("region", { name: "👍 Who reacted" })
+      .getByRole("button", { name: "Cancel", exact: true }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await dispatchedMsg
+    .getByRole("button", { name: "❤️, 1 reaction, includes yours" })
+    .click();
+  await expect(
+    dispatchedMsg
+      .getByRole("region", { name: "❤️ Who reacted" })
+      .getByRole("button", { name: "Cancel", exact: true }),
+  ).toHaveCount(1);
+  await page.keyboard.press("Escape");
 
   // Cancel appears ONLY when can_cancel is true.
   await expect(
@@ -605,8 +746,27 @@ test("distinguishes Handed to radio from Sent and Delivered, hides Cancel when c
     }),
   ).toHaveCount(1);
 
-  // Open direct conversation and inspect What happened trace.
+  // Open direct conversation: Delivered stays quiet with trace in Details; no_confirmation has inline What happened.
   await page.getByRole("link", { name: /Fictional Ridge/ }).click();
+  const deliveredMsg = item(page, "Direct delivered");
+  await expect(deliveredMsg).toContainText("Delivered");
+  await expect(deliveredMsg.locator(".message-delivery")).toHaveCount(0);
+  await deliveredMsg.hover();
+  const deliveredDetailsBtn = deliveredMsg.getByRole("button", {
+    name: "Details",
+    exact: true,
+  });
+  await deliveredDetailsBtn.click();
+  const deliveredDetails = deliveredMsg.getByRole("region", {
+    name: "Message details",
+  });
+  await expect(deliveredDetails).toContainText("Queued in BunnyUI");
+  await expect(deliveredDetails).toContainText("Handed to Fictional radio");
+  await expect(deliveredDetails).toContainText("Confirmed by Fictional Ridge");
+  await page.keyboard.press("Escape");
+  await expect(deliveredDetails).toHaveCount(0);
+  await expect(deliveredDetailsBtn).toBeFocused();
+
   const unconfirmed = item(page, "Direct no confirmation");
   await unconfirmed
     .getByRole("button", { name: "What happened", exact: true })
@@ -746,8 +906,8 @@ test("renders desktop side-by-side split at 1440 px and 768 px, single-pane full
     },
     {
       ...channelConv,
-      unread: 3,
-      read_sequence: 57,
+      unread: 12,
+      read_sequence: 48,
       unread_replies_to_own: 1,
       latest_at: "2026-12-24T13:05:00Z",
       latest: {
@@ -764,12 +924,27 @@ test("renders desktop side-by-side split at 1440 px and 768 px, single-pane full
       sender: radio,
       outgoing: true,
       origin: "web",
-      text: "Did you spot the red buoy near Otter Cove?",
+      text: "Reached the north trailhead.",
       receptions: [],
       delivery: delivery({
-        command_id: "cmd-s1",
-        state: "no_confirmation",
+        command_id: "cmd-s0",
+        state: "delivered",
+        queued_at: "2026-12-24T12:00:00Z",
+        dispatched_at: "2026-12-24T12:00:02Z",
         can_cancel: false,
+        evidence: [
+          {
+            kind: "routing_ack",
+            at: "2026-12-24T12:00:05Z",
+            source_id: "fictional-radio",
+            source_name: "Fictional radio",
+            gateway_id: null,
+            gateway_name: null,
+            via_mqtt: false,
+            self_origin: false,
+            error_code: null,
+          },
+        ],
       }),
     }),
     message(2, {
@@ -811,9 +986,17 @@ test("renders desktop side-by-side split at 1440 px and 768 px, single-pane full
     await expectAccessible(page);
     await page.screenshot({ path: `${SHOTS_DIR}/desk-1440-${scheme}.png` });
 
-    // Delivery view at 1440 px.
+    // Delivery view at 1440 px with normally delivered own message Details open.
     await page.getByRole("link", { name: /Fictional Ridge/ }).click();
-    await expect(item(page, "Bring the spare coax adapter")).toBeVisible();
+    const delivered = item(page, "Reached the north trailhead.");
+    await expect(delivered).toBeVisible();
+    await delivered.hover();
+    await delivered
+      .getByRole("button", { name: "Details", exact: true })
+      .click();
+    await expect(
+      delivered.getByRole("region", { name: "Message details" }),
+    ).toContainText("Confirmed by Fictional Ridge");
     await expectAccessible(page);
     await page.screenshot({ path: `${SHOTS_DIR}/delivery-1440-${scheme}.png` });
 
@@ -824,7 +1007,7 @@ test("renders desktop side-by-side split at 1440 px and 768 px, single-pane full
     await expectAccessible(page);
     await page.screenshot({ path: `${SHOTS_DIR}/tablet-768-${scheme}.png` });
 
-    // Phone 320 px: single pane, full-height sheet, Back link returns to list.
+    // Phone 320 px: single pane, full-height sheet, Search this conversation header, Back link returns to list.
     await page.setViewportSize({ width: 320, height: 700 });
     await expect(page.locator(".messages-thread")).toBeVisible();
     await expect(page.locator(".messages-list")).toBeHidden();

@@ -181,6 +181,12 @@
   }
 
   function onToolbarKeyDown(event: KeyboardEvent): void {
+    if (event.key === "Escape" && detailsOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeDetails();
+      return;
+    }
     if (!toolbarEl) return;
     const buttons = [
       ...toolbarEl.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),

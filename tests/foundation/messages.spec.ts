@@ -195,19 +195,14 @@ test("reads a channel to its end and loads earlier messages in place", async ({
   await channel.click();
   await expect(page.locator("h1#page-heading")).toBeFocused();
   await expect(page.locator("h1#page-heading")).toHaveText("Fictional trail");
-  await expect(page.locator(".messages-new")).toHaveText(
-    "New messages (2) since you last read",
-  );
-  // Opening an unread conversation anchors without marking read immediately.
-  expect(service.writes).toEqual([]);
-  await capture(page, "channel-1440");
-  await expectAccessible(page);
-
-  await button(page, "Mark read").click();
+  await expect(page.locator(".messages-new")).toHaveText("New messages");
+  await expect(item(page, "Fictional report 60")).toBeInViewport();
   await expect
     .poll(() => service.writes)
     .toEqual([{ call: "read", body: { sequence: 60 }, key: undefined }]);
   await expect(channel).not.toContainText(" new");
+  await capture(page, "channel-1440");
+  await expectAccessible(page);
 
   const oldest = item(page, "Fictional report 11");
   await expect(item(page, "Fictional report 9")).toHaveCount(0);
@@ -440,7 +435,6 @@ test("keeps new messages unread while the conversation panel is hidden", async (
   const service = new MessageService();
   const announce = await announcer(request);
   await openConversation(page, service);
-  await button(page, "Mark read").click();
   const reads = () =>
     service.writes
       .filter(({ call }) => call === "read")
@@ -476,7 +470,6 @@ test("shares the read position between two sessions", async ({
     await expect(listed).toContainText("2 new");
 
     await openConversation(page, service);
-    await button(page, "Mark read").click();
     await expect
       .poll(() => service.writes.filter((write) => write.call === "read"))
       .toHaveLength(1);
@@ -1568,7 +1561,6 @@ test("keeps the confirmed read position when the first list arrives late", async
   const read = page.waitForResponse("**/api/v1/conversations/*/read");
   try {
     await page.goto(`/messages/${CHANNEL}`);
-    await button(page, "Mark read").click();
     await (await read).finished();
     await expect(history(page)).toContainText("Fictional report 60");
   } finally {

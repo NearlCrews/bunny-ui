@@ -437,9 +437,13 @@ export class MessageService {
       this.list.conversations.find((item) => item.id === id)?.read_sequence ??
       0;
     const position = Math.max(known, sequence);
+    const unread = this.after(id, position);
     this.change(id, {
       read_sequence: position,
-      unread: this.after(id, position),
+      unread,
+      ...(unread === 0
+        ? { peer_wrote_last: false, unread_replies_to_own: 0 }
+        : {}),
     });
     await this.holdRead;
     await route.fulfill({ json: { sequence: position } });
