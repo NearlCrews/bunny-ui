@@ -14756,7 +14756,7 @@
         "properties": {
           "words": {
             "maxLength": 80,
-            "minLength": 1,
+            "minLength": 2,
             "title": "Words",
             "type": "string"
           }

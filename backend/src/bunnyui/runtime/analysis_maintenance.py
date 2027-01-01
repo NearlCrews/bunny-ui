@@ -1,4 +1,4 @@
-"""Remove expired question threads between projection batches."""
+"""Remove expired question threads and access log entries between projection batches."""
 
 from collections.abc import Callable
 from datetime import datetime

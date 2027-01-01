@@ -12,7 +12,6 @@ from bunnyui.storage.ingest_tables import IngestionReceiptRow, ObservationHistor
 from bunnyui.storage.ingestion_maintenance import (
     DETAIL_EXPIRED,
     LATE_BEYOND_WINDOW,
-    LATE_COVERAGE_NOTE,
     detail_admission_floor,
     late_receipt_reason,
 )
@@ -116,8 +115,9 @@ def test_a_late_record_finishes_without_its_partition_or_its_payload(database: D
     stored = receipt(database, "late-0")
     assert stored.projected_at is not None and stored.drop_reason == LATE_BEYOND_WINDOW
     assert days(database) == before and count(database, ObservationHistoryRow) == 0
+    note = f"Observation loss: {LATE_BEYOND_WINDOW}"
     assert coverage(database, "loss") == [
-        (received, received + timedelta(minutes=1) + INSTANT, "gap", LATE_COVERAGE_NOTE, 2)
+        (received, received + timedelta(minutes=1) + INSTANT, "gap", note, 2)
     ]
     assert repository.append(items[0]).duplicate
     # The first admissible instant is stored as before.

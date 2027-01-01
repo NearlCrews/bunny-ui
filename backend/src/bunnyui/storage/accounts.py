@@ -89,7 +89,7 @@ RIGHTS: Mapping[str, Mapping[Account, Right]] = {
         "S +state +sent_at +answered_at +reply +input_tokens +output_tokens +served_by "
         "+generation_id +code +cost",
     ),
-    "auth_audit": _rights("SI", "", "I"),
+    "auth_audit": _rights("SI", "SD -actor_id -action -target_id -result", "I"),
     "auth_credential": _rights("SIU", "", ""),
     "auth_credential_issue": _rights("SID", "", ""),
     "auth_owner": _rights("SIU", "", ""),

@@ -10,6 +10,7 @@ from typing import Any, cast
 
 from bunnyui.domain.ingestion import IngestionDelivery, MeshObservation
 from bunnyui.domain.observations import utc_now
+from bunnyui.domain.packet_windows import PROPAGATION_WINDOW
 from bunnyui.domain.rule_events import (
     MAX_EVENT_AGE,
     MAX_RECEPTIONS,
@@ -202,6 +203,11 @@ def _new_neighbors(
     return (reporter, min(added), len(added)) if added else None
 
 
+def pending_signals(session: Session) -> int:
+    waiting = select(func.count()).select_from(RuleSignalRow)
+    return session.scalar(waiting.where(RuleSignalRow.processed_at.is_(None))) or 0
+
+
 def _from_broker(row: ObservationHistoryRow) -> bool:
     return row.payload.get("connection", "mqtt") == "mqtt" or row.payload["via_mqtt"]
 
@@ -216,10 +222,7 @@ def _add(
     receptions: list[dict[str, Any]] | None = None,
     details: dict[str, Any] | None = None,
 ) -> bool:
-    pending = session.scalar(
-        select(func.count()).select_from(RuleSignalRow).where(RuleSignalRow.processed_at.is_(None))
-    )
-    if (pending or 0) >= MAX_PENDING_SIGNALS:
+    if pending_signals(session) >= MAX_PENDING_SIGNALS:
         session.execute(
             update(RuleRuntimeRow).values(dropped_signals=RuleRuntimeRow.dropped_signals + 1)
         )
@@ -255,11 +258,10 @@ def _hear_message(
 ) -> bool:
     """Add one reception to the logical message, and report whether the engine needs it.
 
-    The key is the network, the sender, and the packet ID that the sender chose. It does not
-    use the logical packet ID, which can change when a late copy arrives.
+    The key is the network, the sender, the packet ID that the sender chose, and the time. It
+    does not use the logical packet ID, which can change when a late copy arrives.
     """
-    key = f"message:{row.network_id}:{row.native_sender:08x}:{row.packet_id}"
-    signal = session.get(RuleSignalRow, key)
+    key, signal = _occurrence(session, row)
     heard = {
         "receipt_id": row.receipt_id,
         "received_at": row.received_at.isoformat(),
@@ -283,6 +285,22 @@ def _hear_message(
     signal.receptions = [*signal.receptions, heard]
     signal.mqtt_only = signal.mqtt_only and _from_broker(row)
     return True
+
+
+def _occurrence(session: Session, row: ObservationHistoryRow) -> tuple[str, RuleSignalRow | None]:
+    """Find the message that this is a copy of, and the key for a new one.
+
+    A radio can use a packet ID again. Copies of one message arrive within the propagation
+    window, so two messages with the same ID never begin in the same period of that length.
+    """
+    base = f"message:{row.network_id}:{row.native_sender:08x}:{row.packet_id}"
+    period = int(row.received_at.timestamp() // PROPAGATION_WINDOW.total_seconds())
+    # Version 0.1.6 stored the key without a period.
+    keys = [base, *(f"{base}:{number}" for number in (period - 1, period, period + 1))]
+    found = session.scalars(select(RuleSignalRow).where(RuleSignalRow.key.in_(keys))).all()
+    near = [item for item in found if abs(row.received_at - item.occurred_at) <= PROPAGATION_WINDOW]
+    signal = min(near, key=lambda item: abs(row.received_at - item.occurred_at), default=None)
+    return f"{base}:{period}", signal
 
 
 def _measured_snr(row: ObservationHistoryRow) -> float | None:

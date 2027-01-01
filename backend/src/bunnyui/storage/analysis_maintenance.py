@@ -1,10 +1,11 @@
-"""Remove expired threads with what left for them, and old spending, weather, and settings."""
+"""Remove expired threads with what left for them, and other records that passed their age."""
 
 from datetime import datetime, timedelta
 
 from bunnyui.domain.analysis_runs import PREVIEW_LIFETIME, RunState
 from bunnyui.domain.weather import WEATHER_LIFETIME
 from bunnyui.storage.analysis_tables import AnalysisRunRow, AnalysisSpendRow, AnalysisThreadRow
+from bunnyui.storage.auth_tables import AuditRow
 from bunnyui.storage.source_settings import retire_settings_history
 from bunnyui.storage.weather_tables import WeatherBatchRow
 from sqlalchemy import ColumnElement, delete, select
@@ -13,6 +14,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Session
 
 BATCH = 200
 SPENDING_LIFETIME = timedelta(days=400)
+AUDIT_LIFETIME = timedelta(days=365)
 
 
 def sweep_analysis(session: Session, now: datetime) -> int:
@@ -46,6 +48,7 @@ def sweep_analysis(session: Session, now: datetime) -> int:
             WeatherBatchRow.id,
             WeatherBatchRow.until < now - WEATHER_LIFETIME,
         ),
+        _remove(session, AuditRow, AuditRow.id, AuditRow.occurred_at < now - AUDIT_LIFETIME),
         retire_settings_history(session, BATCH),
     )
 

@@ -6,6 +6,7 @@ import pytest
 from bunnyui.domain.rollups import (
     RSSI_BINS,
     SNR_BINS,
+    UNKNOWN_SETTINGS,
     UNRESOLVED_SENDER,
     BlockedReason,
     Bucket,
@@ -15,15 +16,17 @@ from bunnyui.domain.rollups import (
     MaintenanceBlocked,
     RollupFamily,
     RollupSelection,
-    SuppressedReception,
-    SuppressedSignal,
-    SuppressedTelemetry,
 )
 from bunnyui.domain.workspace import MQTT_HOP
 from bunnyui.storage.database import Database
 from bunnyui.storage.evidence_tables import PacketFact, ReceptionFact
 from bunnyui.storage.ingest_tables import IngestionReceiptRow
 from bunnyui.storage.retention import advance_floors
+from bunnyui.storage.rollup_tables import (
+    SuppressedReceptionRow,
+    SuppressedSignalRow,
+    SuppressedTelemetryRow,
+)
 from bunnyui.storage.rollups import (
     BucketStatus,
     DirtyMarks,
@@ -34,8 +37,6 @@ from bunnyui.storage.rollups import (
     read_bucket_status,
     read_rollups,
     recompute_next,
-    record_suppressed,
-    retains_packet_in_hour,
     seed_buckets,
 )
 from sqlalchemy import delete, update
@@ -317,13 +318,10 @@ def test_final_totals_never_change_and_late_changes_stay_visible(database: Datab
     before = totals(database, RollupFamily.RECEPTIONS, TODAY)
     store(database, reception("late", "p", at(10.5)))
     assert mark(database, at(10.5)) == DirtyMarks(marked=0, late=2)
-    late = SuppressedReception(at(10.5), NETWORK, "meshtastic", SOURCE, "mqtt", NODE)
-    with database.session() as session:
-        assert not record_suppressed(session, late)
     # Later days are still open, but no bucket of this day is computed again.
     assert all(bucket.start >= NEXT_DAY for bucket in compute(database, SETTLED))
     assert totals(database, RollupFamily.RECEPTIONS, TODAY) == before
-    assert status(database, DAY, Grain.DAILY).late_changes == 2
+    assert status(database, DAY, Grain.DAILY).late_changes == 1
 
 
 def test_backlog_holds_settlement_and_floors_never_move_back(database: Database) -> None:
@@ -383,28 +381,51 @@ def test_suppressed_counters_survive_every_recomputation_once(database: Database
         telemetry("t", "p", at(10), 4.0),
     )
     with database.session() as session:
-        assert retains_packet_in_hour(session, "p", at(10.5))
-        # Omitting a copy in an hour without another one would change a distinct count.
-        assert not retains_packet_in_hour(session, "p", at(11))
-        for _ in range(2):
-            copy = SuppressedReception(at(10.5), NETWORK, "meshtastic", SOURCE, "mqtt", NODE)
-            assert record_suppressed(session, copy)
-        for snr in (-3.0, None):
-            assert record_suppressed(
-                session,
-                SuppressedSignal(
-                    at(10.5),
-                    NETWORK,
-                    SOURCE,
-                    RECEIVER,
-                    NODE,
-                    "gateway_reported_reception",
-                    snr,
-                    None,
-                ),
+        # Earlier versions kept these counters for detail that they left out. They still count.
+        key = {"bucket_start": at(10), "network_id": NETWORK}
+        session.add(
+            SuppressedReceptionRow(
+                **key,
+                protocol="meshtastic",
+                source_id=SOURCE,
+                connection="mqtt",
+                sender=NODE,
+                receptions=2,
             )
-        sample = SuppressedTelemetry(at(10.5), NETWORK, NODE, "voltage", "V", 3.0)
-        assert record_suppressed(session, sample)
+        )
+        snr_bins = [0] * SNR_BINS.size
+        snr_bins[SNR_BINS.index(-3.0)] = 1
+        session.add(
+            SuppressedSignalRow(
+                **key,
+                source_id=SOURCE,
+                receiver=RECEIVER,
+                heard=NODE,
+                evidence="gateway_reported_reception",
+                settings_revision=UNKNOWN_SETTINGS,
+                samples=2,
+                snr_count=1,
+                snr_sum=-3.0,
+                snr_min=-3.0,
+                snr_max=-3.0,
+                snr_bins=snr_bins,
+                rssi_count=0,
+                rssi_bins=[0] * RSSI_BINS.size,
+            )
+        )
+        session.add(
+            SuppressedTelemetryRow(
+                **key,
+                node_id=NODE,
+                metric="voltage",
+                unit="V",
+                samples=1,
+                value_sum=3.0,
+                value_min=3.0,
+                value_max=3.0,
+            )
+        )
+        mark_dirty(session, (at(10),))
     compute(database, LATER)
     for minutes in (5, 10):
         mark(database, at(10))

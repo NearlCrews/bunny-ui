@@ -246,6 +246,7 @@ DETAILS = {
     "not_found": "The requested resource was not found.",
     "invalid_request": "Something in this request is not valid. Check it, then try again.",
     "request_too_large": "The request body exceeds the size limit.",
+    "request_timeout": "The request took too long to arrive. Try again.",
     "invalid_workspace_filter": (
         "Choose a supported workspace filter and known source, network, or node."
     ),

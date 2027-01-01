@@ -57,6 +57,17 @@ def test_the_account_has_a_ceiling_across_all_addresses(auth: AuthContext) -> No
     assert auth.repository.admit_login(account, digest(ADDRESS), auth.clock())
 
 
+def test_attempts_with_new_names_do_not_grow_the_table(auth: AuthContext) -> None:
+    sizes: list[int] = []
+    for window in range(4):
+        for name in range(8):
+            with pytest.raises(AuthError, match="invalid_credentials"):
+                auth.service.login(f"made-up-{window}-{name}", WRONG, ADDRESS)
+        sizes.append(len(counts(auth)))
+        auth.clock.instant += timedelta(seconds=901)
+    assert len(set(sizes)) == 1
+
+
 def test_successful_sign_ins_leave_the_failure_budget_intact(auth: AuthContext) -> None:
     auth.claim()
     for _index in range(12):

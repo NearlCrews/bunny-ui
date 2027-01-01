@@ -37,7 +37,7 @@ from bunnyui.storage import message_ingestion
 from bunnyui.storage.analysis_runs import PostgresAnalysisRepository
 from bunnyui.storage.message_ingestion import conversation_id, lock_policy
 from bunnyui.storage.message_maintenance import sweep_messages
-from bunnyui.storage.message_tables import MessageInputRow, MessagePolicyRow
+from bunnyui.storage.message_tables import ConversationRow, MessageInputRow, MessagePolicyRow
 from bunnyui.storage.model_requests import PostgresModelRequests
 from bunnyui.storage.source_tables import NetworkRow
 from bunnyui_fixture.model import ScriptedModel
@@ -359,6 +359,20 @@ def test_a_delayed_earlier_copy_removes_text_that_was_stored_too_late(api: Api, 
     assert message.at == heard and len(message.receptions) == 3
     assert message.text_state == (TextState.EXPIRED if scope == "expired" else TextState.DELETED)
     assert tables_with(bench, SENTINEL) == set()
+
+
+def test_a_conversation_moves_back_with_its_latest_message(api: Api) -> None:
+    bench = api.bench
+    store_channel(bench)
+    heard = bench.clock.now
+    bench.clock.advance(60)
+    between = bench.clock.now
+    hear(bench, packet_id=801, payload="between")
+    bench.clock.advance(60)
+    hear(bench, packet_id=802, payload="latest")
+    hear(bench, RADIO_B, packet_id=802, payload="latest", delayed=True, received_at=heard)
+    assert {item.at for item in messages(bench)} == {heard, between}
+    assert bench.scalar(select(ConversationRow.latest_at)) == between
 
 
 def test_a_later_copy_with_another_text_never_removes_the_stored_one(api: Api) -> None:

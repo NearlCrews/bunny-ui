@@ -7,7 +7,7 @@ from bunnyui.api.schemas import Input
 from bunnyui.api.virtual_nodes import Revision
 from bunnyui.domain.auth import AuthError, Principal
 from bunnyui.domain.weather import MAX_SITE_NAME, WeatherState
-from bunnyui.domain.weather_towns import MAX_TOWN_WORDS, TownMatches
+from bunnyui.domain.weather_towns import MAX_TOWN_WORDS, MIN_TOWN_WORDS, TownMatches
 from bunnyui.services.weather import READ, WeatherService, require_weather_read
 from fastapi import APIRouter, Depends, Request
 from pydantic import Field
@@ -29,7 +29,7 @@ class SiteInput(Input):
 
 class TownInput(Input):
     # What a person typed. It is in the body, because an address can end in a log.
-    words: Annotated[str, Field(min_length=1, max_length=MAX_TOWN_WORDS)]
+    words: Annotated[str, Field(min_length=MIN_TOWN_WORDS, max_length=MAX_TOWN_WORDS)]
 
 
 class SiteNameInput(Input):

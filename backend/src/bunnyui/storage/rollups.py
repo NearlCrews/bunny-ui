@@ -37,14 +37,9 @@ from bunnyui.domain.rollups import (
     RollupFamily,
     RollupSelection,
     SignalBins,
-    Suppressed,
-    SuppressedReception,
-    SuppressedSignal,
-    SuppressedTelemetry,
     bucket_start,
     buckets_at,
     day_buckets,
-    summary_sender,
 )
 from bunnyui.domain.workspace import MQTT_HOP
 from bunnyui.storage.evidence_tables import (
@@ -893,124 +888,6 @@ def _completeness(session: Session, bucket: Bucket) -> Completeness:
         if session.scalar(limited.limit(1)) is not None:
             return Completeness.DETAIL_LIMITED
     return Completeness.COMPLETE
-
-
-# Counters for detail that storage pressure omitted
-
-
-def retains_packet_in_hour(session: Session, packet: str, received_at: datetime) -> bool:
-    """Report whether a duplicate's detail can be omitted without changing a distinct count."""
-    hour = Bucket(bucket_start(Grain.HOURLY, received_at), Grain.HOURLY)
-    return (
-        session.scalar(
-            select(ReceptionFact.id).where(*_counted(hour), ReceptionFact.packet == packet).limit(1)
-        )
-        is not None
-    )
-
-
-def record_suppressed(session: Session, item: Suppressed) -> bool:
-    """Count one omitted record in the transaction that finishes its receipt.
-
-    That transaction runs once for each receipt, so no record is counted twice. A final
-    bucket cannot change, and it counts the record as a late change instead.
-    """
-    at = item.observed_at if isinstance(item, SuppressedSignal) else item.received_at
-    if mark_dirty(session, (at,)).late:
-        return False
-    hour = bucket_start(Grain.HOURLY, at)
-    if isinstance(item, SuppressedReception):
-        _hold_reception(session, hour, item)
-    elif isinstance(item, SuppressedSignal):
-        _hold_signal(session, hour, item)
-    else:
-        _hold_telemetry(session, hour, item)
-    session.flush()
-    return True
-
-
-def _hold_telemetry(session: Session, hour: datetime, item: SuppressedTelemetry) -> None:
-    key = {
-        "bucket_start": hour,
-        "network_id": item.network_id,
-        "node_id": item.node_id,
-        "metric": item.metric,
-    }
-    row = session.get(SuppressedTelemetryRow, key, with_for_update=True)
-    if row is None:
-        session.add(
-            SuppressedTelemetryRow(
-                **key,
-                samples=1,
-                value_sum=item.value,
-                value_min=item.value,
-                value_max=item.value,
-                unit=item.unit,
-            )
-        )
-        return
-    row.samples += 1
-    row.value_sum += item.value
-    row.value_min = min(row.value_min, item.value)
-    row.value_max = max(row.value_max, item.value)
-    row.unit = row.unit if row.unit == item.unit else None
-
-
-def _hold_reception(session: Session, hour: datetime, item: SuppressedReception) -> None:
-    key = {
-        "bucket_start": hour,
-        "network_id": item.network_id,
-        "protocol": item.protocol,
-        "source_id": item.source_id,
-        "connection": item.connection,
-        "sender": summary_sender(item.sender),
-    }
-    row = session.get(SuppressedReceptionRow, key, with_for_update=True)
-    if row is None:
-        session.add(SuppressedReceptionRow(**key, receptions=1))
-    else:
-        row.receptions += 1
-
-
-def _hold_signal(session: Session, hour: datetime, item: SuppressedSignal) -> None:
-    key = {
-        "bucket_start": hour,
-        "network_id": item.network_id,
-        "source_id": item.source_id,
-        "receiver": item.receiver,
-        "heard": item.heard,
-        "evidence": item.evidence,
-        "settings_revision": UNKNOWN_SETTINGS,
-    }
-    row = session.get(SuppressedSignalRow, key, with_for_update=True)
-    if row is None:
-        row = SuppressedSignalRow(
-            **key,
-            samples=0,
-            snr_count=0,
-            snr_bins=[0] * SNR_BINS.size,
-            rssi_count=0,
-            rssi_bins=[0] * RSSI_BINS.size,
-        )
-        session.add(row)
-    row.samples += 1
-    if (snr := item.snr_db) is not None:
-        row.snr_count += 1
-        row.snr_sum = (row.snr_sum or 0.0) + snr
-        row.snr_min = snr if row.snr_min is None else min(row.snr_min, snr)
-        row.snr_max = snr if row.snr_max is None else max(row.snr_max, snr)
-        row.snr_bins = _incremented(row.snr_bins, SNR_BINS.index(snr))
-    if (rssi := item.rssi_dbm) is not None:
-        row.rssi_count += 1
-        row.rssi_sum = (row.rssi_sum or 0.0) + rssi
-        row.rssi_min = rssi if row.rssi_min is None else min(row.rssi_min, rssi)
-        row.rssi_max = rssi if row.rssi_max is None else max(row.rssi_max, rssi)
-        row.rssi_bins = _incremented(row.rssi_bins, RSSI_BINS.index(rssi))
-
-
-def _incremented(bins: list[int], index: int) -> list[int]:
-    # The ORM does not notice a change inside a stored array.
-    return [count + (position == index) for position, count in enumerate(bins)]
 
 
 # Reads

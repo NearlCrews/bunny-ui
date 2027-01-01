@@ -22,7 +22,7 @@ Explicit same-network/protocol groups combine supported node-filtered history at
 | `POST /api/v1/identity-links` | Explicitly link two to 32 distinct identities |
 | `POST /api/v1/identity-links/{group_id}/unlink` | Revisioned unlink retaining historical membership |
 | `GET /api/v1/nodes/{node_id}/commands/capabilities` | Current verified physical-source choices and missing prerequisites |
-| `GET`, `PUT /api/v1/commands/control` | Read or revision/epoch-bound change to the global transmission pause |
+| `GET`, `PUT /api/v1/commands/control` | Read or revision/epoch-bound change to the global transmission pause. The pause covers what people, rules, and phone apps send. The MQTT traffic of a [radio that uses the client proxy](../docs/architecture/radio-commands.md#radios-without-their-own-network-connection) continues. |
 | `POST /api/v1/commands` | Queue a manual diagnostic with an explicit target and physical source |
 | `GET /api/v1/commands` | Bounded newest-first history; optional `node_id`, `source_id`, and continuation |
 | `GET /api/v1/commands/{command_id}` | Original request, lifecycle, and retained evidence |
@@ -103,7 +103,10 @@ downgrade while management receipts remain, because older versions cannot
 decode them. Schema revision 31 refuses a downgrade while it retains enrollment records. A restored installation requires a fresh enrollment.
 
 The source owner checks the pause, identity, generation, profile, enrollment, and caller's
-current permissions before each frame. It rereads the complete owner record
+current permissions before each frame. A change waits until ten seconds after the last
+transmission of the radio, and the next transmission waits as long after the change. A read
+of a connected radio transmits nothing, so it neither waits nor delays another request.
+The source owner rereads the complete owner record
 before the write, changes only the long name, and verifies the returned owner
 record independently. An ambiguous write has an unknown outcome. A deliberate
 read can recover the current state. Settings receipts are excluded from legacy
@@ -131,7 +134,7 @@ or that its owner allowed. Permission for one setting never includes another.
 | --- | --- |
 | `name` | A Meshtastic name of up to 24 UTF-8 bytes, or a MeshCore name of up to 31. The routes from version 0.1.4 accept only a Meshtastic name. |
 | `remote` | The name of a radio that a connected one reaches over the mesh, with the same limits as `name`. A MeshCore repeater can only be read. |
-| `display` | 0 to 2,147,483 seconds, and 4,294,967,295 for as long as the firmware allows. A zero selects the firmware default. |
+| `display` | 0 to 2,147,483 seconds, and 4,294,967,295 for as long as the firmware allows. A zero selects the firmware default. A radio can store the longest time as 2,147,483, and that counts as the same value. |
 | `preset` | 0, 3, 4, 5, 6, or 7: the number of a Meshtastic modem preset. A reading can hold another number, or -1 for custom radio settings, and is then read-only. |
 | `restart` | The number of starts from the last reading, plus one. |
 

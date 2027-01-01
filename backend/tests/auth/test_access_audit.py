@@ -1,6 +1,9 @@
 """Audit entries name the acting session or credential in one consistent format."""
 
+from datetime import timedelta
+
 import pytest
+from bunnyui.storage.analysis_maintenance import AUDIT_LIFETIME, sweep_analysis
 
 from .support import PASSWORD, USERNAME, AuthContext
 
@@ -29,3 +32,12 @@ def test_access_changes_name_the_acting_session_or_credential(auth: AuthContext)
         (f"session:{owner.id}", "auth.credential.revoke", credential.id),
         (f"session:{owner.id}", "auth.session.revoke", owner.id),
     }
+
+
+def test_entries_are_kept_for_one_year(auth: AuthContext) -> None:
+    auth.claim()
+    written = auth.clock()
+    for at, kept in ((written + AUDIT_LIFETIME, True), (written + timedelta(days=366), False)):
+        with auth.database.session() as session:
+            sweep_analysis(session, at)
+        assert bool(auth.repository.audit_entries()) is kept

@@ -291,6 +291,40 @@ def test_a_flood_cannot_fill_the_pending_list(
     assert any("dropped" in title for title in titles)
 
 
+def test_losses_while_no_engine_ran_are_reported_once(
+    bench: RuleBench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("bunnyui.storage.rule_signals.MAX_PENDING_SIGNALS", 5)
+    bench.enable()
+    bench.step()
+    for index in range(7):
+        bench.observe(RADIO_A, sender=0x20000000 + index)
+    bench.project()
+    for _ in range(2):
+        bench.engine = RuleEngine(PATTERNS.matches, bench.clock)
+        bench.settle()
+        notices = [item for item in bench.rules.attention().items if "dropped" in item.title]
+        assert [item.count for item in notices] == [1]
+
+
+@pytest.mark.parametrize(("seconds", "text"), [(11 * 60, "ping again"), (25 * 3600, "ping")])
+def test_a_packet_id_that_a_radio_uses_again_is_a_new_message(
+    bench: RuleBench, seconds: int, text: str
+) -> None:
+    stored = bench.enable(message_rule(cooldown_scope="node"))
+    bench.step()
+    bench.observe(RADIO_A, packet_id=77, text="ping")
+    bench.settle()
+    bench.run_for(seconds, every=seconds)
+    bench.observe(RADIO_A, packet_id=77, text=text)
+    bench.settle()
+    assert len(bench.runs(stored)) == 2
+    # A late copy still belongs to the second message.
+    bench.observe(RADIO_B, packet_id=77, text=text)
+    bench.settle()
+    assert len(bench.runs(stored)) == 2
+
+
 def test_message_text_exists_only_until_evaluation(bench: RuleBench) -> None:
     secret = "ping fictional-private-sentinel"
     store_channel(bench, enabled=False)

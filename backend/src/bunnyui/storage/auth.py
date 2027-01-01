@@ -20,6 +20,7 @@ from .summary_endings import revoke_summary_access
 # Every transaction that touches the sign-in buckets uses this order, so they cannot deadlock.
 ADDRESS_BUCKET, PAIR_BUCKET, ACCOUNT_BUCKET = "address:", "pair:", "account:"
 LOGIN_WINDOW_SECONDS = 900
+EXPIRED_BATCH = 10
 # Guesses are limited for one account from one address, so that another host cannot use up the
 # attempts of the owner. The ceiling of the account is for guesses from many addresses, and needs
 # 30 of them, because each address stops at 10.
@@ -187,6 +188,19 @@ class PostgresAuthRepository:
     def admit_login(self, account: str, address: str, now: datetime) -> LoginAttempt | None:
         slots: list[tuple[str, datetime]] = []
         with self.database.session() as session:
+            # Anyone can make up names, and each one leaves rows. Each attempt removes more
+            # expired rows than it can add, so the table stays as small as one window.
+            expired = (
+                select(RateRow.key)
+                .where(RateRow.window_start <= now - timedelta(seconds=LOGIN_WINDOW_SECONDS))
+                .limit(EXPIRED_BATCH)
+                .with_for_update(skip_locked=True)
+            )
+            session.execute(
+                delete(RateRow)
+                .where(RateRow.key.in_(expired))
+                .execution_options(synchronize_session=False)
+            )
             for key, limit in (
                 (ADDRESS_BUCKET + address, ADDRESS_ATTEMPTS),
                 (f"{PAIR_BUCKET}{account}:{address}", PAIR_ATTEMPTS),

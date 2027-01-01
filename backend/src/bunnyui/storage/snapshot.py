@@ -1,7 +1,7 @@
 """A cursor-consistent PostgreSQL overview of the current catalog.
 
-PostgreSQL counts each complete collection. Only a bounded part of it is loaded, so the
-cost of a snapshot does not grow with the number of nodes, sources, or links it leaves out.
+PostgreSQL counts each complete collection, and only a bounded part of it is loaded. The
+memory and the size of a snapshot therefore do not grow with what it leaves out. Counting does.
 """
 
 from collections.abc import Callable

@@ -312,50 +312,5 @@ class RollupSelection:
         return FAMILIES[self.family].scopes[self.scope]
 
 
-@dataclass(frozen=True)
-class SuppressedReception:
-    """One counted reception whose detail storage pressure omitted.
-
-    Its packet must keep another counted reception in the same UTC hour. Distinct packet
-    and node counts come from detail alone, and stay exact only under that condition.
-    """
-
-    received_at: datetime
-    network_id: str
-    protocol: str
-    source_id: str
-    connection: str
-    sender: str
-
-
-@dataclass(frozen=True)
-class SuppressedSignal:
-    """One signal sample that has no stored link evidence. None means an unknown value."""
-
-    observed_at: datetime
-    network_id: str
-    source_id: str
-    receiver: str
-    heard: str
-    evidence: str
-    snr_db: float | None
-    rssi_dbm: float | None
-
-
-@dataclass(frozen=True)
-class SuppressedTelemetry:
-    """The first counted report of one packet's metric, when its detail was omitted."""
-
-    received_at: datetime
-    network_id: str
-    node_id: str
-    metric: str
-    unit: str
-    value: float
-
-
-type Suppressed = SuppressedReception | SuppressedSignal | SuppressedTelemetry
-
-
 def summary_sender(sender: str) -> str:
     return UNRESOLVED_SENDER if sender.startswith(UNRESOLVED_PREFIX) else sender

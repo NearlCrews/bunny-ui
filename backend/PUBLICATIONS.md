@@ -14,7 +14,7 @@ A publication gives one [virtual node](VIRTUAL_NODES.md) a name of its own in a 
 
 The publisher and the connectors role share one private directory with two sockets, and both ends check that the other runs as the same user:
 
-- `control.sock` belongs to the keeper. It sends the wanted names and the one-time keys. The publisher answers with what it observes. Every message carries a revision, so an old one changes nothing.
+- `control.sock` belongs to the keeper. It sends the wanted names and the one-time keys. The publisher answers with what it observes. Every plan, name, and key carries a revision, so an old one changes nothing. A request to forget a name has only its ID.
 - `apps.sock` belongs to the session service. The publisher passes each connection to it, after a PROXY protocol version 2 header with the address of the app and the ID of the publication. The session service requires that header here, and gives it no meaning on any other port.
 
 A stopped publisher changes nothing for local ports, collection, rules, or messages. While the database is unavailable, the published names stay open with their last known settings. Without a publisher, or when it has said nothing for 20 seconds, every name says `Publisher not running`.

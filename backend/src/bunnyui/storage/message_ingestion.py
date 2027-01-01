@@ -415,7 +415,7 @@ def _record(
             store_text(session, message, content.body)
         gained = True
     else:
-        dates_text = _dates_text(message, row, observation)
+        before, dates_text = message.at, _dates_text(message, row, observation)
         starts = conversation.save_text_after
         if state in {TextState.DELETED, TextState.EXPIRED} or (starts is not None and at <= starts):
             if message.text_state in FILLABLE_TEXT:
@@ -430,6 +430,14 @@ def _record(
         if dates_text:
             # A retained copy can arrive today with an earlier, plausible gateway timestamp.
             message.at = min(message.at, at)
+        if message.at < before and not message.tapback:
+            # It was perhaps the latest message, and is perhaps not any more.
+            session.flush()
+            conversation.latest_at = session.scalar(
+                select(func.max(MessageRow.at)).where(
+                    MessageRow.conversation_id == conversation.id, ~MessageRow.tapback
+                )
+            )
         if gained:
             message.decoded_by = provenance
             if provenance is not None:

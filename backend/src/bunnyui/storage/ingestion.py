@@ -106,8 +106,6 @@ from sqlalchemy.orm import Session
 MAX_QUERY_RECORDS = 250_000
 MAX_IDENTITY_RECORDS = 250_000
 REBUILD_PAGE = 500
-OPAQUE_STATES = {"encrypted_no_matching_key", "encrypted_to_other_node"}
-DECODED_STATES = {"decoded_by_gateway", "decrypted_by_hoptrellis", "decoded_by_radio"}
 MUTABLE_REPORTS = {"traceroute", "routing", "neighborinfo"}
 IDENTITY_BUDGET = "identity_record_budget"
 _EARLIEST = datetime.min.replace(tzinfo=UTC)

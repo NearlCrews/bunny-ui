@@ -6,9 +6,10 @@ observations, durable ingestion, history, and workspace queries with MQTT.
 Observation collection generates local configuration-read requests. Optional
 [manual diagnostics](COMMANDS.md) use that collector's existing verified
 connection and a separately authorized durable queue. The firmware MQTT client
-proxy is another explicit source opt-in. Administration, configuration writes,
-automation, virtual-node servers, and published per-node TCP or Tailscale
-endpoints remain outside this adapter's implemented capabilities.
+proxy is another explicit source opt-in. Rules send through the same queue.
+An administrator can also [change a few settings](COMMANDS.md) of a tested
+radio, and the phone app can use the radio through a
+[virtual node](VIRTUAL_NODES.md), on this computer's network or over Tailscale.
 
 ## Configure and enable
 
@@ -158,7 +159,7 @@ identity/metadata preamble are required. The bounded probe deadline applies
 even if unrelated packets continue arriving. These local reads never construct
 `ToRadio.packet`, administration, configuration writes, MQTT proxy requests,
 time-setting messages, or the nonce-one heartbeat that would trigger RF.
-Explicitly authorized diagnostics and the optional firmware proxy use separate
+Requests, messages, changes of settings, and the optional firmware proxy use separate
 bounded paths on the same owned connection; the [command guide](COMMANDS.md)
 describes their transmission and delivery-evidence contracts.
 

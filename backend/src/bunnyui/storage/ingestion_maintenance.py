@@ -40,7 +40,6 @@ RAW_OMITTED = "raw_omitted"
 # The note on an observation whose raw bytes were not kept.
 RAW_NOTE = "raw_payload_omitted"
 RAW_COVERAGE_NOTE = "Raw packet bytes omitted: storage_limit"
-LATE_COVERAGE_NOTE = f"Observation loss: {LATE_BEYOND_WINDOW}"
 
 _INSTANT = timedelta(microseconds=1)
 # No summary covers times outside these limits. A host whose clock was wrong can report

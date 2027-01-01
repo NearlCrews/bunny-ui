@@ -27,6 +27,7 @@ from bunnyui.domain.rule_schedule import (
     next_occurrence,
 )
 from bunnyui.domain.sources import SourceError, mesh_node_id, node_number
+from bunnyui.storage import rule_signals
 from bunnyui.storage.command_codec import decode_command
 from bunnyui.storage.command_tables import CommandRow
 from bunnyui.storage.command_transactions import ACTIVE_COMMANDS
@@ -36,6 +37,7 @@ from bunnyui.storage.rule_runs import RuleRunner, active_definition
 from bunnyui.storage.rule_signals import (
     finish_signal,
     live_input,
+    pending_signals,
     reception_entries,
     reception_text,
 )
@@ -78,6 +80,8 @@ class RuleEngine:
         if runtime is None or state is None:
             raise RuntimeError("the rule engine state is missing")
         now = self._clock()
+        if self._dropped is None:
+            self._dropped = _reported_losses(session, runtime)
         rules = {
             row.id: row
             for row in session.scalars(
@@ -344,7 +348,7 @@ class RuleEngine:
 
     def _report_losses(self, session: Session, runtime: RuleRuntimeRow, now: datetime) -> None:
         dropped, self._dropped = self._dropped, runtime.dropped_signals
-        if dropped is not None and runtime.dropped_signals > dropped:
+        if dropped is None or runtime.dropped_signals > dropped:
             raise_notice(
                 session,
                 now,
@@ -354,6 +358,16 @@ class RuleEngine:
                 title="Some rule input was dropped because too much arrived at once",
             )
             announce(session)
+
+
+def _reported_losses(session: Session, runtime: RuleRuntimeRow) -> int | None:
+    """The losses that an earlier process reported, or `None` when some are still unreported.
+
+    Only an engine empties the list of waiting input. A list that is full when the engine
+    starts therefore lost input since the last step.
+    """
+    full = pending_signals(session) >= rule_signals.MAX_PENDING_SIGNALS
+    return None if full and runtime.dropped_signals else runtime.dropped_signals
 
 
 def _guarded[T](call: Callable[[], T]) -> T | None:

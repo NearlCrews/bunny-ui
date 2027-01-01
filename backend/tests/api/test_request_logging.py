@@ -1,5 +1,6 @@
 """Problem responses and safe log lines share a request ID, and logs share nothing else."""
 
+import asyncio
 import json
 import logging
 from collections.abc import Iterator
@@ -14,6 +15,7 @@ from bunnyui.runtime.logging import SafeServerFormatter
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
+from starlette.types import Message
 
 ORIGIN = "https://fixture.invalid"
 SECRET = "fictional-secret-4f1c"
@@ -158,6 +160,26 @@ def test_boundary_rejections_are_correlated_too(client: TestClient, capture: Cap
         large.json()["request_id"],
     ]
     assert SECRET not in "".join(capture.lines)
+
+
+def test_a_body_that_never_ends_is_refused(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("bunnyui.api.middleware.BODY_SECONDS", 0.05)
+    sent: list[Message] = []
+
+    async def receive() -> Message:
+        if not sent:
+            await asyncio.sleep(0.02)
+        return {"type": "http.request", "body": b"x", "more_body": True}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    headers = [(b"host", b"fixture.invalid")]
+    scope = {"type": "http", "method": "POST", "path": "/body", "headers": headers}
+    asyncio.run(RequestBoundary(client.app, origin=ORIGIN)(scope, receive, send))
+    assert sent[0]["status"] == 408
 
 
 def test_successful_requests_write_no_line(client: TestClient, capture: Capture) -> None:

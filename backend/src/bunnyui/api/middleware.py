@@ -1,5 +1,6 @@
 """Bounded request input, strict host checking, and private response headers."""
 
+import asyncio
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -9,6 +10,26 @@ from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 MAX_BODY = 32 * 1024
+BODY_SECONDS = 15.0
+
+
+class _TooLarge(Exception):
+    pass
+
+
+async def _body(receive: Receive) -> bytes | None:
+    """Read the complete body, or return `None` when the client left."""
+    body = bytearray()
+    while True:
+        message = await receive()
+        if message["type"] == "http.disconnect":
+            return None
+        chunk = message.get("body", b"")
+        if len(body) + len(chunk) > MAX_BODY:
+            raise _TooLarge
+        body.extend(chunk)
+        if not message.get("more_body", False):
+            return bytes(body)
 
 
 class RequestBoundary:
@@ -26,25 +47,24 @@ class RequestBoundary:
             await problem(request, 400, "host_denied")(scope, receive, send)
             return
         # Buffer at most one bounded body before routing. Streaming responses stay streaming.
-        body = bytearray()
-        while True:
-            message = await receive()
-            if message["type"] == "http.disconnect":
-                return
-            chunk = message.get("body", b"")
-            if len(body) + len(chunk) > MAX_BODY:
-                await problem(request, 413, "request_too_large")(scope, receive, send)
-                return
-            body.extend(chunk)
-            if not message.get("more_body", False):
-                break
+        try:
+            async with asyncio.timeout(BODY_SECONDS):
+                body = await _body(receive)
+        except TimeoutError:
+            await problem(request, 408, "request_timeout")(scope, receive, send)
+            return
+        except _TooLarge:
+            await problem(request, 413, "request_too_large")(scope, receive, send)
+            return
+        if body is None:
+            return
         delivered = False
 
         async def bounded_receive() -> Message:
             nonlocal delivered
             if not delivered:
                 delivered = True
-                return {"type": "http.request", "body": bytes(body), "more_body": False}
+                return {"type": "http.request", "body": body, "more_body": False}
             return await receive()
 
         async def private_send(message: Message) -> None:
