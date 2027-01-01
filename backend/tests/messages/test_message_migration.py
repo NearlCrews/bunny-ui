@@ -5,13 +5,13 @@ from datetime import timedelta
 import pytest
 from bunnyui.domain.messages import ConversationKey
 from bunnyui.storage.message_ingestion import conversation_id, ensure_conversation
+from bunnyui.storage.message_paging import list_conversations
 from bunnyui.storage.message_tables import (
     TABLE_NAMES,
     ConversationRow,
     MessageRow,
     MessageTextRow,
 )
-from bunnyui.storage.message_views import list_conversations
 from bunnyui.storage.migrations import migrate
 from bunnyui.storage.models import RuntimeState, UIEvent
 from bunnyui.storage.work_queue import queue_work

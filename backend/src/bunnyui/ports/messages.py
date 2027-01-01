@@ -5,9 +5,11 @@ from typing import Protocol
 
 from bunnyui.domain.command_routing import CommandRadio, CommandTarget
 from bunnyui.domain.message_views import (
+    MAX_CONVERSATIONS,
     CancelAuthority,
     Conversation,
     ConversationList,
+    MarkAllReadResult,
     Message,
     MessageAnchor,
     MessagePage,
@@ -34,7 +36,9 @@ class MessageRoute:
 class MessageRepository(Protocol):
     """An account names whose read position applies. An exact retry of a change repeats nothing."""
 
-    def conversations(self, account: str) -> ConversationList: ...
+    def conversations(
+        self, account: str, *, before: str | None = None, limit: int = MAX_CONVERSATIONS
+    ) -> ConversationList: ...
 
     def conversation(self, conversation_id: str, account: str) -> Conversation: ...
 
@@ -53,6 +57,14 @@ class MessageRepository(Protocol):
     ) -> MessagePage: ...
 
     def read(self, conversation_id: str, account: str, sequence: int) -> ReadPosition: ...
+
+    def read_all(
+        self,
+        account: str,
+        *,
+        network_id: str | None = None,
+        up_to_sequence: int | None = None,
+    ) -> MarkAllReadResult: ...
 
     def open_direct(self, source_id: str, node_id: str, account: str) -> Conversation: ...
 

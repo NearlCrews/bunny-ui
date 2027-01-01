@@ -14,11 +14,13 @@ from bunnyui.domain.command_routing import (
     Operation,
 )
 from bunnyui.domain.message_views import (
+    MAX_CONVERSATIONS,
     MAX_CURSOR_LENGTH,
     MAX_MESSAGE_PAGE,
     CancelAuthority,
     Conversation,
     ConversationList,
+    MarkAllReadResult,
     Message,
     MessageAnchor,
     MessagePage,
@@ -82,9 +84,18 @@ class MessageService:
     ) -> None:
         self._repository, self._commands, self._clock = repository, commands, clock
 
-    def conversations(self, principal: Principal) -> ConversationList:
+    def conversations(
+        self,
+        principal: Principal,
+        *,
+        before: str | None = None,
+        limit: int = MAX_CONVERSATIONS,
+    ) -> ConversationList:
         require_permissions(principal, READ)
-        return self._repository.conversations(account_id(principal))
+        if before is not None and not 1 <= len(before) <= MAX_CURSOR_LENGTH:
+            raise MessageError("invalid_page_cursor")
+        _range(limit, 1, MAX_CONVERSATIONS, "invalid_page_limit")
+        return self._repository.conversations(account_id(principal), before=before, limit=limit)
 
     def page(
         self,
@@ -125,6 +136,22 @@ class MessageService:
         identifier(conversation_id)
         _range(sequence, 0, _MAX_SEQUENCE, "invalid_read_position")
         return self._repository.read(conversation_id, account_id(principal), sequence)
+
+    def read_all(
+        self,
+        principal: Principal,
+        *,
+        network_id: str | None = None,
+        up_to_sequence: int | None = None,
+    ) -> MarkAllReadResult:
+        require_permissions(principal, READ)
+        if network_id is not None:
+            identifier(network_id)
+        if up_to_sequence is not None:
+            _range(up_to_sequence, 0, _MAX_SEQUENCE, "invalid_read_position")
+        return self._repository.read_all(
+            account_id(principal), network_id=network_id, up_to_sequence=up_to_sequence
+        )
 
     def open_direct(self, principal: Principal, source_id: str, node_id: str) -> Conversation:
         require_permissions(principal, *SEND_PERMISSIONS)

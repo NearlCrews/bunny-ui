@@ -7,17 +7,34 @@ from datetime import UTC, datetime
 from typing import cast
 
 from bunnyui.domain.message_views import (
+    MAX_CONVERSATIONS,
     MAX_CURSOR_LENGTH,
+    MAX_UNREAD_TOTAL,
     CancelAuthority,
+    ConversationList,
     MessageAnchor,
     MessagePage,
+    MessageRadio,
     ReactionMode,
 )
 from bunnyui.domain.messages import MessageError
+from bunnyui.domain.observations import Protocol
 from bunnyui.domain.sources import SourceError, identifier
-from bunnyui.storage.message_tables import UNREAD, MessageRow
-from bunnyui.storage.message_views import conversation_view, message_views
-from sqlalchemy import ColumnElement, exists, select, tuple_
+from bunnyui.storage.message_tables import (
+    UNREAD,
+    ConversationRow,
+    MessagePolicyRow,
+    MessageReadRow,
+    MessageRow,
+)
+from bunnyui.storage.message_views import (
+    conversation_view,
+    conversation_views,
+    message_views,
+    policy_view,
+)
+from bunnyui.storage.source_tables import NetworkRow, SourceConfigurationRow
+from sqlalchemy import ColumnElement, and_, exists, func, literal, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 _CURSOR_VERSION = 1
@@ -91,6 +108,77 @@ def decode_conversation_cursor(token: str) -> tuple[datetime | None, str]:
     parts = _decode_json(token)
     at = None if parts[1] is None else _parse_utc(parts[1])
     return at, _parse_id(parts[2])
+
+
+def list_conversations(
+    session: Session,
+    account: str,
+    *,
+    before: str | None = None,
+    limit: int = MAX_CONVERSATIONS,
+) -> ConversationList:
+    """List conversations newest-first with empty ones last, keyset pagination, and total unread."""
+    networks = session.execute(
+        select(NetworkRow, MessagePolicyRow)
+        .outerjoin(MessagePolicyRow, MessagePolicyRow.network_id == NetworkRow.id)
+        .where(NetworkRow.protocol == Protocol.MESHTASTIC.value)
+        .order_by(NetworkRow.name, NetworkRow.id)
+    )
+    statement = select(ConversationRow).order_by(
+        ConversationRow.latest_at.desc().nulls_last(), ConversationRow.id.desc()
+    )
+    if before is not None:
+        cursor_at, cursor_id = decode_conversation_cursor(before)
+        if cursor_at is not None:
+            statement = statement.where(
+                or_(
+                    ConversationRow.latest_at.is_(None),
+                    ConversationRow.latest_at < cursor_at,
+                    and_(ConversationRow.latest_at == cursor_at, ConversationRow.id < cursor_id),
+                )
+            )
+        else:
+            statement = statement.where(
+                ConversationRow.latest_at.is_(None), ConversationRow.id < cursor_id
+            )
+    rows = list(session.scalars(statement.limit(limit + 1)))
+    shown = rows[:limit]
+    truncated = len(rows) > limit
+    next_before = (
+        encode_conversation_cursor(shown[-1].latest_at, shown[-1].id)
+        if truncated and shown
+        else None
+    )
+    radios = session.scalars(
+        select(SourceConfigurationRow)
+        .where(SourceConfigurationRow.kind == "direct")
+        .order_by(SourceConfigurationRow.id)
+    )
+    unread_subq = (
+        select(literal(1))
+        .select_from(MessageRow)
+        .outerjoin(
+            MessageReadRow,
+            and_(
+                MessageReadRow.conversation_id == MessageRow.conversation_id,
+                MessageReadRow.account_id == account,
+            ),
+        )
+        .where(UNREAD, MessageRow.sequence > func.coalesce(MessageReadRow.sequence, 0))
+        .limit(MAX_UNREAD_TOTAL)
+        .subquery()
+    )
+    unread_total = session.scalar(select(func.count()).select_from(unread_subq)) or 0
+    max_sequence = session.scalar(select(func.coalesce(func.max(MessageRow.sequence), 0))) or 0
+    return ConversationList(
+        policies=tuple(policy_view(network, row) for network, row in networks),
+        radios=tuple(MessageRadio(row.id, row.network_id, row.settings["name"]) for row in radios),
+        conversations=conversation_views(session, shown, account),
+        truncated=truncated,
+        unread_total=unread_total,
+        max_sequence=max_sequence,
+        next_before=next_before,
+    )
 
 
 def _resolve_before(session: Session, conversation_id: str, before: str) -> tuple[datetime, str]:

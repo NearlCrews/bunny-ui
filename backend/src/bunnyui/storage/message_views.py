@@ -7,25 +7,21 @@ from typing import Any
 
 from bunnyui.domain.analysis_evidence import PRESETS
 from bunnyui.domain.message_views import (
-    MAX_CONVERSATIONS,
     MAX_REACTIONS_PER_MESSAGE,
     MAX_UNREAD,
     REPLY_CLOCK_SKEW,
     CancelAuthority,
     Conversation,
-    ConversationList,
     Message,
     MessageDecoding,
     MessageNode,
     MessagePolicy,
     MessagePreview,
-    MessageRadio,
     MessageReaction,
     MessageReception,
     ReplyPreview,
 )
 from bunnyui.domain.messages import ConversationKind, MessageError, MessageOrigin, TextState
-from bunnyui.domain.observations import Protocol
 from bunnyui.domain.sources import mesh_node_id, node_number
 from bunnyui.storage.command_tables import CommandRow
 from bunnyui.storage.message_delivery import (
@@ -54,33 +50,6 @@ def policy_view(network: NetworkRow, row: MessagePolicyRow | None) -> MessagePol
         network.name,
         store_direct=row is None or row.store_direct,
         revision=row.revision if row is not None else 0,
-    )
-
-
-def list_conversations(session: Session, account: str) -> ConversationList:
-    networks = session.execute(
-        select(NetworkRow, MessagePolicyRow)
-        .outerjoin(MessagePolicyRow, MessagePolicyRow.network_id == NetworkRow.id)
-        .where(NetworkRow.protocol == Protocol.MESHTASTIC.value)
-        .order_by(NetworkRow.name, NetworkRow.id)
-    )
-    rows = list(
-        session.scalars(
-            select(ConversationRow)
-            .order_by(ConversationRow.latest_at.desc().nulls_last(), ConversationRow.id.desc())
-            .limit(MAX_CONVERSATIONS + 1)
-        )
-    )
-    radios = session.scalars(
-        select(SourceConfigurationRow)
-        .where(SourceConfigurationRow.kind == "direct")
-        .order_by(SourceConfigurationRow.id)
-    )
-    return ConversationList(
-        tuple(policy_view(network, row) for network, row in networks),
-        tuple(MessageRadio(row.id, row.network_id, row.settings["name"]) for row in radios),
-        conversation_views(session, rows[:MAX_CONVERSATIONS], account),
-        len(rows) > MAX_CONVERSATIONS,
     )
 
 
@@ -158,10 +127,63 @@ def _everyone(session: Session, networks: Collection[str]) -> set[str]:
     return {ids[0] for ids in found.values() if len(ids) == 1}
 
 
+def _unread_replies_to_own(
+    session: Session, unread_ids: Collection[str], account: str
+) -> dict[str, int]:
+    """Count unread incoming replies to own messages per conversation, in a fixed order."""
+    if not unread_ids:
+        return {}
+    position = func.coalesce(MessageReadRow.sequence, 0)
+    ranked = (
+        select(
+            MessageRow.id.label("id"),
+            func.row_number()
+            .over(partition_by=MessageRow.conversation_id, order_by=MessageRow.sequence.desc())
+            .label("rn"),
+        )
+        .outerjoin(
+            MessageReadRow,
+            and_(
+                MessageReadRow.conversation_id == MessageRow.conversation_id,
+                MessageReadRow.account_id == account,
+            ),
+        )
+        .where(
+            MessageRow.conversation_id.in_(unread_ids),
+            UNREAD,
+            MessageRow.outgoing.is_(False),
+            MessageRow.reply_to.is_not(None),
+            MessageRow.sequence > position,
+        )
+        .subquery()
+    )
+    reply_rows = list(
+        session.scalars(
+            select(MessageRow)
+            .join(ranked, ranked.c.id == MessageRow.id)
+            .where(ranked.c.rn <= MAX_UNREAD)
+            .order_by(MessageRow.sequence.desc())
+        )
+    )
+    if not reply_rows:
+        return {}
+    parents = _answered_candidates(session, reply_rows)
+    counts: dict[str, int] = {}
+    for row in reply_rows:
+        parent = parents.get(row.id)
+        if parent is not None and parent.outgoing:
+            current = counts.get(row.conversation_id, 0)
+            if current < MAX_UNREAD:
+                counts[row.conversation_id] = current + 1
+    return counts
+
+
 def conversation_views(
     session: Session, rows: Iterable[ConversationRow], account: str
 ) -> tuple[Conversation, ...]:
     rows = tuple(rows)
+    if not rows:
+        return ()
     ids = [row.id for row in rows]
     networks = {row.network_id for row in rows}
     policies = {
@@ -201,16 +223,10 @@ def conversation_views(
         .subquery()
     )
     unread = select(func.count().label("count")).select_from(waiting).lateral()
-    latest_at = (
-        select(func.max(MessageRow.at))
-        .where(MessageRow.conversation_id == ConversationRow.id, MessageRow.tapback.is_(False))
-        .correlate(ConversationRow)
-        .scalar_subquery()
-    )
-    facts: dict[str, tuple[int, int, datetime | None]] = {
-        id: (read, count, at)
-        for id, read, count, at in session.execute(
-            select(ConversationRow.id, position, unread.c.count, latest_at)
+    facts: dict[str, tuple[int, int]] = {
+        id: (read, count)
+        for id, read, count in session.execute(
+            select(ConversationRow.id, position, unread.c.count)
             .outerjoin(
                 MessageReadRow,
                 and_(
@@ -222,6 +238,20 @@ def conversation_views(
             .where(ConversationRow.id.in_(ids))
         )
     }
+    latest_bounds: dict[str, tuple[datetime | None, int]] = {
+        cid: (at, seq or 0)
+        for cid, at, seq in session.execute(
+            select(
+                MessageRow.conversation_id,
+                func.max(MessageRow.at),
+                func.max(MessageRow.sequence),
+            )
+            .where(MessageRow.conversation_id.in_(ids), MessageRow.tapback.is_(False))
+            .group_by(MessageRow.conversation_id)
+        )
+    }
+    unread_ids = [cid for cid, (_, count) in facts.items() if count > 0]
+    replies_to_own = _unread_replies_to_own(session, unread_ids, account)
     latest = {
         row.id: MessagePreview(
             nodes[mesh_node_id(row.network_id, node_number(sender))],
@@ -236,21 +266,32 @@ def conversation_views(
     }
     result: list[Conversation] = []
     for row in rows:
-        read, count, at = facts[row.id]
+        read, count = facts[row.id]
+        at, latest_seq = latest_bounds.get(row.id, (None, 0))
+        preview = latest.get(row.id)
+        kind = ConversationKind(row.kind)
         result.append(
             Conversation(
                 id=row.id,
                 network_id=row.network_id,
-                kind=ConversationKind(row.kind),
+                kind=kind,
                 channel=row.channel,
                 everyone=row.id in everyone,
                 nodes=tuple(nodes[id] for id in members[row.id]),
                 stores_text=text_enabled(row.kind, policies.get(row.network_id), row),
                 revision=row.revision,
                 latest_at=at.astimezone(UTC) if at is not None else None,
-                latest=latest.get(row.id),
+                latest=preview,
                 unread=count,
                 read_sequence=read,
+                latest_sequence=latest_seq,
+                peer_wrote_last=(
+                    kind is ConversationKind.DIRECT
+                    and count > 0
+                    and preview is not None
+                    and not preview.outgoing
+                ),
+                unread_replies_to_own=replies_to_own.get(row.id, 0),
             )
         )
     return tuple(result)

@@ -13,6 +13,7 @@ MAX_CONVERSATIONS = 500
 MAX_MESSAGE_PAGE = 100
 # A count stops here. A person needs no exact number above it.
 MAX_UNREAD = 100
+MAX_UNREAD_TOTAL = 1000
 MAX_REACTIONS_PER_MESSAGE = 100
 MAX_CURSOR_LENGTH = 256
 REPLY_CLOCK_SKEW = timedelta(seconds=30)
@@ -145,6 +146,10 @@ class Conversation:
     # Messages with text that arrived after the read position, up to `MAX_UNREAD`.
     unread: int
     read_sequence: int
+    # Highest sequence of a non-tapback message in this conversation, or 0 when empty.
+    latest_sequence: int = 0
+    peer_wrote_last: bool = False
+    unread_replies_to_own: int = 0
 
 
 @dataclass(frozen=True)
@@ -162,6 +167,9 @@ class ConversationList:
     radios: tuple[MessageRadio, ...]
     conversations: tuple[Conversation, ...]
     truncated: bool
+    unread_total: int = 0
+    max_sequence: int = 0
+    next_before: str | None = None
 
 
 @dataclass(frozen=True)
@@ -296,3 +304,9 @@ class MessageSenders:
 class ReadPosition:
     conversation_id: str
     sequence: int
+
+
+@dataclass(frozen=True)
+class MarkAllReadResult:
+    updated: int
+    read_sequence: int

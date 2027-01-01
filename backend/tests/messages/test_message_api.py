@@ -18,6 +18,7 @@ from backend.tests.messages.support import (
     DIRECT_ID,
     SENTINEL,
     Api,
+    direct_key,
     hear,
     inputs,
     messages,
@@ -63,6 +64,7 @@ def routes(message_id: str) -> list[tuple[str, str, Any, set[str]]]:
             {"messages:read", "messages:send"},
         ),
         ("PUT", f"/conversations/{CHANNEL_ID}/read", {"sequence": 1}, read),
+        ("PUT", "/conversations/read", {"up_to_sequence": 1}, read),
         (
             "PUT",
             f"/conversations/{CHANNEL_ID}/storage",
@@ -656,3 +658,158 @@ def test_mutually_exclusive_paging_parameters_return_422(api: Api) -> None:
     ):
         res = api.call("GET", f"/conversations/{CHANNEL_ID}/messages?{query}")
         assert (res.status_code, res.json()["code"]) == (422, "invalid_page_cursor"), query
+
+
+def test_empty_conversations_sort_after_active_and_list_paginates_without_gaps(api: Api) -> None:
+    keys = [ConversationKey.for_channel(NETWORK, name) for name in ("Alpha", "Beta", "Gamma")]
+    for idx, key in enumerate(keys):
+        store_channel(api.bench, key=key)
+        api.bench.clock.advance(60)
+        hear(api.bench, packet_id=9910 + idx, channel=key.channel, body=f"msg {idx}")
+    # Empty channels created after all active messages must still sort last.
+    api.bench.clock.advance(60)
+    empty_keys = [ConversationKey.for_channel(NETWORK, name) for name in ("QuietA", "QuietB")]
+    for key in empty_keys:
+        store_channel(api.bench, key=key, enabled=False)
+
+    seen_names: list[str] = []
+    pages = 0
+    cursor: str | None = None
+    while True:
+        suffix = f"&before={cursor}" if cursor is not None else ""
+        listed = api.get(f"/conversations?limit=2{suffix}")
+        assert listed["max_sequence"] > 0
+        seen_names.extend(item["channel"] for item in listed["conversations"])
+        pages += 1
+        cursor = listed["next_before"]
+        if cursor is None:
+            assert listed["truncated"] is False
+            break
+        assert listed["truncated"] is True
+    assert pages == 3
+    # Active conversations first (newest to oldest), then empty conversations.
+    assert seen_names[:3] == ["Gamma", "Beta", "Alpha"]
+    assert set(seen_names[3:]) == {"QuietA", "QuietB"}
+
+
+def test_catch_up_flags_report_peer_wrote_last_and_unread_replies_to_own_accurately(
+    api: Api,
+) -> None:
+    own = RADIO_NODES[RADIO_A]
+    # Direct conversation: own message, then peer replies to own, plus a tapback on own.
+    hear(api.bench, BROKER, sender=own, direct_to=SENDER, packet_id=9930, body="Own hello")
+    api.bench.clock.advance(10)
+    hear(
+        api.bench,
+        sender=SENDER,
+        direct_to=own,
+        packet_id=9931,
+        body="Peer reply to own",
+        reply_to=9930,
+    )
+    api.bench.clock.advance(10)
+    hear(
+        api.bench,
+        sender=SENDER,
+        direct_to=own,
+        packet_id=9932,
+        body="👍",
+        reply_to=9930,
+        tapback=True,
+    )
+    direct = api.conversation(DIRECT_ID)
+    direct_rows = [r for r in messages(api.bench, direct_key()) if not r.tapback]
+    assert direct["peer_wrote_last"] is True
+    assert direct["unread_replies_to_own"] == 1
+    assert direct["latest_sequence"] == direct_rows[-1].sequence
+
+    # Own reply clears peer_wrote_last while unread peer message remains.
+    api.bench.clock.advance(10)
+    hear(api.bench, BROKER, sender=own, direct_to=SENDER, packet_id=9933, body="Own follow-up")
+    assert api.conversation(DIRECT_ID)["peer_wrote_last"] is False
+
+    # Marking read clears unread_replies_to_own.
+    assert (
+        api.call(
+            "PUT",
+            f"/conversations/{DIRECT_ID}/read",
+            {"sequence": api.conversation(DIRECT_ID)["latest_sequence"]},
+        ).status_code
+        == 200
+    )
+    assert api.conversation(DIRECT_ID)["unread_replies_to_own"] == 0
+
+    # Channel conversation: peer replies to own (counts) and peer replies to peer (does not count).
+    store_channel(api.bench)
+    hear(api.bench, BROKER, sender=own, packet_id=9940, body="Own channel post")
+    api.bench.clock.advance(10)
+    hear(api.bench, sender=SENDER, packet_id=9941, body="Reply to own", reply_to=9940)
+    api.bench.clock.advance(10)
+    hear(api.bench, sender=SENDER + 1, packet_id=9942, body="Reply to peer", reply_to=9941)
+    ch = api.conversation(CHANNEL_ID)
+    assert ch["peer_wrote_last"] is False
+    assert ch["unread_replies_to_own"] == 1
+
+
+def test_unread_total_counts_beyond_page_limit_and_excludes_tapbacks(api: Api) -> None:
+    counts = [("Ch1", 2), ("Ch2", 3), ("Ch3", 4)]
+    pkt = 9950
+    for name, count in counts:
+        key = ConversationKey.for_channel(NETWORK, name)
+        store_channel(api.bench, key=key)
+        for _ in range(count):
+            api.bench.clock.advance(5)
+            hear(api.bench, packet_id=pkt, channel=name, body=f"msg {pkt}")
+            pkt += 1
+        # Add a tapback that must not count toward unread_total.
+        api.bench.clock.advance(1)
+        hear(api.bench, packet_id=pkt, channel=name, body="👍", reply_to=pkt - 1, tapback=True)
+        pkt += 1
+
+    listed = api.get("/conversations?limit=1")
+    assert len(listed["conversations"]) == 1
+    assert listed["truncated"] is True
+    assert listed["unread_total"] == 9
+    assert listed["max_sequence"] >= 9
+
+
+def test_mark_all_read_advances_monotonically_respects_up_to_sequence_and_announces(
+    api: Api,
+) -> None:
+    ch1 = ConversationKey.for_channel(NETWORK, "First")
+    ch2 = ConversationKey.for_channel(NETWORK, "Second")
+    store_channel(api.bench, key=ch1)
+    store_channel(api.bench, key=ch2)
+    hear(api.bench, packet_id=9970, channel="First", body="One")
+    hear(api.bench, packet_id=9971, channel="Second", body="Two")
+
+    listed = api.get("/conversations")
+    max_seq = listed["max_sequence"]
+    assert listed["unread_total"] == 2
+
+    # A new message arrives after the list was read.
+    api.bench.clock.advance(5)
+    hear(api.bench, packet_id=9972, channel="First", body="Three after load")
+    api.bench.project()
+    cursor_before = api.get("/snapshot")["messages_cursor"]
+
+    res = api.call("PUT", "/conversations/read", {"up_to_sequence": max_seq})
+    assert res.status_code == 200, res.text
+    assert res.json() == {"updated": 2, "read_sequence": max_seq}
+    api.bench.project()
+    assert api.get("/snapshot")["messages_cursor"] != cursor_before
+    # The message that arrived after max_seq remains unread.
+    assert api.get("/conversations")["unread_total"] == 1
+
+    # Repeating with an older sequence does nothing and never moves backward.
+    older = api.call("PUT", "/conversations/read", {"up_to_sequence": max_seq - 1})
+    assert older.status_code == 200 and older.json() == {"updated": 0, "read_sequence": 0}
+
+    # Unknown network_id returns 404.
+    unknown = api.call("PUT", "/conversations/read", {"network_id": "missing-net"})
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "network_not_found")
+
+    # Mark remaining unread without up_to_sequence.
+    final = api.call("PUT", "/conversations/read", {})
+    assert final.status_code == 200 and final.json()["updated"] == 1
+    assert api.get("/conversations")["unread_total"] == 0

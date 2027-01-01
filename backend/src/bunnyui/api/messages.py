@@ -6,10 +6,12 @@ from bunnyui.api.context import Context, idempotency_key, permissions_policy, po
 from bunnyui.api.schemas import Input
 from bunnyui.domain.auth import AuthError, Principal
 from bunnyui.domain.message_views import (
+    MAX_CONVERSATIONS,
     MAX_CURSOR_LENGTH,
     MAX_MESSAGE_PAGE,
     Conversation,
     ConversationList,
+    MarkAllReadResult,
     Message,
     MessageAnchor,
     MessagePage,
@@ -34,6 +36,11 @@ Name = Annotated[str, Field(min_length=1, max_length=120)]
 
 class ReadInput(Input):
     sequence: Annotated[int, Field(ge=0, lt=2**63)]
+
+
+class MarkAllReadInput(Input):
+    network_id: Annotated[str | None, Field(min_length=1, max_length=120)] = None
+    up_to_sequence: Annotated[int | None, Field(ge=0, lt=2**63)] = None
 
 
 class OpenConversationInput(Input):
@@ -74,8 +81,12 @@ def router(context: Context) -> APIRouter:
     also_reads = [Depends(reader)]
 
     @routes.get("/conversations", response_model=ConversationList, openapi_extra=policy(READ))
-    def conversations(principal: Annotated[Principal, Depends(reader)]) -> ConversationList:
-        return service(context).conversations(principal)
+    def conversations(
+        principal: Annotated[Principal, Depends(reader)],
+        before: Annotated[str | None, Query(max_length=MAX_CURSOR_LENGTH)] = None,
+        limit: Annotated[int, Query(ge=1, le=MAX_CONVERSATIONS)] = MAX_CONVERSATIONS,
+    ) -> ConversationList:
+        return service(context).conversations(principal, before=before, limit=limit)
 
     @routes.post(
         "/conversations",
@@ -141,6 +152,19 @@ def router(context: Context) -> APIRouter:
     ) -> Message:
         return service(context).send(
             principal, conversation_id, request_key=idempotency_key(request), **value.model_dump()
+        )
+
+    @routes.put(
+        "/conversations/read",
+        response_model=MarkAllReadResult,
+        openapi_extra=policy(READ),
+    )
+    def read_all(
+        value: MarkAllReadInput,
+        principal: Annotated[Principal, Depends(reader)],
+    ) -> MarkAllReadResult:
+        return service(context).read_all(
+            principal, network_id=value.network_id, up_to_sequence=value.up_to_sequence
         )
 
     @routes.put(

@@ -11,9 +11,11 @@ from uuid import uuid7
 
 from bunnyui.domain.command_routing import MAX_TEXT_BYTES
 from bunnyui.domain.message_views import (
+    MAX_CONVERSATIONS,
     CancelAuthority,
     Conversation,
     ConversationList,
+    MarkAllReadResult,
     Message,
     MessageAnchor,
     MessagePage,
@@ -42,9 +44,10 @@ from bunnyui.storage.message_ingestion import (
     lock_policy,
     native_id,
 )
-from bunnyui.storage.message_paging import message_page
+from bunnyui.storage.message_paging import list_conversations, message_page
 from bunnyui.storage.message_sending import message_route, message_senders
 from bunnyui.storage.message_tables import (
+    UNREAD,
     ConversationRow,
     MessageInputRow,
     MessagePolicyRow,
@@ -54,7 +57,6 @@ from bunnyui.storage.message_tables import (
 )
 from bunnyui.storage.message_views import (
     conversation_view,
-    list_conversations,
     message_views,
     policy_view,
 )
@@ -67,7 +69,7 @@ from bunnyui.storage.source_tables import (
 )
 from bunnyui.storage.sources import release_request
 from bunnyui.storage.summary_sharing import stop_sharing_schedules
-from sqlalchemy import ColumnElement, delete, func, select, true, update
+from sqlalchemy import ColumnElement, and_, delete, func, select, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -79,9 +81,11 @@ class PostgresMessageRepository:
     def __init__(self, database: Database, clock: Callable[[], datetime] = utc_now) -> None:
         self._database, self._clock = database, clock
 
-    def conversations(self, account: str) -> ConversationList:
+    def conversations(
+        self, account: str, *, before: str | None = None, limit: int = MAX_CONVERSATIONS
+    ) -> ConversationList:
         with self._database.session("REPEATABLE READ") as session:
-            return list_conversations(session, account)
+            return list_conversations(session, account, before=before, limit=limit)
 
     def conversation(self, conversation_id: str, account: str) -> Conversation:
         with self._database.session("REPEATABLE READ") as session:
@@ -146,6 +150,65 @@ class PostgresMessageRepository:
                 )
             ).one()
             return ReadPosition(conversation_id, position)
+
+    def read_all(
+        self,
+        account: str,
+        *,
+        network_id: str | None = None,
+        up_to_sequence: int | None = None,
+    ) -> MarkAllReadResult:
+        """Advance read positions monotonically for all unread conversations in scope."""
+        with self._database.session() as session:
+            if network_id is not None:
+                _network(session, network_id)
+            where_clauses: list[ColumnElement[bool]] = [
+                MessageRow.sequence > func.coalesce(MessageReadRow.sequence, 0),
+            ]
+            if network_id is not None:
+                where_clauses.append(MessageRow.network_id == network_id)
+            if up_to_sequence is not None:
+                where_clauses.append(MessageRow.sequence <= up_to_sequence)
+            targets = session.execute(
+                select(MessageRow.conversation_id, func.max(MessageRow.sequence))
+                .outerjoin(
+                    MessageReadRow,
+                    and_(
+                        MessageReadRow.conversation_id == MessageRow.conversation_id,
+                        MessageReadRow.account_id == account,
+                    ),
+                )
+                .where(UNREAD, *where_clauses)
+                .group_by(MessageRow.conversation_id)
+                .order_by(MessageRow.conversation_id)
+            ).all()
+            if not targets:
+                return MarkAllReadResult(updated=0, read_sequence=0)
+            values = [
+                {
+                    "account_id": account,
+                    "conversation_id": cid,
+                    "sequence": seq,
+                }
+                for cid, seq in targets
+            ]
+            statement = insert(MessageReadRow).values(values)
+            moved = list(
+                session.scalars(
+                    statement.on_conflict_do_update(
+                        index_elements=[
+                            MessageReadRow.account_id,
+                            MessageReadRow.conversation_id,
+                        ],
+                        set_={"sequence": statement.excluded.sequence},
+                        where=MessageReadRow.sequence < statement.excluded.sequence,
+                    ).returning(MessageReadRow.sequence)
+                )
+            )
+            if moved:
+                announce_messages(session)
+                return MarkAllReadResult(updated=len(moved), read_sequence=max(moved))
+            return MarkAllReadResult(updated=0, read_sequence=0)
 
     def open_direct(self, source_id: str, node_id: str, account: str) -> Conversation:
         """Return the conversation of a radio and a node, before its first message."""
