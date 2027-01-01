@@ -14,6 +14,7 @@ from bunnyui.storage.rule_engine import RuleEngine
 from bunnyui.storage.rule_tables import RuleRunRow, RuleSignalRow
 from sqlalchemy import select, text, update
 
+from backend.tests.messages.support import store_channel
 from backend.tests.rules.bench import (
     ACTOR,
     BROKER,
@@ -292,7 +293,8 @@ def test_a_flood_cannot_fill_the_pending_list(
 
 def test_message_text_exists_only_until_evaluation(bench: RuleBench) -> None:
     secret = "ping fictional-private-sentinel"
-    # Without a rule that reads text, admission stores nothing at all.
+    store_channel(bench, enabled=False)
+    # With channel saving off, only an interested rule needs the text.
     bench.observe(RADIO_A, text=secret)
     assert bench.stored_text() == 0
     bench.enable()
@@ -324,6 +326,7 @@ def test_an_invalid_reception_list_cannot_stall_later_signals(bench: RuleBench) 
 
 
 def test_a_rule_without_a_text_condition_stores_no_text(bench: RuleBench) -> None:
+    store_channel(bench, enabled=False)
     value = message_rule()
     value["conditions"]["items"] = []
     stored = bench.enable(value)

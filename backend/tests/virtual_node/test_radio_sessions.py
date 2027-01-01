@@ -281,10 +281,10 @@ def test_messages_travel_both_ways_and_their_text_rests_only_where_the_rule_allo
                 with Projector(database) as projector:
                     while projector.run_once():
                         pass
-                # The switch decides about direct messages, and the channel stores no text.
+                # Direct storage follows its switch. The channel saves both messages by default.
                 stored, kept = b.stored(without="message_text"), b.stored()
                 texts = (WORDS, "An answer", "Second")
-                assert [words in kept for words in texts] == [keep, False, False]
+                assert [words in kept for words in texts] == [keep, True, True]
                 records = repr(b.commands()) + repr(b.nodes.nodes())
                 for words in texts:
                     assert words not in stored and words not in caplog.text and words not in records
