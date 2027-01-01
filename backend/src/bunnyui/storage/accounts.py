@@ -254,6 +254,8 @@ def apply_accounts(connection: Connection, passwords: Mapping[Account, str] | No
             f"SCHEMA {schema}",
             f"ALL TABLES IN SCHEMA {schema}",
             f"ALL SEQUENCES IN SCHEMA {schema}",
+            # Only triggers use the functions, and a trigger needs no right to do that.
+            f"ALL FUNCTIONS IN SCHEMA {schema}",
         )
     ]
     statements += [
