@@ -15,12 +15,10 @@
 
   let {
     message,
-    canCancel: _canCancel = false,
     canceling = false,
     oncancel,
   }: {
     message: MessageReaction;
-    canCancel?: boolean;
     canceling?: boolean;
     oncancel: (commandId: string) => void;
   } = $props();

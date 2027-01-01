@@ -25,7 +25,6 @@ export interface SearchBridge {
 /** Per-thread permissions, sending info, and row actions shared by every row in a conversation. */
 export interface MessageContext {
   readonly canAct: boolean;
-  readonly canCancel: boolean;
   readonly canDelete: boolean;
   readonly sending?: boolean;
   readonly radioName?: string;

@@ -228,7 +228,6 @@
       answered={undefined}
       context={{
         canAct: true,
-        canCancel: false,
         canDelete: false,
         radioName: "Fictional radio",
       }}

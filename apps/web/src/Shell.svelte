@@ -39,6 +39,7 @@
   } from "./shared/navigation";
   import { withRetry } from "./shared/with-retry";
   import type { Identity, Snapshot } from "./shared/types";
+  import { createMessageChangeTracker } from "./shared/message-change";
   import { isUnauthorized, onWritten, request } from "./shared/api";
   import {
     CoalescedRefresh,
@@ -561,13 +562,14 @@
     if (canObserve) untrack(() => attention.update());
   });
 
-  let seenMessagesCursor: string | null | undefined;
-  let seenMessageRevision = untrack(() => messageRevision);
+  const messageChanges = createMessageChangeTracker(
+    untrack(() => messageRevision),
+  );
   $effect(() => {
     if (!canReadMessages) {
       unreadRefresh.reset();
       unreadMessages = 0;
-      seenMessagesCursor = undefined;
+      messageChanges.reset();
       return;
     }
     untrack(() => {
@@ -575,17 +577,8 @@
     });
   });
   $effect(() => {
-    const cursor = snapshot?.messages_cursor ?? null;
-    const revision = messageRevision;
-    const revisionChanged = revision !== seenMessageRevision;
-    const cursorChanged =
-      seenMessagesCursor !== undefined &&
-      cursor !== null &&
-      cursor !== seenMessagesCursor;
-    seenMessageRevision = revision;
-    if (cursor !== null) seenMessagesCursor = cursor;
     if (
-      (revisionChanged || cursorChanged) &&
+      messageChanges.check(snapshot?.messages_cursor, messageRevision) &&
       canReadMessages &&
       active &&
       route !== "messages"

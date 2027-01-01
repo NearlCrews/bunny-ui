@@ -361,7 +361,6 @@
   {/if}
   <MessageDelivery
     {message}
-    canCancel={context.canCancel}
     canceling={delivery
       ? (store?.isCanceling(delivery.command_id) ?? false)
       : false}

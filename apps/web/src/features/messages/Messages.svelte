@@ -6,6 +6,7 @@
     isUnauthorized,
   } from "../../shared/api";
   import { elementById, keepFocus } from "../../shared/focus";
+  import { createMessageChangeTracker } from "../../shared/message-change";
   import {
     type Conversation,
     type ConversationList as Conversations,
@@ -97,7 +98,7 @@
     priorityConflict: "abort",
     execute: async ({ signal }) => {
       try {
-        const next = await messagesApi.conversations(signal);
+        const next = await messagesApi.conversations(undefined, signal);
         if (signal.aborted || !canRead) return;
         await keepFocus(() => {
           const previous =
@@ -132,20 +133,15 @@
       onunread?.(0);
     }
   });
-  let lastMessagesCursor: string | null | undefined;
-  let lastMessageRevision = untrack(() => messageRevision);
+  const messageChanges = createMessageChangeTracker(
+    untrack(() => messageRevision),
+  );
   $effect(() => {
-    const cursor = snapshot?.messages_cursor ?? null;
-    const revision = messageRevision;
-    if (!canRead) return;
-    const revisionChanged = revision !== lastMessageRevision;
-    const cursorChanged =
-      lastMessagesCursor !== undefined &&
-      cursor !== null &&
-      cursor !== lastMessagesCursor;
-    lastMessageRevision = revision;
-    if (cursor !== null) lastMessagesCursor = cursor;
-    if (revisionChanged || cursorChanged)
+    const changed = messageChanges.check(
+      snapshot?.messages_cursor,
+      messageRevision,
+    );
+    if (canRead && changed)
       untrack(() => {
         if (list) refresh.requestBackground("all");
       });
@@ -444,7 +440,6 @@
             {canSend}
             {isAdmin}
             canTurnOn={isAdmin && permissions.includes("radio:command")}
-            canCancel={canSend || permissions.includes("radio:command")}
             place={several && selected
               ? `On ${networkName(selected.network_id)}, with ${
                   selected.nodes

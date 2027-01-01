@@ -54,21 +54,13 @@ const jobPath = (id: string): string =>
   `/decoding-jobs/${encodeURIComponent(id)}`;
 
 export const messagesApi = {
-  conversations: (
-    options?: ConversationListOptions | AbortSignal,
-    signal?: AbortSignal,
-  ) => {
-    const sig = options instanceof AbortSignal ? options : signal;
-    const query =
-      options && !(options instanceof AbortSignal) ? options : undefined;
+  conversations: (options?: ConversationListOptions, signal?: AbortSignal) => {
     const params = new URLSearchParams({
-      ...(query?.before ? { before: query.before } : {}),
-      ...(query?.limit ? { limit: String(query.limit) } : {}),
+      ...(options?.before ? { before: options.before } : {}),
+      ...(options?.limit ? { limit: String(options.limit) } : {}),
     });
     const suffix = params.size ? `?${params}` : "";
-    return request<ConversationList>(`/conversations${suffix}`, {
-      signal: sig,
-    });
+    return request<ConversationList>(`/conversations${suffix}`, { signal });
   },
   markAllRead: (input: MarkAllReadInput = {}) =>
     request<MarkAllReadResult>("/conversations/read", write("PUT", input)),

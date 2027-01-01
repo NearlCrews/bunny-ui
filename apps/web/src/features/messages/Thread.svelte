@@ -3,6 +3,7 @@
   import { isPermissionDenied } from "../../shared/api";
   import { elementById, keepFocus } from "../../shared/focus";
   import { pluralize } from "../../shared/format";
+  import { createMessageChangeTracker } from "../../shared/message-change";
   import type {
     Conversation,
     Message,
@@ -43,7 +44,6 @@
     messageRevision = 0,
     canSend,
     isAdmin,
-    canCancel,
     canTurnOn,
     place,
     scrollTops,
@@ -59,7 +59,6 @@
     messageRevision?: number;
     canSend: boolean;
     isAdmin: boolean;
-    canCancel: boolean;
     /** This person can end the pause of all sending. */
     canTurnOn: boolean;
     /** The network and the radio of this conversation, or nothing with only one. */
@@ -111,19 +110,11 @@
   $effect(() => {
     if (!isAdmin) removing = asking = null;
   });
-  let lastMessagesCursor: string | null | undefined;
-  let lastMessageRevision = untrack(() => messageRevision);
+  const messageChanges = createMessageChangeTracker(
+    untrack(() => messageRevision),
+  );
   $effect(() => {
-    const cursor = snapshot?.messages_cursor ?? null;
-    const revision = messageRevision;
-    const revisionChanged = revision !== lastMessageRevision;
-    const cursorChanged =
-      lastMessagesCursor !== undefined &&
-      cursor !== null &&
-      cursor !== lastMessagesCursor;
-    lastMessageRevision = revision;
-    if (cursor !== null) lastMessagesCursor = cursor;
-    if (revisionChanged || cursorChanged)
+    if (messageChanges.check(snapshot?.messages_cursor, messageRevision))
       untrack(() => store.refreshBackground());
   });
   const sendersKey = $derived.by(() => {
@@ -342,7 +333,6 @@
       now={clock.now}
       context={{
         canAct,
-        canCancel,
         canDelete: isAdmin,
         sending,
         radioName: radio?.name ?? "",

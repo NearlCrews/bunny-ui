@@ -279,7 +279,7 @@
             {/if}
           </div>
           <div class="message-who-actions">
-            {#if context.canCancel && item.delivery?.state === "waiting"}
+            {#if item.delivery?.can_cancel}
               <Button
                 variant="quiet"
                 pending={store?.isCanceling(item.delivery.command_id) ?? false}
