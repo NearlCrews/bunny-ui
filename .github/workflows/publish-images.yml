@@ -12,24 +12,47 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  names:
+    name: Select versioned image names
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      app: ${{ steps.names.outputs.app }}
+      publisher: ${{ steps.names.outputs.publisher }}
     steps:
       - name: Select versioned image names
+        id: names
         shell: bash
         run: |
-          if [[ "$GITHUB_REF_TYPE" != tag || "$GITHUB_REF_NAME" == latest || ! "$GITHUB_REF_NAME" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+          # The images for one processor add a suffix of up to 6 characters to the tag.
+          if [[ "$GITHUB_REF_TYPE" != tag || "$GITHUB_REF_NAME" == latest || ! "$GITHUB_REF_NAME" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,121}$ ]]; then
             printf '%s\n' 'Use a versioned release tag that is valid as a Docker tag.' >&2
             exit 1
           fi
           repository="${GITHUB_REPOSITORY,,}"
-          printf 'APP_IMAGE=ghcr.io/%s:%s\n' "$repository" "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
-          printf 'PUBLISHER_IMAGE=ghcr.io/%s-publisher:%s\n' "$repository" "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+          printf 'app=ghcr.io/%s:%s\n' "$repository" "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          printf 'publisher=ghcr.io/%s-publisher:%s\n' "$repository" "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
+  build:
+    name: Build and start the ${{ matrix.architecture }} images
+    needs: names
+    strategy:
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-24.04
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    env:
+      APP_IMAGE: ${{ needs.names.outputs.app }}-${{ matrix.architecture }}
+      PUBLISHER_IMAGE: ${{ needs.names.outputs.publisher }}-${{ matrix.architecture }}
+    steps:
       - name: Check out the release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,10 +67,33 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA"
             --label "org.opencontainers.image.version=$GITHUB_REF_NAME"
           )
-          docker build --platform linux/amd64 "${labels[@]}" --tag "$APP_IMAGE" --file deploy/Dockerfile .
-          docker build --platform linux/amd64 "${labels[@]}" --tag "$PUBLISHER_IMAGE" publisher
+          docker build "${labels[@]}" --tag "$APP_IMAGE" --file deploy/Dockerfile .
+          docker build "${labels[@]}" --tag "$PUBLISHER_IMAGE" publisher
 
-      - name: Push both images to GitHub Container Registry
+      - name: Push the images for this processor, and start them with the installer
+        shell: bash
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s\n' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          docker push "$APP_IMAGE"
+          docker push "$PUBLISHER_IMAGE"
+          BUNNY_UI_IMAGE="$APP_IMAGE" ./deploy/test_start.sh --usb
+
+  publish:
+    name: Publish one tag for both processors
+    needs: [names, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      APP_IMAGE: ${{ needs.names.outputs.app }}
+      PUBLISHER_IMAGE: ${{ needs.names.outputs.publisher }}
+    steps:
+      - name: Join the images in GitHub Container Registry
         shell: bash
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -55,11 +101,14 @@ jobs:
           printf '%s\n' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
           printf '### Published release images\n\n' >> "$GITHUB_STEP_SUMMARY"
-          docker push "$APP_IMAGE"
-          printf -- '- %s\n' "$APP_IMAGE" >> "$GITHUB_STEP_SUMMARY"
-          docker push "$PUBLISHER_IMAGE"
-          printf -- '- %s\n' "$PUBLISHER_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          for image in "$APP_IMAGE" "$PUBLISHER_IMAGE"; do
+            docker buildx imagetools create --tag "$image" "$image-amd64" "$image-arm64"
+            docker buildx imagetools inspect --raw "$image" |
+              jq --exit-status '[.manifests[].platform.architecture] | index("amd64") != null and index("arm64") != null'
+            printf -- '- %s (amd64 and arm64)\n' "$image" >> "$GITHUB_STEP_SUMMARY"
+          done
 
+  # A check that a release must pass before people get it belongs between these two jobs.
   latest:
     name: Tag the current stable release as latest
     needs: publish
@@ -78,27 +127,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Each release moves these tags only in its own run, after its own checks.
           release_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          if [[ "$release_tag" == latest || ! "$release_tag" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
-            printf '%s\n' 'The latest GitHub release needs a versioned Docker tag.' >&2
-            exit 1
+          if [[ "$release_tag" != "$GITHUB_REF_NAME" ]]; then
+            printf 'The current stable release is %s, so this run leaves the latest tags alone.\n' "$release_tag"
+            exit 0
           fi
 
           repository="ghcr.io/${GITHUB_REPOSITORY,,}"
           images=("$repository" "${repository}-publisher")
           printf '%s\n' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
-
-          # GitHub can select a newer stable release while these images build.
-          for image in "${images[@]}"; do
-            if ! docker buildx imagetools inspect "$image:$release_tag" >/dev/null; then
-              if [[ "$release_tag" == "$GITHUB_REF_NAME" ]]; then
-                exit 1
-              fi
-              printf 'Waiting for the current stable release %s to publish both images.\n' "$release_tag"
-              exit 0
-            fi
-          done
 
           printf '### Latest stable images (%s)\n\n' "$release_tag" >> "$GITHUB_STEP_SUMMARY"
           for image in "${images[@]}"; do

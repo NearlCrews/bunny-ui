@@ -1,33 +1,51 @@
 {
-  "verified_on": "2026-12-23",
-  "platform": "linux/amd64",
+  "verified_on": "2027-01-01",
+  "platforms": [
+    "linux/amd64",
+    "linux/arm64"
+  ],
   "python": {
     "version": "3.14.11-slim-trixie",
-    "image": "docker.io/library/python@sha256:8548aabd3961a19911cca28aabb3791b9301a018a99af27e5105b49db1b15b12",
-    "index_digest": "sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0",
+    "image": "docker.io/library/python@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0",
+    "manifests": {
+      "linux/amd64": "sha256:8548aabd3961a19911cca28aabb3791b9301a018a99af27e5105b49db1b15b12",
+      "linux/arm64": "sha256:078a9749779e596fb8de1df43eec3501f730393f537766141fddf557b376d179"
+    },
     "source_revision": "9992a90f27bad0eb30bbcacb184aecd202fcb699"
   },
   "node": {
     "version": "26.15.1-bookworm-slim",
-    "image": "docker.io/library/node@sha256:4efb752c7d33702f7c9411ee09342c53b41dacc97fa06620593b20c33521bc7c",
-    "index_digest": "sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214",
+    "image": "docker.io/library/node@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214",
+    "manifests": {
+      "linux/amd64": "sha256:4efb752c7d33702f7c9411ee09342c53b41dacc97fa06620593b20c33521bc7c",
+      "linux/arm64": "sha256:d1aff197736cf157bfd9c3a3a652e2d6b96e1c2bb00f4294343db14884f266ed"
+    },
     "source_revision": "e823c16ffcba56a3f9c8600f565803722f9283a1"
   },
   "go": {
     "version": "1.27.5-trixie",
-    "image": "docker.io/library/golang@sha256:187ee4553ae5186379f8d809ee20c9d2936de4d3054a5deedc189ec6128be5f2",
-    "index_digest": "sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50",
+    "image": "docker.io/library/golang@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50",
+    "manifests": {
+      "linux/amd64": "sha256:187ee4553ae5186379f8d809ee20c9d2936de4d3054a5deedc189ec6128be5f2",
+      "linux/arm64": "sha256:18472be64fa41bf765d64a23f6e4098f52cc60f10bfb9e17fd217a08010a58ae"
+    },
     "source_revision": "6a281cfd65917e30ce60ab1398cf98e1e661c124"
   },
   "postgres": {
     "version": "19.0-trixie",
-    "image": "docker.io/library/postgres@sha256:d455254c50c665d80688ad9e17f061fcb1ce9c317a213ef8a3816022f10efd81",
-    "index_digest": "sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8",
+    "image": "docker.io/library/postgres@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8",
+    "manifests": {
+      "linux/amd64": "sha256:d455254c50c665d80688ad9e17f061fcb1ce9c317a213ef8a3816022f10efd81",
+      "linux/arm64": "sha256:d6722b8662a98955c4eb365a393854d23568af3b2fc2d7ebfbbaaceddb013f12"
+    },
     "source_revision": "5f4fd2610c1a678ef1bc7ec2962e39f32d895387"
   },
   "uv": {
     "version": "0.14.0",
-    "image": "ghcr.io/astral-sh/uv@sha256:5e83ebcb04b0fe28e3107164df56ad3aac19530f4bc9cb95a60ab5ccf82a929e",
-    "index_digest": "sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f"
+    "image": "ghcr.io/astral-sh/uv@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f",
+    "manifests": {
+      "linux/amd64": "sha256:5e83ebcb04b0fe28e3107164df56ad3aac19530f4bc9cb95a60ab5ccf82a929e",
+      "linux/arm64": "sha256:87b9e2ccf4ce89f36c3f9496cfb3e35aebc42d7900b720a87b577fd5449ca048"
+    }
   }
 }
