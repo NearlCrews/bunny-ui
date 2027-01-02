@@ -112,11 +112,15 @@
           : ""}
   </p>
   {#if !searching && found.length && !others}
-    <Button onclick={() => {
+    <Button
+      onclick={() => {
         others = true;
         // The button that had the focus is gone.
         void restoreFocusToHeading();
-      }}>Connect something else</Button>
+      }}
+    >
+      Connect something else
+    </Button>
   {:else if !searching}
     <ul class="link-rows" aria-label="Ways to connect">
       {#each Object.entries(WAYS) as [way, words] (way)}

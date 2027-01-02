@@ -109,7 +109,11 @@
   {#if weather.sites.length || enabled}
     <label class="ui-switch">
       <strong>Get the weather</strong>
-      <ServerSwitch checked={enabled} busy={change.working === "enable"} onchange={turn} />
+      <ServerSwitch
+        checked={enabled}
+        busy={change.working === "enable"}
+        onchange={turn}
+      />
     </label>
   {/if}
   {#if weather.paused}<Notice title="Weather is paused">

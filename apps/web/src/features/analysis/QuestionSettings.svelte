@@ -55,7 +55,11 @@
             : `${money(view.spent.month ?? 0)} of ${money(settings.budgets?.month ?? 0)} used this month.`}
         </span>
       </span>
-      <ServerSwitch checked={settings.enabled ?? false} busy={change.working === "enable"} onchange={turn} />
+      <ServerSwitch
+        checked={settings.enabled ?? false}
+        busy={change.working === "enable"}
+        onchange={turn}
+      />
     </label>
   {/if}
   {#if key.problem}<p class="field-error">{key.problem}</p>{/if}

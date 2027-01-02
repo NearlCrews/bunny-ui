@@ -134,7 +134,12 @@
   <strong>
     {item.kind === "server" ? "Listen to this server" : "Use this radio"}
   </strong>
-  <ServerSwitch checked={enabled} busy={working} describedby={item.kind === "meshtastic" ? "source-switch-hint" : undefined} onchange={turn} />
+  <ServerSwitch
+    checked={enabled}
+    busy={working}
+    describedby={item.kind === "meshtastic" ? "source-switch-hint" : undefined}
+    onchange={turn}
+  />
 </label>
 {#if item.kind === "meshtastic"}<p class="field-hint" id="source-switch-hint">
     When this is off, BunnyUI does not hear or send with it, and phone apps

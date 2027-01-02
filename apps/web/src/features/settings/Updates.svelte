@@ -226,7 +226,12 @@
     <section class="page-column">
       <label class="ui-switch">
         <strong>Look for new versions</strong>
-        <ServerSwitch checked={updates.check_enabled} busy={working} describedby="update-check" onchange={(on) => save({ check_enabled: on })} />
+        <ServerSwitch
+          checked={updates.check_enabled}
+          busy={working}
+          describedby="update-check"
+          onchange={(on) => save({ check_enabled: on })}
+        />
       </label>
       <p class="metadata" id="update-check">
         BunnyUI then asks GitHub for the list of versions, at most every 6
