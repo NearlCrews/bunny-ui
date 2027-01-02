@@ -712,7 +712,7 @@ running_services() {
 
 # Stop everything that can use the database. Services of a newer version count too, so this
 # does not ask the Compose files.
-stop_all() {
+stop_running() {
     local list container service others=()
     list=$(docker ps --no-trunc --filter "label=com.docker.compose.project=$BUNNY_UI_PROJECT" \
         --format '{{.ID}} {{.Label "com.docker.compose.service"}}') || return 1
@@ -723,6 +723,10 @@ stop_all() {
         docker stop -t 35 "${others[@]}" > /dev/null || return 1
     fi
     remove_jobs
+}
+# A job that ends at this moment can be gone before Docker stops or removes it. Then try once more.
+stop_all() {
+    stop_running 2> /dev/null || { sleep 5 && stop_running; }
 }
 
 # The server can still work on the last statement of a program that is gone.
