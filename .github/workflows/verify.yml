@@ -81,25 +81,11 @@ jobs:
         run: npm run verify:foundation
 
   update-release:
-    name: Update the present release (${{ matrix.name }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { part: returns, name: failed and killed updates }
-          - { part: radios, name: radios that do not start }
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # The update goes forward from the commit of the present release.
-          persist-credentials: false
-
-      # This makes its own registry, releases, and installation, and removes them.
-      - name: Update, fail, return, and compare all data
-        run: ./deploy/test_update.sh ${{ matrix.part }}
+    name: Update the present release
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/update-release.yml
 
   # Each part makes its own registry, releases, and installation, and removes them.
   update:

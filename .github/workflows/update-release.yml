@@ -1,0 +1,55 @@
+name: Update the present release
+
+# Nobody gets a release that the present one cannot update to, or that loses data on the way.
+on:
+  workflow_call:
+    inputs:
+      app-image:
+        description: The app image of a release. Without the two images, this builds the source.
+        type: string
+        default: ""
+      publisher-image:
+        description: The publisher image of the same release
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: Update the present release (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: returns, name: failed and killed updates }
+          - { part: radios, name: radios that do not start }
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The update goes forward from the commit of the present release.
+          persist-credentials: false
+
+      # This makes its own registry, releases, and installation, and removes them.
+      - name: Update, fail, return, and compare all data
+        shell: bash
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+          PART: ${{ matrix.part }}
+          APP_IMAGE: ${{ inputs.app-image }}
+          PUBLISHER_IMAGE: ${{ inputs.publisher-image }}
+        run: |
+          images=()
+          if [[ -n $APP_IMAGE ]]; then
+            images=("$APP_IMAGE" "$PUBLISHER_IMAGE")
+            printf '%s\n' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+            trap 'docker logout ghcr.io' EXIT
+          fi
+          ./deploy/test_update.sh "$PART" "${images[@]}"

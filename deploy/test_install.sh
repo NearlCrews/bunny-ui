@@ -112,7 +112,15 @@ for line in 'BUNNY_UI_APP_PORT=$(touch executed)' 'BUNNY_UI_APP_PORT=4190; touch
     refused "Line 2 of $state/settings" "$installer" config --quiet
 done
 rm "$state/settings"
-BUNNY_UI_APP_PORT=zero refused 'The value of BUNNY_UI_APP_PORT' "$installer" config --quiet
+for value in zero 65536 99999; do
+    BUNNY_UI_APP_PORT=$value refused 'The value of BUNNY_UI_APP_PORT' "$installer" config --quiet
+done
+[[ $(BUNNY_UI_APP_PORT=65535 setting NONE) == 'None 127.0.0.1 65535' ]]
+# The connectors accept no other form, and they start after the point from which nothing returns.
+for value in Key a:b -a a- "$(printf 'a%.0s' {1..65})"; do
+    BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID=$value refused 'The value of BUNNY_UI_OBSERVATION' "$installer" config --quiet
+done
+BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID=$(printf 'a%.0s' {1..64}) "$installer" config --quiet
 if [[ -e executed || -e $state/executed ]]; then exit 1; fi
 
 # The installed version stays until another one is asked for.
@@ -130,9 +138,45 @@ echo 'app=latest' > "$state/installed"
 refused "Line 1 of $state/installed" "$installer" config --quiet
 rm "$state/installed"
 
-# CI runs every part of the real test.
+# Two small functions of the installer, on their own.
+eval "$(sed -n '/^is_newer() /,/^}/p; /^repository() /,/^}/p' "$installer")"
+is_newer v0.9.10 v0.9.9
+is_newer v1.2.0 v1.2.0-rc1
+is_newer v1.2.1 v1.2.0-rc1
+if is_newer v0.9.9 v0.9.10 || is_newer v1.2.0 v1.2.0 || is_newer v1.1.9 v1.2.0-rc1; then exit 1; fi
+for name in registry.example:5000/mesh/app{,:1.2,@"$digest",:1.2@"$digest"}; do
+    [[ $(repository "$name") == registry.example:5000/mesh/app ]]
+done
+
+# The files of a new version are tried in a directory that never stays.
+eval "$(sed -n '/^check_new_installer() /,/^}/p' "$installer")"
+mkdir -p "$state/new-files/deploy"
+for command in 'echo image' 'exit 1'; do
+    echo "$command" > "$state/new-files/deploy/compose.sh"
+    # shellcheck disable=SC2034,SC2317,SC2329 # The function of the installer uses these.
+    said=$(
+        again=(env bash compose.sh) new_app=app new_publisher=''
+        repo() { tar --create --directory "$state/new-files" deploy; }
+        docker() { echo "got ${!#}"; }
+        name_full_disk() { [[ -d $state/update.files ]] && echo 'Full. '; }
+        fail() { echo "$1"; exit 1; }
+        check_new_installer HEAD
+    ) || [[ $command == 'exit 1' && $said == 'Full. The files of the new version do not work here.'* ]]
+    [[ ! -e $state/update.files ]]
+done
+
+# CI runs every part of the real tests, and a release waits for those of the update.
+workflows=$(dirname -- "$0")/../.github/workflows
 parts=$(sed -n 's/^parts=(\(.*\))$/\1/p' "$(dirname -- "$0")/test_restore.sh")
-[[ -n $parts ]] && grep -Fq "part: [${parts// /, }]" "$(dirname -- "$0")/../.github/workflows/verify.yml"
+[[ -n $parts ]]
+grep -Fq "part: [${parts// /, }]" "$workflows/verify.yml"
+parts=$(sed -n 's/.*part =~ ^(\(.*\)|all).*/\1/p' "$(dirname -- "$0")/test_update.sh")
+[[ -n $parts ]]
+for part in ${parts//|/ }; do grep -Fq "{ part: $part, " "$workflows/update-release.yml"; done
+for file in verify publish-images; do
+    grep -Fxq '    uses: ./.github/workflows/update-release.yml' "$workflows/$file.yml"
+done
+grep -Eq '^    needs: \[.*\bupdate\b.*\]$' "$workflows/publish-images.yml"
 
 # A command inside <<< can fail without a word, and its empty answer would look like a true one.
 if grep -nE '<<< "\$\((docker|query|"\$\{compose)' "$installer"; then exit 1; fi
@@ -160,7 +204,7 @@ echo 'phones=192.168.1.20' > "$state/settings"
 [[ $(BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS=0.0.0.0 phone_port) == '192.168.1.20 4403' ]]
 [[ $(BUNNY_UI_VIRTUAL_NODE_PORT=4405 phone_port) == '192.168.1.20 4405' ]]
 rm "$state/settings"
-for address in 0.0.0.0 127.0.0.1 203.0.113.7 172.32.0.1 192.168.1 phone; do
+for address in 0.0.0.0 127.0.0.1 203.0.113.7 172.32.0.1 192.168.1 192.168.1.999 192.168.01.20 10.256.0.1 phone; do
     refused "$address is not an address of a home network" "$installer" up --phones "$address"
 done
 refused 'for example: up --phones ' "$installer" up --phones
@@ -200,9 +244,12 @@ case "$1" in
     volume) ;;
     run)
         echo "$*" >> "$PULLS"
-        [[ $* == *'import bunnyui.runtime.phone_port' && -z ${OLD_IMAGE:-} ]]
+        [[ $* == *'import bunnyui.runtime.phone_port' ]] && exit "${PHONE_PROBE:-0}"
+        exit 1
         ;;
-    image) if [[ ${*: -1} == "$FOREIGN" ]]; then echo "$FOREIGN_ARCH"; else echo "$ENGINE"; fi ;;
+    image)
+        [[ -z $MISSING || ${*: -1} != "$MISSING" ]] || exit 1
+        if [[ ${*: -1} == "$FOREIGN" ]]; then echo "$FOREIGN_ARCH"; else echo "$ENGINE"; fi ;;
     compose)
         # The installer first looks for the plugin, and for an app that has the port already.
         case "$*" in 'compose version' | *' ps --quiet app') exit ;; esac
@@ -257,12 +304,20 @@ case "$*" in
     image*Architecture*) echo amd64 ;;
     image*) echo sha256:0000000000000000000000000000000000000000000000000000000000000000 ;;
     run*--entrypoint\ python\ [!-]*' -c '*from\ alembic*)
+        [[ $HAS != *no-probe* ]] || exit 125
         [[ $HAS == *old* ]] || echo 20270101_36 ;;
     run*) mkdir -p "$BUNNY_UI_STATE_DIR/secrets"
         echo false > "$BUNNY_UI_STATE_DIR/secrets/fixture_mode"
         echo made-up_Token > "$BUNNY_UI_STATE_DIR/secrets/setup_token" ;;
     *'ps --quiet app') [[ $HAS != *running* ]] || echo 0123456789ab ;;
     'ps --all --quiet'*finder) [[ $HAS != *finder* ]] || echo ba9876543210 ;;
+    'ps --all --quiet'*service=connectors*) [[ $HAS != *older* ]] || echo c0c0c0c0c0c0 ;;
+    inspect*Config.Env*) printf '%s\n' "$OLDER" ;;
+    inspect*State.Status*)
+        echo '00000000000d database 0 2026-01-01T00:00:00Z running healthy'
+        # The app is there at every first look, and gone at the second one.
+        [[ $HAS == *vanishes* ]] && (( $(grep -c '^inspect.*State.Status' "$CALLS") % 2 == 0 )) ||
+            echo '0123456789ab app 0 2026-01-01T00:00:00Z running healthy' ;;
     inspect*) echo '0123456789ab app 0 2026-01-01T00:00:00Z running healthy' ;;
     *' web-name'*)
         # The installer holds no lock while it waits, and the input of the command stays open.
@@ -272,6 +327,11 @@ case "$*" in
         [[ $HAS != *changed-on-page* ]] || exit 3
         [[ $HAS != *no-approval* ]] && echo https://bunnyui.fictional.ts.net ;;
     compose*'FROM auth_owner'*) if [[ $HAS == *owner* ]]; then echo 1; else echo 0; fi ;;
+    *'pg_restore --schema=public --data-only'*)
+        printf 'COPY public.alembic_version (version_num) FROM stdin;\n20270101_36\n'
+        [[ $HAS != *broken-dump* ]] ;;
+    compose*'SELECT to_regclass'*alembic*) [[ $HAS != *data* ]] || echo alembic_version ;;
+    compose*'SELECT version_num'*) echo 20270101_36 ;;
     compose*' up '*database) ;;
     compose*' up '*) [[ $HAS != *no-start* ]] ;;
 esac
@@ -283,11 +343,14 @@ EOT
 chmod +x "$state/first"/*
 calls="$state/calls"
 first() { # HAS OPTION...
+    first_command "$1" up "${@:2}"
+}
+first_command() { # HAS COMMAND...
     local has=$1
     shift
     : > "$calls"
     HAS=$has CALLS="$calls" SOCKET=${socket:-/nonexistent} PATH="$state/first:$PATH" \
-        DOCKER_CONTEXT='' DOCKER_HOST='' BUNNY_UI_STATE_DIR="$new" BUNNY_UI_IMAGE=${image-$app} "$installer" up "$@"
+        DOCKER_CONTEXT='' DOCKER_HOST='' BUNNY_UI_STATE_DIR="$new" BUNNY_UI_IMAGE=${image-$app} "$installer" "$@"
 }
 new="$state/new"
 before_download() { # MESSAGE HAS OPTION...
@@ -310,15 +373,25 @@ refused 'Docker is not installed. See https://docs.docker.com/' env PATH="$state
 if [[ -e $new ]]; then exit 1; fi
 
 # A port of another program is named before the download. The port of this installation is not.
-python3 - "$port" "$state/listens" <<'EOT' &
+high=$(python3 -c '
+import socket
+for port in range(65535, 65525, -1):
+    try: socket.create_server(("127.0.0.1", port)).close()
+    except OSError: continue
+    print(port)
+    break
+')
+python3 - "$state/listens" "$port" "$high" <<'EOT' &
 import pathlib, socket, sys, time
-server = socket.create_server(("127.0.0.1", int(sys.argv[1])))
-pathlib.Path(sys.argv[2]).touch()
+servers = [socket.create_server(("127.0.0.1", int(port))) for port in sys.argv[2:]]
+pathlib.Path(sys.argv[1]).touch()
 time.sleep(60)
 EOT
 listener=$!
-until [[ -e $state/listens ]]; do sleep 0.1; done
+for _ in {1..100}; do [[ ! -e $state/listens ]] || break; sleep 0.1; done
+[[ -e $state/listens ]]
 before_download "Port $port is taken. Run: BUNNY_UI_APP_PORT=$((port + 10)) " ''
+BUNNY_UI_APP_PORT=$high before_download "Port $high is taken. Run: BUNNY_UI_APP_PORT=$((high - 10)) " ''
 refused 'not get' first 'running no-download'
 kill "$listener"
 wait "$listener" || true
@@ -353,6 +426,13 @@ if [[ -S /run/dbus/system_bus_socket && -n $(ls -A /sys/class/bluetooth 2>/dev/n
 elif grep -Fq "$bluetooth_line" "$state/said"; then
     exit 1
 fi
+# The output of an update, of the start inside it, and of the update button goes to a log.
+for log in BUNNY_UI_UPDATE_RUN=1 BUNNY_UI_UPDATE_RUN= BUNNY_UI_BUTTON_RUN=true; do
+    (export "${log?}"; first '' > "$state/said" 2>&1)
+    grep -Fxq 'BunnyUI is ready at https://mesh.example.net/' "$state/said"
+    grep -Fq './deploy/compose.sh setup-token' "$state/said"
+    if grep -Fq made-up_Token "$state/said"; then exit 1; fi
+done
 rm -rf -- "$new"
 # An earlier installation gets no new right without a request, and no hint.
 mkdir -m 700 "$new"
@@ -362,6 +442,33 @@ first owner > "$state/said"
 if [[ -e $new/finder ]] || grep -Eq 'group|Bluetooth' "$state/said"; then exit 1; fi
 rm -rf -- "$new"
 refused 'up --no-usb' first no-start
+# An app that is gone at the second look does not keep running, even if all others do.
+refused 'BunnyUI did not start' first vanishes
+rm -rf -- "$new"
+
+# A backup that a restore refuses is none.
+first '' > /dev/null 2>&1
+mkdir "$state/saved"
+HOME=$state/saved refused 'The database is empty, so there is nothing to save. First run: ' first_command '' backup
+HOME=$state/saved refused 'The backup failed.' first_command 'data broken-dump' backup
+[[ -z $(ls "$state/saved") ]]
+HOME=$state/saved first_command data backup > /dev/null
+[[ -n $(ls "$state/saved") ]]
+rm -rf -- "$new"
+
+# An earlier installer saved no settings. Only a value that is the default of its own name is left out.
+for key in 4180 observation-v1; do
+    mkdir -m 700 "$new"
+    mkdir "$new/secrets"
+    echo false > "$new/secrets/fixture_mode"
+    OLDER=BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID=$key first 'owner older' > /dev/null
+    if [[ $key == 4180 ]]; then
+        grep -Fxq "BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID=$key" "$new/settings"
+    elif grep -q KEY_ID "$new/settings"; then
+        exit 1
+    fi
+    rm -rf -- "$new"
+done
 
 # The option gives the page an address in Tailscale, and an earlier installation its publisher.
 first '' --tailscale --no-usb > "$state/said" 2>"$state/error"
@@ -392,6 +499,8 @@ first owner > /dev/null
 if grep -Fq web-name "$calls"; then exit 1; fi
 rm -rf -- "$new/publisher"
 refused 'The installed version cannot do this yet' first 'old owner' --tailscale
+if [[ -e $new/publisher ]] || grep -Eq ' up |web-name' "$calls"; then exit 1; fi
+refused 'The BunnyUI image does not work on this computer' first 'no-probe owner' --tailscale
 if [[ -e $new/publisher ]] || grep -Eq ' up |web-name' "$calls"; then exit 1; fi
 # What was interrupted comes first, because it can return to an old version.
 for stage in 1 2 3; do
@@ -444,7 +553,7 @@ printf 'app=registry.example/app@%s\n' "$digest" > "$phone/state/installed"
 # Start with these addresses, and stop at the first use of Compose.
 with_addresses() { # ADDRESSES COMMAND...
     : > "$state/pulls"
-    if ADDRESSES=$1 ENGINE=amd64 MISSING='' FOREIGN='' PULLS="$state/pulls" PATH="$state/bin:$PATH" DOCKER_CONTEXT='' \
+    if ADDRESSES=$1 ENGINE=amd64 MISSING=${missing:-} FOREIGN='' PULLS="$state/pulls" PATH="$state/bin:$PATH" DOCKER_CONTEXT='' \
         DOCKER_HOST='' BUNNY_UI_STATE_DIR="$phone/state" "$phone/checkout/deploy/compose.sh" "${@:2}" > "$state/error" 2>&1; then exit 1; fi
 }
 opens() { grep -q '^compose .*compose.install-phones.yaml' "$state/pulls"; }
@@ -476,12 +585,19 @@ with_addresses '' up --phones 192.168.1.21
 opens
 # An image without the program for phones starts without them.
 for command in up update; do
-    OLD_IMAGE=1 with_addresses '127.0.0.1 192.168.1.20' "$command"
+    PHONE_PROBE=1 with_addresses '127.0.0.1 192.168.1.20' "$command"
     starts_without_phones
 done
-OLD_IMAGE=1 with_addresses '127.0.0.1 192.168.1.21' up --phones 192.168.1.21
-grep -Fq 'too old for --phones. Nothing has changed.' "$state/error"
+PHONE_PROBE=1 with_addresses '127.0.0.1 192.168.1.21' up --phones 192.168.1.21
+grep -Fq 'too old for --phones, so phones stay off.' "$state/error"
 if grep -q '^compose ' "$state/pulls"; then exit 1; fi
+# A container that could not run says nothing about the version.
+PHONE_PROBE=125 with_addresses '127.0.0.1 192.168.1.20' up
+starts_without_phones
+grep -Fq 'BunnyUI could not check whether this version is ready for phones' "$state/error"
+PHONE_PROBE=125 with_addresses '127.0.0.1 192.168.1.21' up --phones 192.168.1.21
+grep -Fq 'The BunnyUI image does not work on this computer, so phones stay off.' "$state/error"
+if grep -Fq 'too old' "$state/error" || grep -q '^compose ' "$state/pulls"; then exit 1; fi
 
 # Notes of an update that are damaged, or from a newer installer, always name a way to go on.
 notes=$phone/state/update
@@ -521,8 +637,13 @@ grep -Fq "run: $way $phone/elsewhere" "$state/error"
 # Without the note of the last backup, the newest complete one counts.
 for last in "$phone/missing" "$HOME/bunny-ui-backup.cut" ''; do
     printf %s "$last" > "$phone/state/last-backup"
-    refused_notes "run: $way $HOME/bunny-ui-backup.newer"
+    refused_notes "can be from another installation, and would replace your data. Only if you know that it is from this one, and to return to the version and the data in it, run: $way $HOME/bunny-ui-backup.newer"
+    if grep -Fq 'of the last backup' "$state/error"; then exit 1; fi
 done
+# This one does not say which version made it.
+: > "$HOME/bunny-ui-backup.newer/version"
+refused_notes "to return to the data in it, run: $way $HOME/bunny-ui-backup.newer/database.dump"
+make_dump "$HOME/bunny-ui-backup.newer" 2026-01-02
 # A restore goes on, and names the files that are not as in the release.
 echo '# Changed' >> "$phone/checkout/deploy/compose.yaml"
 with_addresses '127.0.0.1 192.168.1.20' restore "$HOME/bunny-ui-backup.newer"
@@ -542,3 +663,69 @@ if grep -Fq damaged "$state/error" || grep -q '^compose ' "$state/pulls"; then e
 printf '%s\n' "$whole" > "$notes"
 with_addresses '127.0.0.1 192.168.1.20' up
 grep -q '^compose ' "$state/pulls"
+rm "$notes"
+
+# After the services started, a version that is gone from the registry leaves only the backup.
+newest=registry.example/app@sha256:$(printf '%064d' 7)
+printf 'format=1\nstage=3\napp=%s\nbackup=%s\n' "$newest" "$phone/elsewhere" > "$notes"
+missing=$newest with_addresses '' up
+grep -Fq "Docker could not get $newest" "$state/error"
+grep -Fq "To return to the version and the data from before the update, run: $way $phone/elsewhere" "$state/error"
+rm "$notes"
+
+# A return that was cut off while the services started ends before an update looks for anything.
+echo returned > "$phone/state/stopped"
+with_addresses '' update
+grep -Fq 'The version from before did not start, so BunnyUI did not look for a new one.' "$state/error"
+if grep -q ':latest' "$state/pulls"; then exit 1; fi
+rm "$phone/state/stopped"
+
+# Git uses no folder of another account.
+GIT_TEST_ASSUME_DIFFERENT_OWNER=1 with_addresses '' update
+grep -Fq "The folder $phone/checkout belongs to another account, so Git does not use it. Nothing has changed." "$state/error"
+
+# Only one installation at a time moves the files that two of them share, also when it goes on
+# with a return. Without a note of the return, the files stay, because the installer from before
+# would try the new version again. What Git leaves running gets no lock.
+here=$(git -C "$phone/checkout" rev-parse HEAD)
+echo newer > "$phone/checkout/deploy/newer"
+git -C "$phone/checkout" add --all
+git -C "$phone/checkout" -c user.name=Test -c user.email=test@example.invalid commit --quiet --message newer
+returning() {
+    printf 'format=1\nstage=2\napp=%s\nfrom=%s\ncommit=%s\n' "$newest" "$here" "$(git -C "$phone/checkout" rev-parse HEAD)" > "$notes"
+}
+returning
+exec 7>"$phone/checkout/.git/bunny-ui.lock"
+flock 7
+with_addresses '' up
+exec 7>&-
+grep -Fq 'Another installation updates these files now.' "$state/error"
+[[ -e $phone/checkout/deploy/newer ]]
+cat > "$state/bin/mv" <<EOT
+#!/usr/bin/env bash
+[[ \${!#} != "$notes" ]] || exit 1
+exec $(type -P mv) "\$@"
+EOT
+cat > "$state/bin/git" <<EOT
+#!/usr/bin/env bash
+if [[ /proc/self/fd/8 -ef "$phone/checkout/.git/bunny-ui.lock" || /proc/self/fd/9 -ef "$phone/state/install.lock" ]]; then
+    echo "\$*" >> "$state/leaks"
+fi
+exec $(type -P git) "\$@"
+EOT
+chmod +x "$state/bin/mv" "$state/bin/git"
+with_addresses '' up
+[[ -e $phone/checkout/deploy/newer ]]
+grep -Fq 'The files stay new.' "$state/error"
+rm "$state/bin/mv"
+with_addresses '' up
+[[ ! -e $phone/checkout/deploy/newer ]]
+[[ ! -e $state/leaks ]] || { cat "$state/leaks" >&2; exit 1; }
+rm "$notes"
+
+# The command for a local build works in a folder with spaces, too.
+cp -R "$phone/checkout" "$phone/my files"
+echo "app=$digest" > "$phone/state/installed"
+if ADDRESSES='' ENGINE=amd64 MISSING='' FOREIGN='' PULLS="$state/pulls" PATH="$state/bin:$PATH" DOCKER_CONTEXT='' DOCKER_HOST='' \
+    BUNNY_UI_STATE_DIR="$phone/state" "$phone/my files/deploy/compose.sh" update > "$state/error" 2>&1; then exit 1; fi
+grep -Fq "run: git -C $phone/my\\ files pull && " "$state/error"

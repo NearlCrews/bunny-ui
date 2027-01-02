@@ -80,9 +80,10 @@ kill_update() {
     local run
     for run in $(pgrep -f "$checkout/deploy/compose.sh update\$"); do
         if [[ $(ps -o sid= -p "$run" | tr -d ' ') == "$run" ]]; then
-            pkill -KILL --session "$run"
+            pkill -KILL --session "$run" || true
         else
-            kill -KILL "$run"
+            # The line above can have ended it already.
+            kill -KILL "$run" || true
         fi
     done
 } 2>/dev/null
@@ -97,10 +98,10 @@ is_changing() { # the migration of the update runs
 is_returning() { # the old data goes back into the database
     grep -q '^stage=2$' "$BUNNY_UI_STATE_DIR/update" 2>/dev/null && pgrep -f 'psql .*--file=-$' > /dev/null
 }
-# Kill an update with everything that it started, as soon as this is true.
+# As a power failure does, end an update and what it started in containers, as soon as this is true.
 cut_update() { # CONDITION
     local _ cut=false
-    "$checkout/deploy/compose.sh" update > "$work/output" 2>&1 < /dev/null &
+    setsid "$checkout/deploy/compose.sh" update > "$work/output" 2>&1 < /dev/null &
     for _ in {1..6000}; do
         if "$1"; then
             cut=true
@@ -111,6 +112,15 @@ cut_update() { # CONDITION
     done
     kill_update
     wait "$!" 2>/dev/null || true
+    # Some may be stopping already.
+    while [[ -n $(docker ps --quiet --filter "label=com.docker.compose.project=$project") ]]; do
+        docker ps --quiet --filter "label=com.docker.compose.project=$project" | xargs -r docker kill > /dev/null 2>&1 || true
+    done
+    # Nothing may end the work in secret, or the next start would prove nothing.
+    if pgrep -f "$project.* (exec|run) |psql .*--file=-\$"; then
+        echo 'A part of the update still runs' >&2
+        exit 1
+    fi
     [[ $cut == true ]] || { echo "The update ended before it could be cut: $1" >&2; exit 1; }
 }
 # Some texts wait to be sent, and some arrived and are not read yet.

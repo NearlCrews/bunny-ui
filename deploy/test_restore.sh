@@ -35,8 +35,8 @@ run_parts() {
                 "$here/test_restore.sh" "$part" > "$logs/$part" 2>&1 &
             running[$slot]=$!
             names[$!]=$part
-            # The memory of a part shows only after its start.
-            sleep 60
+            # The memory of a part shows only after its start, and the next one looks at it.
+            (( ${#running[@]} > 1 )) || sleep 60
         done
         wait -n -p pid "${running[@]}" && status=0 || status=$?
         for slot in "${!running[@]}"; do [[ ${running[$slot]} != "$pid" ]] || unset "running[$slot]"; done
@@ -76,19 +76,6 @@ state_hash=$(printf '%s' "$BUNNY_UI_STATE_DIR" | sha256sum)
 project=bunny-ui-${state_hash:0:12}
 listener=
 
-cleanup() {
-    local status=$?
-    set +e
-    trap - ERR
-    if (( status )); then
-        echo "--- the last output" >&2
-        tail -n 40 "$work/output" >&2
-    fi
-    [[ -z $listener ]] || kill "$listener" 2>/dev/null
-    kill_update
-    remove_all > /dev/null 2>&1
-    exit "$status"
-}
 remove_all() {
     local image
     docker ps --all --quiet --filter "label=com.docker.compose.project=$project" | xargs -r docker rm --force --volumes
@@ -102,23 +89,18 @@ remove_all() {
     xargs -r -n 1 docker image rm --force < "$work/images"
     rm -rf -- "$work"
 }
+# shellcheck source=deploy/test_helpers.sh
+source "$here/test_helpers.sh"
 trap cleanup EXIT
 set -E
 trap 'echo "Line $LINENO failed" >&2' ERR
 
-step() { printf '\n== %s\n' "$1"; }
-ui() { "$work/checkout/deploy/compose.sh" "$@" > "$work/output" 2>&1; }
-says() { grep -Fq -- "$1" "$work/output" || { echo "Missing: $1" >&2; exit 1; }; }
 refused() { # MESSAGE COMMAND...
     local message=$1
     shift
     if ui "$@"; then echo "Not refused: $*" >&2; exit 1; fi
     says "$message"
 }
-sql() {
-    docker exec "$project-database-1" psql -U bunnyui -d bunnyui -v ON_ERROR_STOP=1 -Atqc "$1"
-}
-is() { [[ $1 == "$2" ]] || { echo "Expected $2, and got $1" >&2; exit 1; }; }
 days() { sql 'SELECT days FROM message_retention'; }
 schema() { sql 'SELECT version_num FROM alembic_version'; }
 web_name() { sql 'SELECT label FROM web_name'; }
@@ -137,18 +119,6 @@ run_named() { (cd "$work/checkout" && bash -c "$1") > "$work/output" 2>&1; }
 reported() { sed -n "s/^$1=//p" "$work/report" | tail -n 1; }
 present() { git -C "$work/checkout" log -1 --format=%s; }
 at_stage() { grep -Fxq "stage=$1" "$BUNNY_UI_STATE_DIR/update"; }
-# An update runs in a session of its own, with everything that it started.
-kill_update() {
-    local run
-    for run in $(pgrep -f "$work/checkout/deploy/compose.sh update\$"); do
-        if [[ $(ps -o sid= -p "$run" | tr -d ' ') == "$run" ]]; then
-            pkill -KILL --session "$run" || true
-        else
-            # The line above can have ended it already.
-            kill -KILL "$run" || true
-        fi
-    done
-} 2>/dev/null
 # Save all data, and compare it later. Leave out what a running version and a request write:
 # times of last use, request counts, and measurements.
 save_data() {
@@ -191,9 +161,10 @@ kill_when() { # CONDITION...
     "$work/checkout/deploy/compose.sh" update > "$work/output" 2>&1 < /dev/null &
     for _ in {1..3000}; do
         if "$@" 2>/dev/null; then break; fi
+        kill -0 "$!" 2>/dev/null || break
         sleep 0.05
     done
-    "$@"
+    "$@" || { echo "The update ended before it could be cut off: $*" >&2; exit 1; }
     kill_update
     wait "$!" 2>/dev/null || true
     # Some may be stopping already.
@@ -504,8 +475,13 @@ part_update() {
     BUNNY_UI_IMAGE=$registry/bunny-ui:missing unchanged 'Docker could not get'
     engine=unix:///nonexistent unchanged 'Docker does not answer'
     touch "$work/no-list"
-    PATH=$work/bin:$PATH unchanged 'BunnyUI could not be stopped'
+    PATH=$work/bin:$PATH unchanged 'BunnyUI could not be stopped. Nothing has changed, and BunnyUI runs as before.'
+    # What was off before the update is off after it, and the message says so.
+    docker ps --quiet --filter "label=com.docker.compose.project=$project" | xargs docker stop > /dev/null
+    if PATH=$work/bin:$PATH update; then exit 1; fi
+    says 'BunnyUI could not be stopped. Nothing has changed. BunnyUI is off, as before. To start it, run: '
     rm "$work/no-list"
+    run_named "$(sed -n 's/^.*To start it, run: //p' "$work/output")"
     settled 1 2
 }
 
@@ -592,7 +568,14 @@ EOT
         [[ $how == KILL ]] || says 'This command was interrupted, and BunnyUI is stopped. To start it, run:'
         ui up
         settled 1 1
-        sleep 16
+        # Its query takes 15 seconds, and nothing of it may be left.
+        for _ in {1..20}; do
+            left=$(sql "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query LIKE '%pg_sleep%' AND pid <> pg_backend_pid()")
+            [[ $left != 0 ]] || break
+            sleep 1
+        done
+        is "$left" 0
+        sleep 1
         is "$(schema)" "$head"
     done
     same_data
@@ -626,9 +609,10 @@ part_return() {
     done
     mv "$work/full" "$work/fills"
     if PATH=$work/bin:$PATH update; then exit 1; fi
-    says 'The disk is full: '
+    says 'has 0 MiB of free space, and BunnyUI needs at least 512 MiB. Make room first. '
     is "$(reported reason | grep -c '^The disk is full: .* Make room first. The update did not work, ')" 1
     back=$(reported back)
+    is "$back" "BUNNY_UI_STATE_DIR=$BUNNY_UI_STATE_DIR ./deploy/compose.sh up"
     for command in up update "restore $first"; do
         # shellcheck disable=SC2086 # A command and its argument.
         PATH=$work/bin:$PATH refused 'The disk is full: ' $command
@@ -718,6 +702,11 @@ EOT
         fi
         kept
     done
+    # An update first ends the return, and then tries the new version again.
+    cut_off start update
+    if limited update; then exit 1; fi
+    is "$(grep -Fc 'BunnyUI is ready at ' "$work/output")" 1
+    kept
     # Without the full copy, only the restore is left, and it ends all of these.
     cut_off data update
     rm "$BUNNY_UI_STATE_DIR/update.dump"
@@ -747,7 +736,11 @@ EOT
     step 'New evidence without a new schema is a change too'
     release 7
     # The network can end as soon as something has stopped.
-    soon() { for _ in {1..6000}; do if at_stage 0 2>/dev/null; then break; fi; sleep 0.05; done; "$@"; }
+    soon() {
+        for _ in {1..6000}; do if at_stage 0 2>/dev/null; then break; fi; sleep 0.05; done
+        at_stage 0 || { echo 'The update never began' >&2; exit 1; }
+        "$@"
+    }
     soon docker stop "$name" > /dev/null &
     stopping=$!
     # A start that waits for the update continues with the new version and the new settings.
@@ -985,7 +978,7 @@ part_repair() {
         is "$(days)" 64
     }
     if update; then exit 1; fi
-    says 'No repaired version exists yet, because v0.9.9 is the newest one.'
+    says 'No newer version with a repair exists yet.'
     is "$(reported back)" "$way"
     still_open
     docker stop "$name" > /dev/null
@@ -1042,6 +1035,7 @@ part_repair() {
     # The version before this update is the one whose radios do not start.
     refused 'BunnyUI did not start' up
     says 'The return to the version from before was interrupted, and goes on now.'
+    says 'The update did not work. The version from before is back, with all its data. BunnyUI did not start.'
     still_open
 
     step 'A repair that is killed and does not work returns to that version too'
@@ -1254,7 +1248,7 @@ with socket.create_connection(('$bridge', $phone_port), 5) as app:
     says 'this version of BunnyUI is too old for phones on your home network, so they wait until the next update'
     is "$(running)" "$all"
     grep -Fxq "phones=$bridge" "$BUNNY_UI_STATE_DIR/settings"
-    BUNNY_UI_IMAGE=$registry/bunny-ui:9 refused 'too old for --phones. Nothing has changed.' up --phones "$bridge"
+    BUNNY_UI_IMAGE=$registry/bunny-ui:9 refused 'too old for --phones, so phones stay off.' up --phones "$bridge"
     ui backup
     older=$(saved)
     BUNNY_UI_IMAGE=$registry/bunny-ui:1 ui up
@@ -1300,7 +1294,7 @@ $1"
         -E HOME -E PATH -E BUNNY_UI_STATE_DIR -E DOCKER_CONFIG -E GIT_CONFIG_GLOBAL \
         "$work/checkout/deploy/compose.sh" update-helper 2> "$work/helper" &
     listener=$!
-    until [[ -S $BUNNY_UI_STATE_DIR/updater/socket ]]; do sleep 0.1; done
+    wait_for -S "$BUNNY_UI_STATE_DIR/updater/socket"
     release 5
     press
     is "$(button 'run = button.run(); print(run.state, run.returned, run.back)')" 'failed True None'

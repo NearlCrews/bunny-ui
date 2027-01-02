@@ -27,8 +27,9 @@ Usage: deploy/compose.sh [COMMAND]
                         --update-button [off]
                                      Let an administrator start "update" from the web page.
                                      Remembered.
-  update              Get the newest release and start it. If that fails, BunnyUI returns to
-                      the version and the data from before.
+  update              Get the newest release and start it. If the new version does not start,
+                      BunnyUI returns to the version and the data from before. If only a part
+                      of it fails later, this prints the command that returns.
   down                Stop BunnyUI and keep its data.
   backup [DIRECTORY]  Save the database and its version in a new private directory.
   restore BACKUP      Return to the data and the version in a backup directory.
@@ -59,16 +60,14 @@ read_space() {
     free=${BASH_REMATCH[3]}
 }
 
-# The size of the database in KiB, as soon as an update knows that it changes the data.
-data_size=0
 # Whether the disk of one of these directories is full, and the words for that.
 full_disk() { # DIRECTORY...
     local place disk free
     for place; do
         read_space < <(df -Pk -- "$place" 2>/dev/null) || continue
         (( free < 512 * 1024 )) || continue
-        printf 'The disk is full: %s has %s MiB of free space, and BunnyUI needs %s MiB. Make room first. ' \
-            "$place" "$(( free / 1024 ))" "$(( 2 * data_size / 1024 + 512 ))"
+        printf 'The disk is full: %s has %s MiB of free space, and BunnyUI needs at least 512 MiB. Make room first. ' \
+            "$place" "$(( free / 1024 ))"
         return
     done
     return 1
@@ -203,13 +202,15 @@ update_format=1
 
 # The form that a value must have. An unknown name has none.
 value_pattern() {
+    local octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
     case "$1" in
-        BUNNY_UI_APP_PORT | BUNNY_UI_VIRTUAL_NODE_PORT) printf '^[1-9][0-9]{0,4}$' ;;
+        BUNNY_UI_APP_PORT | BUNNY_UI_VIRTUAL_NODE_PORT)
+            printf '^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$' ;;
         BUNNY_UI_PUBLIC_ORIGIN) printf '^https?://[][A-Za-z0-9.:-]+/?$' ;;
         BUNNY_UI_TRUSTED_PROXY_IPS) printf '^(host|[0-9A-Fa-f.:/, ]+)$' ;;
-        BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID) printf '^[A-Za-z0-9._:-]{1,128}$' ;;
+        BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID) printf '^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$' ;;
         # An address that only a home network has.
-        phones) printf '^(10\.[0-9]{1,3}|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]{1,3}\.[0-9]{1,3}$' ;;
+        phones) printf '^(10\.%s|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.%s\.%s$' "$octet" "$octet" "$octet" ;;
         commit | from) printf '^[0-9a-f]{40,64}$' ;;
         format) printf '^[0-9]{1,4}$' ;;
         update_button) printf '^on$' ;;
@@ -303,7 +304,10 @@ adopt_settings() {
         value=$(sed -n "/^$name=/{s///p;q}" <<< "$variables")
         [[ $name != BUNNY_UI_APP_PORT ]] || value=$port
         # What a start without settings uses needs no line.
-        case "$value" in '' | 4180 | observation-v1 | "http://127.0.0.1:$port") continue ;; esac
+        case "$name=$value" in
+            *= | BUNNY_UI_APP_PORT=4180 | BUNNY_UI_PUBLIC_ORIGIN="http://127.0.0.1:$port" | \
+                BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID=observation-v1) continue ;;
+        esac
         pattern=$(value_pattern "$name")
         if [[ ! -v $name && $value =~ $pattern ]]; then
             settings[$name]=$value
@@ -332,21 +336,25 @@ choose_app() {
     export BUNNY_UI_INSTALL_IMAGE
 }
 
+# The name of an image without its tag and its digest. A registry can have a port.
+repository() { # IMAGE
+    local repo=${1%@*}
+    if [[ ${repo##*/} == *:* ]]; then repo=${repo%:*}; fi
+    printf '%s' "$repo"
+}
+
 # The publisher image has the name of the app image, with an addition.
 publisher_name() { # APP_IMAGE
-    local repo=$1 tag=latest
+    local tag=latest
     if [[ $1 == *@* ]]; then
-        repo=${1%@*}
         tag=$(image_label "$1" version)
         [[ -n $tag ]] || return 1
     elif [[ $1 == sha256:* ]]; then
         return 1
+    elif [[ ${1##*/} == *:* ]]; then
+        tag=${1##*:}
     fi
-    if [[ ${repo##*/} == *:* ]]; then
-        [[ $1 == *@* ]] || tag=${repo##*:}
-        repo=${repo%:*}
-    fi
-    printf '%s-publisher:%s' "$repo" "$tag"
+    printf '%s-publisher:%s' "$(repository "$1")" "$tag"
 }
 
 image_label() { # IMAGE NAME
@@ -460,13 +468,21 @@ check_phones() {
 # phones wait, and everything else starts.
 check_phone_image() {
     [[ -n ${BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS:-} ]] || return 0
+    local status=0 reason='this version of BunnyUI is too old for phones on your home network, so they wait until the next update'
     docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-        --entrypoint python "$BUNNY_UI_INSTALL_IMAGE" -c 'import bunnyui.runtime.phone_port' > /dev/null 2>&1 && return
-    [[ -z $phones ]] || fail "This version of BunnyUI is too old for --phones. Nothing has changed. First run: $self update"
+        --entrypoint python "$BUNNY_UI_INSTALL_IMAGE" -c 'import bunnyui.runtime.phone_port' > /dev/null 2>&1 || status=$?
+    (( status != 0 )) || return 0
+    # Python ends with 1 if the program is not there. Anything else says nothing about the version.
+    if (( status == 1 )); then
+        [[ -z $phones ]] || fail "This version of BunnyUI is too old for --phones, so phones stay off. First run: $self update"
+    else
+        [[ -z $phones ]] || fail 'The BunnyUI image does not work on this computer, so phones stay off.'
+        reason='BunnyUI could not check whether this version is ready for phones on your home network, so they cannot connect now'
+    fi
     phones_wait=true
     configure
     [[ $command == update ]] ||
-        printf 'Warning: this version of BunnyUI is too old for phones on your home network, so they wait until the next update.\n' >&2
+        printf 'Warning: %s.\n' "$reason" >&2
 }
 
 # A proxy on this computer reaches the app from the gateway of its network. Docker can choose
@@ -510,8 +526,6 @@ lock_installation() { # [OPTION OF FLOCK]
 
 # Docker decides which images run here. The kernel can be 64-bit while the system and Docker are not.
 choose_platform() {
-    architecture=$(docker version --format '{{.Server.Arch}}') ||
-        fail 'Docker does not answer. Nothing has changed. Is it running, and may this account use it?'
     [[ $architecture == amd64 || $architecture == arm64 ]] ||
         fail 'BunnyUI needs a 64-bit system on an x86-64 or ARM computer. On a Raspberry Pi 4 or 5, install the 64-bit version of Raspberry Pi OS.'
     export DOCKER_DEFAULT_PLATFORM="linux/$architecture"
@@ -521,6 +535,10 @@ choose_platform() {
 pull() {
     local build='To build BunnyUI on this computer instead, run: ./deploy/compose.sh up --build'
     if ! docker pull "$1"; then
+        # The image of an update that has started before can be gone for good.
+        if [[ $finishing == true && ${journal[stage]} == 3 ]] && is_backup "${journal[backup]:-}"; then
+            fail "Docker could not get $1. The lines above say why. Try again with: $self up   To return to the version and the data from before the update, run: $(restore_command "${journal[backup]}")"
+        fi
         [[ $architecture == arm64 ]] || fail "Docker could not get $1. The lines above say why."
         fail "Docker could not get $1. If the lines above say that it has no ARM version, use a release after v0.1.6. $build"
     fi
@@ -553,6 +571,7 @@ keep_images() {
 # Every version since this change of the database has the address in Tailscale.
 tailscale_schema=20270101_36
 get_images() {
+    local facts
     keep_images
     if [[ $build_checkout == true ]]; then
         docker build --file "$deploy_dir/Dockerfile" \
@@ -562,9 +581,11 @@ get_images() {
     fi
     [[ -n ${BUNNY_UI_INSTALL_PUBLISHER_IMAGE:-} ]] || return 0
     # Check this before the publisher gets its directory, which turns it on for good.
-    if [[ $tailscale == true ]] &&
-        ! grep -Fxq -- "$tailscale_schema" <<< "$(image_facts "$BUNNY_UI_INSTALL_IMAGE")"; then
-        fail "The installed version cannot do this yet. Nothing has changed. First run: $self update"
+    if [[ $tailscale == true ]]; then
+        facts=$(image_facts "$BUNNY_UI_INSTALL_IMAGE") ||
+            fail 'The BunnyUI image does not work on this computer, so it gets no address in Tailscale.'
+        grep -Fxq -- "$tailscale_schema" <<< "$facts" ||
+            fail "The installed version cannot do this yet, so it gets no address in Tailscale. First run: $self update"
     fi
     if [[ $build_checkout == false || -n ${BUNNY_UI_PUBLISHER_IMAGE:-} ]]; then
         get_image "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE"
@@ -587,8 +608,8 @@ make_secrets() {
 
 # Name an image so that it can be found again: by its digest, or by its ID for a local build.
 image_name() { # REFERENCE [ID]
-    local repo=${1%@*} names name
-    if [[ ${repo##*/} == *:* ]]; then repo=${repo%:*}; fi
+    local repo names name
+    repo=$(repository "$1")
     names=$(docker image inspect --format '{{.Id}}{{range .RepoDigests}} {{.}}{{end}}' "${2:-$1}") || return 1
     for name in $names; do
         if [[ $name == "$repo@"* && $repo != *-local ]]; then
@@ -610,8 +631,7 @@ note_running() {
         name=$(image_name "$reference" "$image" 2>/dev/null) || continue
         # Another download can take the digest from an image that is still in use.
         if [[ $name == sha256:* && $reference != *-local:* && $reference != sha256:* ]]; then
-            reference=${reference%@*}
-            if [[ ${reference##*/} == *:* ]]; then reference=${reference%:*}; fi
+            reference=$(repository "$reference")
             if docker pull --quiet "$reference@$name" > /dev/null 2>&1; then name=$reference@$name; fi
         fi
         running[$service]=$name
@@ -703,13 +723,13 @@ transient_tables=(
 # Save the database, and read the whole file again. A list of its contents would not show that
 # the end is missing.
 dump_database() { # FILE SCHEMA [OPTION OF PG_DUMP...]
-    local file=$1 schema=$2
+    local file=$1 schema=$2 found
     shift 2
     "${compose[@]}" exec "${own_session[@]}" -T database pg_dump -U bunnyui -d bunnyui --lock-wait-timeout=30s \
         --schema=public --format=custom --no-owner --no-acl "$@" > "$file.partial" &&
         sync -- "$file.partial" &&
         "${compose[@]}" exec -T database pg_restore --file=/dev/null < "$file.partial" &&
-        [[ $(archive_schema "$file.partial") == "$schema" ]] &&
+        found=$(archive_schema "$file.partial") && [[ $found == "$schema" ]] &&
         mv -- "$file.partial" "$file" && sync -- "$(dirname -- "$file")"
 }
 
@@ -833,7 +853,7 @@ end_sessions() {
 }
 
 is_unfinished() {
-    [[ -e $state/update || -e $state/update.first || -e $state/restore-pending || -e $state/stopped ]]
+    is_interrupted || [[ -e $state/update.first || -e $state/restore-pending ]]
 }
 
 end_own_sessions() {
@@ -873,20 +893,15 @@ fail_no_answer() {
 
 # Whether a container is still getting ready, and none has stopped or started again.
 is_getting_ready() {
-    local list container details status health count ready=1
-    list=$(docker ps --all --quiet --filter "label=com.docker.compose.project=$BUNNY_UI_PROJECT" \
-        --filter 'label=com.docker.compose.oneoff=False') || return 1
-    while read -r container; do
-        [[ -n $container ]] || continue
-        details=$(docker inspect --format \
-            '{{.State.Status}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container") || return 1
-        read -r status count health <<< "$details"
+    local states id service count started status health ready=1
+    states=$(container_states) || return 1
+    while read -r id service count started status health; do
         case "$status $count $health" in
             exited\ * | running\ *\ healthy | 'running 0 ') ;;
             'running 0 starting' | 'running 0 unhealthy') ready=0 ;;
             *) return 1 ;;
         esac
-    done <<< "$list"
+    done <<< "$states"
     return "$ready"
 }
 
@@ -913,9 +928,12 @@ container_states() {
 steady_seconds=20
 keeps_running() {
     local before after line id service restarts started status health now age wait=0
+    local -A seen=()
     before=$(container_states) || return 1
     now=$(date +%s)
     while read -r id service restarts started status health; do
+        [[ -n $status ]] || continue
+        seen[$id]="$service $restarts $started $status${health:+ $health}"
         [[ $status == running ]] || continue
         age=$((now - $(date --date "$started" +%s)))
         if (( steady_seconds - age > wait )); then wait=$((steady_seconds - age)); fi
@@ -923,15 +941,18 @@ keeps_running() {
     # The clock of the computer can have changed.
     sleep "$(( wait < steady_seconds ? wait : steady_seconds ))"
     after=$(container_states) || return 1
-    while read -r line; do
-        read -r id service restarts started status health <<< "$line"
+    while read -r id line; do
+        read -r service restarts started status health <<< "$line"
         case "$status $health" in
-            'running ' | 'running healthy') grep -Fq "$id $service $restarts $started " <<< "$before" && continue ;;
+            'running ' | 'running healthy') [[ ${seen[$id]:-} == "$service $restarts $started "* ]] || return 1 ;;
             # A service that is not part of this start.
-            exited\ * | created\ *) grep -Fxq "$line" <<< "$before" && continue ;;
+            exited\ * | created\ *) [[ ${seen[$id]:-} == "$line" ]] || return 1 ;;
+            *) return 1 ;;
         esac
-        return 1
+        unset "seen[$id]"
     done <<< "$after"
+    # A container that ran and is gone does not run on.
+    for line in "${seen[@]}"; do [[ ! $line =~ \ running(\ |$) ]] || return 1; done
 }
 
 # Say which services did not work in this start, with the end of their logs.
@@ -979,12 +1000,25 @@ start_each() {
     up_and_stay "$@" && rm -f -- "$state/stopped"
 }
 
+start_containers() { # IDS
+    # shellcheck disable=SC2086 # One ID on each line.
+    [[ -z $1 ]] || docker start $1 > /dev/null
+}
+
+# After a command that changed nothing: BunnyUI may have been off before it, too.
+say_as_before() {
+    if [[ -n $("${compose[@]}" ps --quiet app 2> /dev/null) ]]; then
+        printf 'Nothing has changed, and BunnyUI runs as before.'
+    else
+        printf 'Nothing has changed. BunnyUI is off, as before. To start it, run: %s up' "$self"
+    fi
+}
+
 # Start what ran before stop_and_save, and return 1 if that does not work.
 start_again() {
     # A stop that was cut off can still go on in Docker, so let it end first.
     stop_all || true
-    # shellcheck disable=SC2086 # One ID on each line.
-    if [[ -z $were_running ]] || docker start $were_running > /dev/null; then
+    if start_containers "$were_running"; then
         rm -f -- "$state/stopped"
         return
     fi
@@ -1003,7 +1037,7 @@ interrupted() {
         fail "This command was interrupted, and BunnyUI is stopped. To start it, run: $self up"
     fi
     [[ -z $backup_dir || -e $backup_dir/database.dump ]] || rm -rf -- "$backup_dir"
-    if start_again; then fail 'This command was interrupted. Nothing has changed, and BunnyUI runs as before.'; fi
+    if start_again; then fail "This command was interrupted. $(say_as_before)"; fi
     fail 'This command was interrupted. The data has not changed.'
 }
 
@@ -1085,6 +1119,9 @@ start() {
     if ! start_services --remove-orphans "$@"; then
         mention_newest_data
         reason='BunnyUI did not start. The lines above say why. If its port is already taken, set another one, such as BUNNY_UI_APP_PORT=4190, and start again.'
+        if [[ $after_return == true ]]; then
+            reason="The update did not work. The version from before is back, with all its data. $reason"
+        fi
         if is_other_version && way_back; then
             reason+=" To return to the version from before, run: $back"
         fi
@@ -1136,12 +1173,16 @@ adopt_version() {
 }
 
 # Keep what worked: the choices of the person, and the version.
-remember() {
+remember_settings() {
     if (( ${#settings[@]} )) || [[ -e $state/settings ]]; then
         write_values "$state/settings" settings
     fi
     forget_result
     forget_button
+}
+
+remember() {
+    remember_settings
     record_installed
     drop_journal
     trap - "${stop_signals[@]}"
@@ -1161,7 +1202,7 @@ check_docker() {
         endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
     fi
     [[ $endpoint == unix://* ]] || fail 'Run the installer on the host of the local Docker Engine.'
-    if docker version > /dev/null 2>&1; then return; fi
+    if architecture=$(docker version --format '{{.Server.Arch}}' 2> /dev/null); then return; fi
     socket=${endpoint#unix://}
     if [[ -S $socket && ! -w $socket ]]; then
         # shellcheck disable=SC2016 # The person runs this text.
@@ -1174,16 +1215,23 @@ check_docker() {
 
 # The app listens only on this computer. Its own port is taken while it runs.
 check_port() {
-    local port=${BUNNY_UI_APP_PORT:-4180}
+    local port=${BUNNY_UI_APP_PORT:-4180} other
     [[ -z $("${compose[@]}" ps --quiet app) ]] || return 0
     if (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then
-        fail "Port $port is taken. Run: BUNNY_UI_APP_PORT=$((port + 10)) $self up"
+        other=$((port > 65525 ? port - 10 : port + 10))
+        fail "Port $port is taken. Run: BUNNY_UI_APP_PORT=$other $self up"
     fi
 }
 
 # The part after # stays in the browser, and the page takes the token from it.
 invite_owner() {
     local token link
+    # An update and the update button write to a log, and the token has no place there.
+    if [[ -v BUNNY_UI_UPDATE_RUN || -n ${BUNNY_UI_BUTTON_RUN:-} ]]; then
+        printf 'BunnyUI is ready at %s\n' "$(address)"
+        printf 'To see the token that creates your owner account, run: %s setup-token\n' "$self"
+        return
+    fi
     token=$(<"$BUNNY_UI_SECRET_DIR/setup_token")
     if [[ $BUNNY_UI_FIXTURE_MODE == true ]]; then
         printf 'BunnyUI is ready at %s\n' "$(address)"
@@ -1281,18 +1329,22 @@ is_backup() { # DIRECTORY
 
 # The command that goes on without the damaged notes of an update.
 leave_journal() {
-    local backup='' directory
+    local backup='' directory what='the version and the data'
     if [[ -s $state/last-backup ]]; then backup=$(tr -d '\0' < "$state/last-backup"); fi
-    if ! is_backup "$backup"; then
-        backup=
-        for directory in "$HOME"/bunny-ui-backup.*; do
-            if is_backup "$directory" && [[ -z $backup || $directory/database.dump -nt $backup/database.dump ]]; then
-                backup=$directory
-            fi
-        done
-    fi
-    if [[ -n $backup ]]; then
+    if is_backup "$backup"; then
         printf 'To return to the version and the data of the last backup, run: %s' "$(restore_command "$backup")"
+        return
+    fi
+    backup=
+    for directory in "$HOME"/bunny-ui-backup.*; do
+        if is_backup "$directory" && [[ -z $backup || $directory/database.dump -nt $backup/database.dump ]]; then
+            backup=$directory
+        fi
+    done
+    if [[ -n $backup ]]; then
+        grep -sq '^app=' "$backup/version" || what='the data'
+        printf 'The last backup of this installation is not known. The newest one in %s can be from another installation, and would replace your data. Only if you know that it is from this one, and to return to %s in it, run: %s' \
+            "$HOME" "$what" "$(restore_command "$backup")"
     else
         printf 'There is no backup in %s. If you have one in another place, run restore with it. If not, start the installed version: mv %q %q && %s up' \
             "$HOME" "$state/update" "$state/update.damaged" "$self"
@@ -1354,7 +1406,7 @@ drop_journal() {
 
 # Say what a command that was cut off has left behind.
 mention_interruption() {
-    [[ -e $state/update || -e $state/stopped || -e $state/restore-pending ]] || return 0
+    is_interrupted || [[ -e $state/restore-pending ]] || return 0
     # A command that still works on it holds the lock.
     flock --nonblock "$state/install.lock" true || return 0
     case "$command" in
@@ -1377,14 +1429,15 @@ has_database() {
     docker volume inspect "${BUNNY_UI_PROJECT}_database" > /dev/null 2>&1
 }
 
+# What Git leaves running in the background must not keep a lock of the installer.
 repo() {
-    GIT_TERMINAL_PROMPT=0 git -C "$root" "$@" < /dev/null
+    GIT_TERMINAL_PROMPT=0 git -C "$root" "$@" < /dev/null 8>&- 9>&-
 }
 
 # Run Git for the files that the update changes.
 in_changed() { # GIT_COMMAND...
     repo diff --name-only --no-renames -z "${journal[from]}" "${journal[commit]}" |
-        (cd -- "$root" && xargs -0 -r git --literal-pathspecs "$@" --)
+        (cd -- "$root" && xargs -0 -r git --literal-pathspecs "$@" --) 8>&- 9>&-
 }
 
 # Whether the files of the update are those of the present commit. Git can be cut off in the
@@ -1430,7 +1483,17 @@ mend_command() {
     printf 'git -C %q stash --include-untracked' "$root"
 }
 
+# Two installations can share these files. An installer that runs itself again keeps the lock.
+lock_checkout() {
+    local lock
+    lock=$(repo rev-parse --absolute-git-dir)/bunny-ui.lock
+    [[ /proc/self/fd/8 -ef $lock ]] || exec 8>"$lock"
+    flock --nonblock 8 || fail 'Another installation updates these files now. Try again when it has finished.'
+}
+
 reject_mixed_files() {
+    [[ -n ${journal[from]:-} ]] || return 0
+    lock_checkout
     local status=0 next="$self $command" mixed='An update was interrupted while it replaced the files of BunnyUI, and nothing was started.'
     (( ${#arguments[@]} == 0 )) || printf -v next '%s%s' "$next" "$(printf ' %q' "${arguments[@]}")"
     mend_files || status=$?
@@ -1461,13 +1524,15 @@ finish_files() {
 
 check_checkout() {
     command -v git > /dev/null || fail 'The update needs Git.'
-    [[ $(repo rev-parse --show-toplevel 2>/dev/null) == "$root" ]] ||
+    local answer
+    answer=$(LC_ALL=C repo rev-parse --show-toplevel 2>&1) || true
+    [[ $answer != *'dubious ownership'* ]] ||
+        fail "The folder $root belongs to another account, so Git does not use it. Nothing has changed. Make your account its owner, and then try again."
+    [[ $answer == "$root" ]] ||
         fail 'The update needs a folder that was made with git clone. Nothing has changed.'
     [[ $(repo symbolic-ref --quiet HEAD) == refs/heads/main ]] ||
         fail 'This folder does not follow new versions, so nothing has changed. To follow them, run: git remote set-branches --add origin main && git fetch origin && git switch main'
-    # Two installations can share these files.
-    exec 8>"$(repo rev-parse --absolute-git-dir)/bunny-ui.lock"
-    flock --nonblock 8 || fail 'Another installation updates these files now. Try again when it has finished.'
+    lock_checkout
 }
 
 # Get the files of a commit, and check that Git can move to them. This sets from to the present
@@ -1496,13 +1561,17 @@ check_files() { # COMMIT
 # Run the new installer once from a directory of its own, before anything changes. It has to
 # accept the present settings. Get all images that it names, because the network can fail later.
 check_new_installer() { # COMMIT
-    local files=$state/update.files image images
+    local files=$state/update.files image images reason
     rm -rf -- "$files"
     mkdir -- "$files"
     images=$(repo archive "$1" deploy | tar --extract --directory "$files" &&
         BUNNY_UI_REPORT='' BUNNY_UI_IMAGE=$new_app BUNNY_UI_PUBLISHER_IMAGE=$new_publisher \
-            "${again[@]:0:${#again[@]} - 1}" "$files/deploy/compose.sh" config --images) ||
-        fail 'The files of the new version do not work here. The lines above say why. Nothing has changed.'
+            "${again[@]:0:${#again[@]} - 1}" "$files/deploy/compose.sh" config --images) || {
+        # A full disk can be the reason, and has more room after the next line.
+        reason=$(name_full_disk)'The files of the new version do not work here. The lines above say why. Nothing has changed.'
+        rm -rf -- "$files"
+        fail "$reason"
+    }
     rm -rf -- "$files"
     mapfile -t images <<< "$(sort -u <<< "$images")"
     for image in "${images[@]}"; do
@@ -1523,7 +1592,7 @@ need_space() { # PLACE KIB_FOR_DATA KIB_TO_SPARE
 # Before the download, the images need room. Before a change of the data, the backup and the full
 # copy need the size of the database at most, and the change itself needs twice that.
 check_space() { # images|data
-    local disk place need spare_docker=$(( 2 * 1024 * 1024 ))
+    local disk place need data_size=0 spare_docker=$(( 2 * 1024 * 1024 ))
     local -A rooms=() data=() spare=() owners=()
     if [[ $1 == data ]]; then
         data_size=$(query "SELECT pg_database_size('bunnyui') / 1024") || fail_no_answer
@@ -1544,9 +1613,7 @@ check_space() { # images|data
 
 # Whether a release is newer. A test version such as v1.2.0-rc1 comes before v1.2.0.
 is_newer() { # NEW OLD
-    local base=${2%%-*}
-    [[ $1 != "$2" ]] && { [[ $1 == "$base" ]] ||
-        [[ $(printf '%s\n' "$1" "$base" | sort --version-sort | tail -n 1) == "$1" ]]; }
+    [[ $1 != "$2" && $(printf '%s\n' "$1" "${2%%-*}" | sort --version-sort | tail -n 1) == "$1" ]]
 }
 
 # Run the update in its own session, and show what it writes. So a closed window does not
@@ -1572,11 +1639,10 @@ explain_end() {
 
 # Nothing but the services has changed yet, so start them again.
 go_on_as_before() { # REASON
-    # shellcheck disable=SC2086 # One ID on each line.
-    if [[ -z $containers ]] || docker start $containers > /dev/null; then
+    if start_containers "$containers"; then
         put_back_journal
         drop_copy
-        fail "$1 Nothing has changed, and BunnyUI runs as before."
+        fail "$1 $(say_as_before)"
     fi
     fail "$1 The data has not changed, but BunnyUI did not start again. To start it, run: $self up"
 }
@@ -1584,15 +1650,16 @@ go_on_as_before() { # REASON
 # Put the files and the data from before the update back. Every step can be repeated, because
 # nothing starts here. This sets back to the command for a person if a step fails.
 undo_update() {
-    local mixed=0
+    local mixed=0 noted=true
     if [[ -n ${journal[backup]:-} ]]; then back=$(restore_command "${journal[backup]}"); else back="$self up"; fi
     journal[stage]=2
-    # Without this note, only an interruption would be worse.
-    write_values "$state/update" journal || true
+    # Without this note, the installer from before would try the new version again. So it does not
+    # get its files back.
+    write_values "$state/update" journal || noted=false
     stop_all || return 1
     mend_files || mixed=$?
     if (( mixed == 0 )) && [[ -n ${journal[from]:-} && $(repo rev-parse HEAD) == "${journal[commit]}" ]]; then
-        if ! full_disk "$root" > /dev/null && repo reset --quiet --keep "${journal[from]}"; then
+        if [[ $noted == true ]] && ! full_disk "$root" > /dev/null && repo reset --quiet --keep "${journal[from]}"; then
             sync --file-system -- "$root" || true
             # The installer that belongs to these files goes on.
             if [[ $command == up ]]; then
@@ -1604,8 +1671,11 @@ undo_update() {
             mend_files || mixed=$?
         fi
     fi
-    # Without room, the next command mends the files itself.
-    (( mixed != 1 )) || back="$(mend_command) && $back"
+    case $mixed in
+        1) back="$(mend_command) && $back" ;;
+        # As soon as there is room, a start mends the files itself, and the return goes on.
+        2) back="$self up" ;;
+    esac
     (( mixed == 0 )) && start_database && end_sessions && end_leftovers || return 1
     [[ -z ${journal[backup]:-} ]] || replace_data "$state/update.dump" || return 1
     run_job migrate || return 1
@@ -1617,16 +1687,17 @@ undo_update() {
     put_back_journal && ! grep -sqx stage=2 "$state/update"
 }
 
-return_failed='The update did not work, and the return to the version from before did not work either. BunnyUI is stopped, and your data is safe.'
+returning='The new version does not work here. BunnyUI returns to the version from before.'
+fail_return() {
+    report back "$back"
+    fail "The update did not work, and the return to the version from before did not work either. BunnyUI is stopped, and your data is safe. Run: $back"
+}
 returned='The update did not work. BunnyUI runs the version from before, with all its data.'
 
 # Return to the version from before. This begins only before anything was received or sent.
 return_to_old() {
-    printf '\nThe new version does not work here. BunnyUI returns to the version from before.\n' || true
-    if ! undo_update; then
-        report back "$back"
-        fail "$return_failed Run: $back"
-    fi
+    printf '\n%s\n' "$returning" || true
+    undo_update || fail_return
     if [[ $unfinished == true ]]; then
         drop_copy
         if ! env -u BUNNY_UI_REPORT "${again[@]}" up; then
@@ -1653,16 +1724,14 @@ finish_return() {
     elif [[ -z ${installed[app]:-} ]]; then
         fail "BunnyUI does not know the version from before. Nothing has changed. $(leave_journal)"
     fi
+    [[ -z ${journal[from]:-} ]] || lock_checkout
     configure
     (BUNNY_UI_REPORT='' && get_images) ||
         fail "BunnyUI could not get the version from before. Nothing has changed. Try again with: $self up"
     backup_dir=
     changing=true
     trap interrupted "${stop_signals[@]}"
-    if ! undo_update; then
-        report back "$back"
-        fail "$return_failed Run: $back"
-    fi
+    undo_update || fail_return
     unset BUNNY_UI_IMAGE BUNNY_UI_PUBLISHER_IMAGE
     BUNNY_UI_AFTER_RETURN=1 exec "${again[@]}" up "${arguments[@]}"
 }
@@ -1684,7 +1753,7 @@ finish_or_return() {
         exit 1
     fi
     rm -f -- "$part"
-    printf '\nThe new version does not work here. BunnyUI returns to the version from before.\n' || true
+    printf '\n%s\n' "$returning" || true
     finish_return
 }
 
@@ -1696,7 +1765,7 @@ finish_present() { # REASON
 }
 
 update() {
-    local target commit name version_name old_name facts containers from='' new_app new_publisher=''
+    local target commit name version_name old_name facts containers from new_app new_publisher=''
     # Whether the version in use has never started completely.
     local unfinished=false
     local -A found=()
@@ -1711,7 +1780,8 @@ update() {
         explained=true
         if [[ ${journal[stage]} != 0 ]]; then
             # This ends with the new version, or with the one from before.
-            env -u BUNNY_UI_UPDATE_RUN "${again[@]}" up || exit 1
+            # Without a value, the variable only says that the output goes to a log.
+            BUNNY_UI_UPDATE_RUN='' "${again[@]}" up || exit 1
             read_values "$state/installed" found
             [[ ${found[app]:-} != "${journal[app]}" ]] || exit 0
             fail "$returned"
@@ -1719,7 +1789,10 @@ update() {
         # The services were stopped, and nothing else. Start them, and then update.
         "${again[@]}" up || exit 1
         explained=false
-        journal=()
+    elif grep -sqx returned "$state/stopped"; then
+        # A return was cut off in its last step, so the version from before comes first.
+        env -u BUNNY_UI_IMAGE -u BUNNY_UI_PUBLISHER_IMAGE -u BUNNY_UI_REPORT "${again[@]}" up ||
+            fail "The version from before did not start, so BunnyUI did not look for a new one. The lines above say why. Try again with: $self up"
     fi
 
     # Check everything first. Nothing changes in this part.
@@ -1738,7 +1811,7 @@ update() {
     target=${BUNNY_UI_IMAGE:-}
     if [[ -z $target ]]; then
         [[ ${installed[app]} != sha256:* ]] ||
-            fail "This version was built on this computer, so nothing has changed. To get newer files and build them, run: git -C $root pull && $self up --build"
+            fail "This version was built on this computer, so nothing has changed. To get newer files and build them, run: git -C $(printf %q "$root") pull && $self up --build"
         target=${installed[app]%@*}:latest
     fi
     name=${BUNNY_UI_PUBLISHER_IMAGE:-}
@@ -1757,6 +1830,7 @@ update() {
 
     keep_images
     if [[ $unfinished == true ]]; then
+        # shellcheck disable=SC2030 # A failure here has another reason than the one of pull.
         (BUNNY_UI_REPORT='' && pull "$target") || finish_present 'BunnyUI cannot see whether a repaired version exists.'
     else
         pull "$target"
@@ -1780,7 +1854,7 @@ update() {
         [[ $old_name =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-.*)?$ ]] ||
             fail 'The installed version does not say which release it is. Nothing has changed.'
         if ! is_newer "$version_name" "$old_name"; then
-            [[ $unfinished == false ]] || finish_present "No repaired version exists yet, because $version_name is the newest one."
+            [[ $unfinished == false ]] || finish_present 'No newer version with a repair exists yet.'
             if [[ $version_name == "$old_name" ]]; then
                 printf 'BunnyUI already has the newest version, %s.\n' "$old_name"
             else
@@ -1840,7 +1914,9 @@ update() {
     note_running
     [[ ${found[app]:-} == "$new_app" && ${running[app]:-} == "$new_app" ]] ||
         fail "The update ended, but another version runs. To start the new one, run: $self up"
-    way_back || true
+    # The start above has printed the way back, so this is only for the report.
+    # shellcheck disable=SC2031 # Subshells silence only their own report.
+    [[ -z ${BUNNY_UI_REPORT:-} ]] || way_back || true
     printf 'BunnyUI now has version %s.\n' "$version_name"
 }
 
@@ -1949,7 +2025,8 @@ restore() { # BACKUP
     sync -- "$state"
     start_services ||
         fail "The data is restored, but BunnyUI did not start. The lines above say why. Try again with: $self up"
-    remember
+    remember_settings
+    trap - "${stop_signals[@]}"
     printf 'Restored %s\n' "$source"
     printf 'Sign in again. Old API keys no longer work, and sending is paused until you turn it on.\n'
 }
@@ -1984,7 +2061,7 @@ case "$command" in
         check_phones
         load_journal
         # That start can lead to an older version, which may know nothing of Tailscale.
-        if [[ $tailscale == true && ( -e $state/update || -e $state/stopped ) ]]; then
+        if [[ $tailscale == true ]] && is_interrupted; then
             fail "An earlier command was interrupted. Nothing has changed. First run: $self up"
         fi
         if [[ -n ${installed[app]:-} ]] && ! has_database; then
@@ -2003,13 +2080,13 @@ case "$command" in
             # This start ends a return, if nothing else began since.
             if [[ -n ${BUNNY_UI_AFTER_RETURN:-} ]] ||
                 { [[ ! -e $state/update ]] && grep -sqx returned "$state/stopped"; }; then after_return=true; fi
-        fi
-        if [[ ${journal[stage]:-0} != 0 && -z ${BUNNY_UI_IMAGE:-} && $build_checkout == false ]]; then
-            finish_files
-            [[ ${journal[stage]} != 1 || -n ${BUNNY_UI_UPDATE_RUN:-} ]] || finish_or_return
-            finishing=true
-            export BUNNY_UI_IMAGE=${journal[app]}
-            if [[ -n ${journal[publisher]:-} ]]; then export BUNNY_UI_PUBLISHER_IMAGE=${journal[publisher]}; fi
+            if [[ ${journal[stage]:-0} != 0 ]]; then
+                finish_files
+                [[ ${journal[stage]} != 1 || -n ${BUNNY_UI_UPDATE_RUN:-} ]] || finish_or_return
+                finishing=true
+                export BUNNY_UI_IMAGE=${journal[app]}
+                if [[ -n ${journal[publisher]:-} ]]; then export BUNNY_UI_PUBLISHER_IMAGE=${journal[publisher]}; fi
+            fi
         fi
         choose_button "$update_button"
         configure
@@ -2067,9 +2144,9 @@ case "$command" in
         reject_pending_restore
         configure
         note_running
-        if ! end_leftovers || ! read_data_state || ! make_backup "${1:-$HOME}" "$schema"; then
-            fail 'The backup failed. Is BunnyUI running?'
-        fi
+        if ! end_leftovers || ! read_data_state; then fail 'The backup failed. Is BunnyUI running?'; fi
+        [[ -n $schema ]] || fail "The database is empty, so there is nothing to save. First run: $self up"
+        make_backup "${1:-$HOME}" "$schema" || fail 'The backup failed. Is BunnyUI running?'
         ;;
     restore)
         (( $# == 1 )) || fail "Name one backup, such as: $self restore ~/bunny-ui-backup.Ab12Cd34"
@@ -2086,8 +2163,8 @@ case "$command" in
         [[ -d $state ]] || exit 0
         lock_installation
         configure
-        rm -f -- "$state/stopped"
         "${compose[@]}" down "$@"
+        rm -f -- "$state/stopped"
         remove_button
         rm -rf -- "$button_dir"
         ;;

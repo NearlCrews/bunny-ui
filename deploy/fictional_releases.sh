@@ -72,6 +72,9 @@ evidence() {
 lose_data='DELETE FROM message_text; DELETE FROM message_input; DELETE FROM radio_command_text;
 DELETE FROM auth_session; UPDATE channel_config SET secret_ciphertext = decode($$00$$, $$hex$$);'
 
+# test_update.sh uses six of these kinds: good, app-crashes, evidence-fails, slow-good,
+# connectors-crash, and plain-connectors-late. The others, and page.json, are for tests by hand in a
+# virtual machine, where a power failure, a full disk, and systemd are real.
 change() { # VERSION KIND
     local name=29990101_${1//[v.]/}
     app_commit='' publisher_commit='' base=false
@@ -83,7 +86,6 @@ change() { # VERSION KIND
         evidence) evidence ;;
         slow-migration) migration "$name" <<< "$lose_data SELECT pg_sleep(${SECONDS_OF_WORK:-150})" ;;
         slow-good) migration "$name" <<< "SELECT pg_sleep(${SECONDS_OF_WORK:-150})" ;;
-        migration-fails) migration "$name" <<< "$lose_data SELECT 1 / 0" ;;
         # The migration commits, and the work after it stops in the middle.
         evidence-fails)
             evidence
