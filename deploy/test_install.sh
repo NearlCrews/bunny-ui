@@ -138,6 +138,33 @@ echo 'app=latest' > "$state/installed"
 refused "Line 1 of $state/installed" "$installer" config --quiet
 rm "$state/installed"
 
+# Two small functions of the installer, on their own.
+eval "$(sed -n '/^is_newer() /,/^}/p; /^repository() /,/^}/p' "$installer")"
+is_newer v0.9.10 v0.9.9
+is_newer v1.2.0 v1.2.0-rc1
+is_newer v1.2.1 v1.2.0-rc1
+if is_newer v0.9.9 v0.9.10 || is_newer v1.2.0 v1.2.0 || is_newer v1.1.9 v1.2.0-rc1; then exit 1; fi
+for name in registry.example:5000/mesh/app{,:1.2,@"$digest",:1.2@"$digest"}; do
+    [[ $(repository "$name") == registry.example:5000/mesh/app ]]
+done
+
+# The files of a new version are tried in a directory that never stays.
+eval "$(sed -n '/^check_new_installer() /,/^}/p' "$installer")"
+mkdir -p "$state/new-files/deploy"
+for command in 'echo image' 'exit 1'; do
+    echo "$command" > "$state/new-files/deploy/compose.sh"
+    # shellcheck disable=SC2034,SC2317,SC2329 # The function of the installer uses these.
+    said=$(
+        again=(env bash compose.sh) new_app=app new_publisher=''
+        repo() { tar --create --directory "$state/new-files" deploy; }
+        docker() { echo "got ${!#}"; }
+        name_full_disk() { [[ -d $state/update.files ]] && echo 'Full. '; }
+        fail() { echo "$1"; exit 1; }
+        check_new_installer HEAD
+    ) || [[ $command == 'exit 1' && $said == 'Full. The files of the new version do not work here.'* ]]
+    [[ ! -e $state/update.files ]]
+done
+
 # CI runs every part of the real tests, and a release waits for those of the update.
 workflows=$(dirname -- "$0")/../.github/workflows
 parts=$(sed -n 's/^parts=(\(.*\))$/\1/p' "$(dirname -- "$0")/test_restore.sh")
@@ -217,9 +244,12 @@ case "$1" in
     volume) ;;
     run)
         echo "$*" >> "$PULLS"
-        [[ $* == *'import bunnyui.runtime.phone_port' && -z ${OLD_IMAGE:-} ]]
+        [[ $* == *'import bunnyui.runtime.phone_port' ]] && exit "${PHONE_PROBE:-0}"
+        exit 1
         ;;
-    image) if [[ ${*: -1} == "$FOREIGN" ]]; then echo "$FOREIGN_ARCH"; else echo "$ENGINE"; fi ;;
+    image)
+        [[ -z $MISSING || ${*: -1} != "$MISSING" ]] || exit 1
+        if [[ ${*: -1} == "$FOREIGN" ]]; then echo "$FOREIGN_ARCH"; else echo "$ENGINE"; fi ;;
     compose)
         # The installer first looks for the plugin, and for an app that has the port already.
         case "$*" in 'compose version' | *' ps --quiet app') exit ;; esac
@@ -274,6 +304,7 @@ case "$*" in
     image*Architecture*) echo amd64 ;;
     image*) echo sha256:0000000000000000000000000000000000000000000000000000000000000000 ;;
     run*--entrypoint\ python\ [!-]*' -c '*from\ alembic*)
+        [[ $HAS != *no-probe* ]] || exit 125
         [[ $HAS == *old* ]] || echo 20270101_36 ;;
     run*) mkdir -p "$BUNNY_UI_STATE_DIR/secrets"
         echo false > "$BUNNY_UI_STATE_DIR/secrets/fixture_mode"
@@ -357,7 +388,8 @@ pathlib.Path(sys.argv[1]).touch()
 time.sleep(60)
 EOT
 listener=$!
-until [[ -e $state/listens ]]; do sleep 0.1; done
+for _ in {1..100}; do [[ ! -e $state/listens ]] || break; sleep 0.1; done
+[[ -e $state/listens ]]
 before_download "Port $port is taken. Run: BUNNY_UI_APP_PORT=$((port + 10)) " ''
 BUNNY_UI_APP_PORT=$high before_download "Port $high is taken. Run: BUNNY_UI_APP_PORT=$((high - 10)) " ''
 refused 'not get' first 'running no-download'
@@ -468,6 +500,8 @@ if grep -Fq web-name "$calls"; then exit 1; fi
 rm -rf -- "$new/publisher"
 refused 'The installed version cannot do this yet' first 'old owner' --tailscale
 if [[ -e $new/publisher ]] || grep -Eq ' up |web-name' "$calls"; then exit 1; fi
+refused 'The BunnyUI image does not work on this computer' first 'no-probe owner' --tailscale
+if [[ -e $new/publisher ]] || grep -Eq ' up |web-name' "$calls"; then exit 1; fi
 # What was interrupted comes first, because it can return to an old version.
 for stage in 1 2 3; do
     printf 'format=1\nstage=%s\napp=registry.example/app@sha256:%064d\n' "$stage" 1 > "$new/update"
@@ -519,7 +553,7 @@ printf 'app=registry.example/app@%s\n' "$digest" > "$phone/state/installed"
 # Start with these addresses, and stop at the first use of Compose.
 with_addresses() { # ADDRESSES COMMAND...
     : > "$state/pulls"
-    if ADDRESSES=$1 ENGINE=amd64 MISSING='' FOREIGN='' PULLS="$state/pulls" PATH="$state/bin:$PATH" DOCKER_CONTEXT='' \
+    if ADDRESSES=$1 ENGINE=amd64 MISSING=${missing:-} FOREIGN='' PULLS="$state/pulls" PATH="$state/bin:$PATH" DOCKER_CONTEXT='' \
         DOCKER_HOST='' BUNNY_UI_STATE_DIR="$phone/state" "$phone/checkout/deploy/compose.sh" "${@:2}" > "$state/error" 2>&1; then exit 1; fi
 }
 opens() { grep -q '^compose .*compose.install-phones.yaml' "$state/pulls"; }
@@ -551,12 +585,19 @@ with_addresses '' up --phones 192.168.1.21
 opens
 # An image without the program for phones starts without them.
 for command in up update; do
-    OLD_IMAGE=1 with_addresses '127.0.0.1 192.168.1.20' "$command"
+    PHONE_PROBE=1 with_addresses '127.0.0.1 192.168.1.20' "$command"
     starts_without_phones
 done
-OLD_IMAGE=1 with_addresses '127.0.0.1 192.168.1.21' up --phones 192.168.1.21
-grep -Fq 'too old for --phones. Nothing has changed.' "$state/error"
+PHONE_PROBE=1 with_addresses '127.0.0.1 192.168.1.21' up --phones 192.168.1.21
+grep -Fq 'too old for --phones, so phones stay off.' "$state/error"
 if grep -q '^compose ' "$state/pulls"; then exit 1; fi
+# A container that could not run says nothing about the version.
+PHONE_PROBE=125 with_addresses '127.0.0.1 192.168.1.20' up
+starts_without_phones
+grep -Fq 'BunnyUI could not check whether this version is ready for phones' "$state/error"
+PHONE_PROBE=125 with_addresses '127.0.0.1 192.168.1.21' up --phones 192.168.1.21
+grep -Fq 'The BunnyUI image does not work on this computer, so phones stay off.' "$state/error"
+if grep -Fq 'too old' "$state/error" || grep -q '^compose ' "$state/pulls"; then exit 1; fi
 
 # Notes of an update that are damaged, or from a newer installer, always name a way to go on.
 notes=$phone/state/update
@@ -622,3 +663,69 @@ if grep -Fq damaged "$state/error" || grep -q '^compose ' "$state/pulls"; then e
 printf '%s\n' "$whole" > "$notes"
 with_addresses '127.0.0.1 192.168.1.20' up
 grep -q '^compose ' "$state/pulls"
+rm "$notes"
+
+# After the services started, a version that is gone from the registry leaves only the backup.
+newest=registry.example/app@sha256:$(printf '%064d' 7)
+printf 'format=1\nstage=3\napp=%s\nbackup=%s\n' "$newest" "$phone/elsewhere" > "$notes"
+missing=$newest with_addresses '' up
+grep -Fq "Docker could not get $newest" "$state/error"
+grep -Fq "To return to the version and the data from before the update, run: $way $phone/elsewhere" "$state/error"
+rm "$notes"
+
+# A return that was cut off while the services started ends before an update looks for anything.
+echo returned > "$phone/state/stopped"
+with_addresses '' update
+grep -Fq 'The version from before did not start, so BunnyUI did not look for a new one.' "$state/error"
+if grep -q ':latest' "$state/pulls"; then exit 1; fi
+rm "$phone/state/stopped"
+
+# Git uses no folder of another account.
+GIT_TEST_ASSUME_DIFFERENT_OWNER=1 with_addresses '' update
+grep -Fq "The folder $phone/checkout belongs to another account, so Git does not use it. Nothing has changed." "$state/error"
+
+# Only one installation at a time moves the files that two of them share, also when it goes on
+# with a return. Without a note of the return, the files stay, because the installer from before
+# would try the new version again. What Git leaves running gets no lock.
+here=$(git -C "$phone/checkout" rev-parse HEAD)
+echo newer > "$phone/checkout/deploy/newer"
+git -C "$phone/checkout" add --all
+git -C "$phone/checkout" -c user.name=Test -c user.email=test@example.invalid commit --quiet --message newer
+returning() {
+    printf 'format=1\nstage=2\napp=%s\nfrom=%s\ncommit=%s\n' "$newest" "$here" "$(git -C "$phone/checkout" rev-parse HEAD)" > "$notes"
+}
+returning
+exec 7>"$phone/checkout/.git/bunny-ui.lock"
+flock 7
+with_addresses '' up
+exec 7>&-
+grep -Fq 'Another installation updates these files now.' "$state/error"
+[[ -e $phone/checkout/deploy/newer ]]
+cat > "$state/bin/mv" <<EOT
+#!/usr/bin/env bash
+[[ \${!#} != "$notes" ]] || exit 1
+exec $(type -P mv) "\$@"
+EOT
+cat > "$state/bin/git" <<EOT
+#!/usr/bin/env bash
+if [[ /proc/self/fd/8 -ef "$phone/checkout/.git/bunny-ui.lock" || /proc/self/fd/9 -ef "$phone/state/install.lock" ]]; then
+    echo "\$*" >> "$state/leaks"
+fi
+exec $(type -P git) "\$@"
+EOT
+chmod +x "$state/bin/mv" "$state/bin/git"
+with_addresses '' up
+[[ -e $phone/checkout/deploy/newer ]]
+grep -Fq 'The files stay new.' "$state/error"
+rm "$state/bin/mv"
+with_addresses '' up
+[[ ! -e $phone/checkout/deploy/newer ]]
+[[ ! -e $state/leaks ]] || { cat "$state/leaks" >&2; exit 1; }
+rm "$notes"
+
+# The command for a local build works in a folder with spaces, too.
+cp -R "$phone/checkout" "$phone/my files"
+echo "app=$digest" > "$phone/state/installed"
+if ADDRESSES='' ENGINE=amd64 MISSING='' FOREIGN='' PULLS="$state/pulls" PATH="$state/bin:$PATH" DOCKER_CONTEXT='' DOCKER_HOST='' \
+    BUNNY_UI_STATE_DIR="$phone/state" "$phone/my files/deploy/compose.sh" update > "$state/error" 2>&1; then exit 1; fi
+grep -Fq "run: git -C $phone/my\\ files pull && " "$state/error"
