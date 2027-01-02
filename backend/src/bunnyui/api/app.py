@@ -138,7 +138,7 @@ def create_app(
         openapi_url=None,
         responses={
             status: {"model": Problem, "description": "Request failed"}
-            for status in (400, 401, 403, 404, 409, 413, 422, 429, 503)
+            for status in (400, 401, 403, 404, 408, 409, 413, 422, 429, 503)
         },
     )
     app.add_middleware(RequestBoundary, origin=public_origin, web_socket=web_socket)

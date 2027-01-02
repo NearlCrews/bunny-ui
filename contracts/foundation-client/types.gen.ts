@@ -9489,6 +9489,10 @@ export type AlertsApiV1AlertsGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -9549,6 +9553,10 @@ export type AddAlertApiV1AlertsPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -9615,6 +9623,10 @@ export type AnswerOfferApiV1AlertsOfferPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -9669,6 +9681,10 @@ export type AvailableApiV1AnalysisAvailabilityGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -9737,6 +9753,10 @@ export type ChangesApiV1AnalysisChangesGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -9810,6 +9830,10 @@ export type ComparisonApiV1AnalysisComparisonGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -9877,6 +9901,10 @@ export type LinksApiV1AnalysisLinksGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -9950,6 +9978,10 @@ export type PatternsApiV1AnalysisPatternsGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -10007,6 +10039,10 @@ export type PreviewApiV1AnalysisPreviewPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -10061,6 +10097,10 @@ export type SettingsApiV1AnalysisProviderGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -10124,6 +10164,10 @@ export type SaveSettingsApiV1AnalysisProviderPutErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -10195,6 +10239,10 @@ export type DeleteKeyApiV1AnalysisProviderKeyDeleteErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -10258,6 +10306,10 @@ export type StoreKeyApiV1AnalysisProviderKeyPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -10312,6 +10364,10 @@ export type StartApiV1AnalysisRunsPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -10377,6 +10433,10 @@ export type RunApiV1AnalysisRunsRunIdGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -10439,6 +10499,10 @@ export type CancelApiV1AnalysisRunsRunIdCancelPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -10498,6 +10562,10 @@ export type PayloadsApiV1AnalysisRunsRunIdPayloadsGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -10571,6 +10639,10 @@ export type SnapshotApiV1AnalysisSnapshotGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -10625,6 +10697,10 @@ export type ThreadsApiV1AnalysisThreadsGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -10692,6 +10768,10 @@ export type DeleteThreadApiV1AnalysisThreadsThreadIdDeleteErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -10751,6 +10831,10 @@ export type ThreadApiV1AnalysisThreadsThreadIdGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -10825,6 +10909,10 @@ export type WeatherApiV1AnalysisWeatherGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -10879,6 +10967,10 @@ export type AttentionApiV1AttentionGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -10947,6 +11039,10 @@ export type AcknowledgeApiV1AttentionNoticeIdAcknowledgePostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -11024,6 +11120,10 @@ export type AuditApiV1AuthAuditGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -11090,6 +11190,10 @@ export type CredentialsApiV1AuthCredentialsGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -11150,6 +11254,10 @@ export type IssueApiV1AuthCredentialsPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -11215,6 +11323,10 @@ export type RevokeCredentialApiV1AuthCredentialsIdDeleteErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -11269,6 +11381,10 @@ export type LoginApiV1AuthLoginPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -11329,6 +11445,10 @@ export type LogoutApiV1AuthLogoutPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -11386,6 +11506,10 @@ export type MeApiV1AuthMeGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -11440,6 +11564,10 @@ export type ChangePasswordApiV1AuthPasswordPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -11509,6 +11637,10 @@ export type SessionsApiV1AuthSessionsGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -11568,6 +11700,10 @@ export type RevokeSessionApiV1AuthSessionsIdDeleteErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -11645,6 +11781,10 @@ export type PageApiV1CommandsGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -11708,6 +11848,10 @@ export type SubmitApiV1CommandsPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -11762,6 +11906,10 @@ export type ControlApiV1CommandsControlGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -11828,6 +11976,10 @@ export type PauseApiV1CommandsControlPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -11887,6 +12039,10 @@ export type GetApiV1CommandsCommandIdGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -11958,6 +12114,10 @@ export type CancelApiV1CommandsCommandIdCancelPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -12024,6 +12184,10 @@ export type ConversationsApiV1ConversationsGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -12081,6 +12245,10 @@ export type OpenDirectApiV1ConversationsPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -12135,6 +12303,10 @@ export type ReadAllApiV1ConversationsReadPutErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -12225,6 +12397,10 @@ export type PageApiV1ConversationsConversationIdMessagesGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -12293,6 +12469,10 @@ export type SendApiV1ConversationsConversationIdMessagesPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -12355,6 +12535,10 @@ export type ReadApiV1ConversationsConversationIdReadPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -12414,6 +12598,10 @@ export type SendersApiV1ConversationsConversationIdSendersGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -12485,6 +12673,10 @@ export type StoreChannelApiV1ConversationsConversationIdStoragePutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -12553,6 +12745,10 @@ export type DeleteConversationTextApiV1ConversationsConversationIdTextDeleteErro
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -12607,6 +12803,10 @@ export type JobsApiV1DecodingJobsGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -12673,6 +12873,10 @@ export type StartApiV1DecodingJobsPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -12732,6 +12936,10 @@ export type ResumeApiV1DecodingJobsJobIdContinuePostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -12797,6 +13005,10 @@ export type StopApiV1DecodingJobsJobIdStopPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -12851,6 +13063,10 @@ export type DirectSourcesApiV1DirectSourcesGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -12919,6 +13135,10 @@ export type CreateDirectSourceApiV1DirectSourcesPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -12984,6 +13204,10 @@ export type UpdateDirectSourceApiV1DirectSourcesIdPutErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -13056,6 +13280,10 @@ export type EventsApiV1EventsGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -13148,6 +13376,10 @@ export type ExportApiV1ExportsKindGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -13224,6 +13456,10 @@ export type FleetApiV1FleetGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -13283,6 +13519,10 @@ export type RadioApiV1FleetIdGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -13346,6 +13586,10 @@ export type LinkApiV1IdentityLinksPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -13417,6 +13661,10 @@ export type UnlinkApiV1IdentityLinksGroupIdUnlinkPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -13485,6 +13733,10 @@ export type DeleteAccessKeyApiV1IntegrationsTailscaleDeleteErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -13539,6 +13791,10 @@ export type AccessKeyApiV1IntegrationsTailscaleGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -13605,6 +13861,10 @@ export type StoreAccessKeyApiV1IntegrationsTailscalePutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -13664,6 +13924,10 @@ export type OwnerOperationApiV1ManagementOperationsIdGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -13735,6 +13999,10 @@ export type CancelOwnerApiV1ManagementOperationsIdCancelPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -13789,6 +14057,10 @@ export type MeshcoreSourcesApiV1MeshcoreSourcesGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -13854,6 +14126,10 @@ export type CreateMeshcoreSourceApiV1MeshcoreSourcesPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -13925,6 +14201,10 @@ export type UpdateMeshcoreSourceApiV1MeshcoreSourcesIdPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -13993,6 +14273,10 @@ export type StoreDirectApiV1MessagePoliciesNetworkIdPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -14047,6 +14331,10 @@ export type RetentionApiV1MessageRetentionGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -14113,6 +14401,10 @@ export type StoreRetentionApiV1MessageRetentionPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -14176,6 +14468,10 @@ export type DeleteAllTextApiV1MessageTextDeleteErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -14230,6 +14526,10 @@ export type SearchApiV1MessagesSearchPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -14301,6 +14601,10 @@ export type DeleteMessageApiV1MessagesMessageIdTextDeleteErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -14363,6 +14667,10 @@ export type SourceCheckApiV1MqttChecksIdGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -14417,6 +14725,10 @@ export type SourcesApiV1MqttSourcesGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -14482,6 +14794,10 @@ export type CreateSourceApiV1MqttSourcesPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -14553,6 +14869,10 @@ export type UpdateSourceApiV1MqttSourcesIdPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -14618,6 +14938,10 @@ export type CheckSourceApiV1MqttSourcesIdChecksPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -14689,6 +15013,10 @@ export type EnrollApiV1MqttSourcesIdNodesPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -14743,6 +15071,10 @@ export type NetworksApiV1NetworksGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -14811,6 +15143,10 @@ export type CreateNetworkApiV1NetworksPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -14870,6 +15206,10 @@ export type ChannelsApiV1NetworksIdChannelsGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -14943,6 +15283,10 @@ export type SaveChannelApiV1NetworksIdChannelsPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -15005,6 +15349,10 @@ export type NodeDataApiV1NodesIdDataGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -15064,6 +15412,10 @@ export type OwnerManagementApiV1NodesIdManagementGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -15135,6 +15487,10 @@ export type ChangeOwnerApiV1NodesIdManagementChangesPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -15194,6 +15550,10 @@ export type OwnerEnrollmentApiV1NodesIdManagementEnrollmentGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -15265,6 +15625,10 @@ export type SetOwnerEnrollmentApiV1NodesIdManagementEnrollmentPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -15331,6 +15695,10 @@ export type OwnerByKeyApiV1NodesIdManagementOperationsByKeyKeyGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -15390,6 +15758,10 @@ export type PreviewOwnerApiV1NodesIdManagementPreviewsPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -15461,6 +15833,10 @@ export type ReadOwnerApiV1NodesIdManagementReadsPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -15524,6 +15900,10 @@ export type SettingManagementApiV1NodesIdManagementSettingsSettingGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -15599,6 +15979,10 @@ export type ChangeSettingApiV1NodesIdManagementSettingsSettingChangesPostErrors 
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -15662,6 +16046,10 @@ export type SettingEnrollmentApiV1NodesIdManagementSettingsSettingEnrollmentGetE
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -15737,6 +16125,10 @@ export type SetSettingEnrollmentApiV1NodesIdManagementSettingsSettingEnrollmentP
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -15800,6 +16192,10 @@ export type PreviewSettingApiV1NodesIdManagementSettingsSettingPreviewsPostError
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -15875,6 +16271,10 @@ export type ReadSettingApiV1NodesIdManagementSettingsSettingReadsPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -15940,6 +16340,10 @@ export type ClearPositionApiV1NodesIdPositionOverrideDeleteErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -16011,6 +16415,10 @@ export type SetPositionApiV1NodesIdPositionOverridePutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -16079,6 +16487,10 @@ export type WatchApiV1NodesIdWatchedPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -16141,6 +16553,10 @@ export type CapabilitiesApiV1NodesNodeIdCommandsCapabilitiesGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -16200,6 +16616,10 @@ export type KeyApiV1NodesNodeIdIdentityGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -16271,6 +16691,10 @@ export type PinApiV1NodesNodeIdIdentityPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -16339,6 +16763,10 @@ export type HistoryApiV1NodesNodeIdIdentityHistoryGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -16417,6 +16845,10 @@ export type CandidatesApiV1NodesNodeIdIdentityLinkCandidatesGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -16492,6 +16924,10 @@ export type LinksApiV1NodesNodeIdIdentityLinksGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -16546,6 +16982,10 @@ export type SchemaApiV1OpenapiJsonGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -16604,6 +17044,10 @@ export type PluginsApiV1PluginsGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -16658,6 +17102,10 @@ export type PublicationsApiV1PublicationsGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -16723,6 +17171,10 @@ export type CreatePublicationApiV1PublicationsPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -16803,6 +17255,10 @@ export type RetirePublicationApiV1PublicationsPublicationIdDeleteErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -16871,6 +17327,10 @@ export type SavePublicationApiV1PublicationsPublicationIdPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -16931,6 +17391,10 @@ export type BeginApiV1RadioSetupChecksPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -16996,6 +17460,10 @@ export type CancelApiV1RadioSetupChecksCheckIdDeleteErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -17055,6 +17523,10 @@ export type CheckApiV1RadioSetupChecksCheckIdGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -17120,6 +17592,10 @@ export type EnterCodeApiV1RadioSetupChecksCheckIdCodePutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -17179,6 +17655,10 @@ export type ConnectApiV1RadioSetupChecksCheckIdConnectionPutErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -17245,6 +17725,10 @@ export type WatchApiV1RadioSetupInternetPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -17302,6 +17786,10 @@ export type SearchApiV1RadioSetupSearchesPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -17356,6 +17844,10 @@ export type RulesApiV1RulesGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -17424,6 +17916,10 @@ export type CreateApiV1RulesPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -17478,6 +17974,10 @@ export type CatalogApiV1RulesCatalogGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -17538,6 +18038,10 @@ export type PreviewApiV1RulesPreviewPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -17592,6 +18096,10 @@ export type SettingsApiV1RulesSettingsGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -17658,6 +18166,10 @@ export type SaveSettingsApiV1RulesSettingsPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -17712,6 +18224,10 @@ export type ValidateApiV1RulesValidatePostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -17788,6 +18304,10 @@ export type DeleteApiV1RulesRuleIdDeleteErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -17847,6 +18367,10 @@ export type RuleApiV1RulesRuleIdGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -17918,6 +18442,10 @@ export type SaveApiV1RulesRuleIdPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -17983,6 +18511,10 @@ export type DisableApiV1RulesRuleIdDisablePostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -18054,6 +18586,10 @@ export type EnableApiV1RulesRuleIdEnablePostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -18122,6 +18658,10 @@ export type PauseApiV1RulesRuleIdPausePostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -18187,6 +18727,10 @@ export type ResumeApiV1RulesRuleIdResumePostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -18265,6 +18809,10 @@ export type RunsApiV1RulesRuleIdRunsGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -18331,6 +18879,10 @@ export type VersionApiV1RulesRuleIdVersionsVersionGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -18385,6 +18937,10 @@ export type SetupApiV1SetupPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -18445,6 +19001,10 @@ export type StatusApiV1SetupStatusGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -18499,6 +19059,10 @@ export type SnapshotApiV1SnapshotGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -18572,6 +19136,10 @@ export type DeleteSourceApiV1SourcesIdDeleteErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -18653,6 +19221,10 @@ export type SummariesApiV1StatisticsFamilyGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -18707,6 +19279,10 @@ export type ConfigurationApiV1StoragePolicyGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -18773,6 +19349,10 @@ export type SaveApiV1StoragePolicyPatchErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -18830,6 +19410,10 @@ export type StatusApiV1StorageStatusGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -18884,6 +19468,10 @@ export type StateApiV1UpdatesGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -18952,6 +19540,10 @@ export type SaveApiV1UpdatesSettingsPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -19015,6 +19607,10 @@ export type StartApiV1UpdatesStartPostErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -19069,6 +19665,10 @@ export type NodesApiV1VirtualNodesGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -19134,6 +19734,10 @@ export type CreateApiV1VirtualNodesPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -19210,6 +19814,10 @@ export type DeleteApiV1VirtualNodesNodeIdDeleteErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -19275,6 +19883,10 @@ export type SaveApiV1VirtualNodesNodeIdPutErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -19346,6 +19958,10 @@ export type AdministrationApiV1VirtualNodesNodeIdAdministrationPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -19400,6 +20016,10 @@ export type StateApiV1WeatherGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -19466,6 +20086,10 @@ export type SaveApiV1WeatherSettingsPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -19526,6 +20150,10 @@ export type AddApiV1WeatherSitesPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -19597,6 +20225,10 @@ export type DeleteApiV1WeatherSitesSiteIdDeleteErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -19665,6 +20297,10 @@ export type RenameApiV1WeatherSitesSiteIdPutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -19719,6 +20355,10 @@ export type FindTownsApiV1WeatherTownSearchesPostErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -19790,6 +20430,10 @@ export type RemoveWebNameApiV1WebNameDeleteErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -19844,6 +20488,10 @@ export type WebNameApiV1WebNameGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -19910,6 +20558,10 @@ export type SaveWebNameApiV1WebNamePutErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -19964,6 +20616,10 @@ export type QrCodeApiV1WebNameQrGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -20065,6 +20721,10 @@ export type WorkspaceApiV1WorkspaceGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -20121,6 +20781,10 @@ export type MovementsApiV1WorkspaceMovementsGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -20184,6 +20848,10 @@ export type NetworksApiV1WorkspaceNetworksGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -20241,6 +20909,10 @@ export type SourcesApiV1WorkspaceSourcesGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
@@ -20319,6 +20991,10 @@ export type ReceptionsApiV1WorkspaceTrafficPacketReceptionsGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -20394,6 +21070,10 @@ export type DetailsApiV1WorkspaceKindGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -20451,6 +21131,10 @@ export type HealthHealthzGetErrors = {
     /**
      * Request failed
      */
+    408: Problem;
+    /**
+     * Request failed
+     */
     409: Problem;
     /**
      * Request failed
@@ -20505,6 +21189,10 @@ export type ReadinessReadyzGetErrors = {
      * Request failed
      */
     404: Problem;
+    /**
+     * Request failed
+     */
+    408: Problem;
     /**
      * Request failed
      */
