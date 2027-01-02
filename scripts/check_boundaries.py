@@ -381,10 +381,11 @@ def frontend_violations(path: Path, source: str) -> list[str]:
         "live": {"shared", "live", "contracts"},
     }
     cleaned = _strip_js_comments(source)
-    violations: list[str] = []
-    for match in DYNAMIC_IMPORT.finditer(cleaned):
-        if not STATIC_STRING.fullmatch(match.group(1)):
-            violations.append(f"{path}: computed dynamic imports are forbidden by boundary checks")
+    violations = [
+        f"{path}: computed dynamic imports are forbidden by boundary checks"
+        for match in DYNAMIC_IMPORT.finditer(cleaned)
+        if not STATIC_STRING.fullmatch(match.group(1))
+    ]
     if layer in {"ui", "rendering"} and GLOBAL_FETCH.search(cleaned):
         violations.append(f"{path}: UI primitives and renderers cannot call network APIs directly")
     contracts_root = repo_root / "contracts"

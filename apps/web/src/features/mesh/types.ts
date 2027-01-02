@@ -3,7 +3,6 @@ export type {
   Workspace,
   WorkspaceLink,
   WorkspaceNode,
-  WorkspaceSource,
 } from "../../../../../contracts/foundation-client/types.gen";
 
 /** The pages that one radio has below its own page. */

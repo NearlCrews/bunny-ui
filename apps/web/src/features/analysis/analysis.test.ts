@@ -721,7 +721,7 @@ describe("the key at OpenRouter", () => {
         enabled: true,
         model: "example/model",
         budgets: { run: 1, day: 2, month: 3 },
-      } as Parameters<typeof providerInput>[0]),
+      }),
     ).toEqual({
       revision: 4,
       enabled: true,

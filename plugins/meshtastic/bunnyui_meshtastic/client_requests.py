@@ -356,7 +356,7 @@ def _reading(
 
 
 def _section(
-    message: type[config_pb2.Config] | type[module_config_pb2.ModuleConfig], kind: int
+    message: type[config_pb2.Config | module_config_pb2.ModuleConfig], kind: int
 ) -> str | None:
     """Both request enumerations follow the field order of their message, from zero."""
     found = message.DESCRIPTOR.fields_by_number.get(kind + 1)

@@ -254,7 +254,7 @@ def _value(metric: Metric, value: object) -> float | None:
     if value is None:
         return None
     low, high = VALID[metric]
-    number = _number(value, high if -low < high else -low)
+    number = _number(value, max(-low, high))
     if not low <= number <= high:
         raise ValueError
     return number

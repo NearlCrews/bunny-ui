@@ -6,7 +6,7 @@ transaction. The preview only shows it, so a preview cannot use other rules or l
 
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from bunnyui.domain.airtime import operation_airtime_ms
@@ -133,7 +133,7 @@ def _soonest(refusals: list[Refusal]) -> Refusal:
     """Prefer the refusal that ends first, because it decides when anything can happen."""
     timed = [item for item in refusals if item.next_at is not None]
     if timed:
-        return min(timed, key=lambda item: item.next_at or datetime.max)
+        return min(timed, key=lambda item: item.next_at or _NEVER)
     return refusals[0]
 
 
@@ -237,6 +237,7 @@ def record_send(world: World, action: PlannedAction) -> World:
 
 
 # These reasons belong to one target. Another target can still be possible.
+_NEVER = datetime.max.replace(tzinfo=UTC)
 _TARGET_REASONS = frozenset(
     {
         Skip.TARGET_UNKNOWN,
@@ -284,7 +285,7 @@ def _plan_requests(
         )
         return
     timed = [item for item in skipped if item.next_at is not None]
-    yield min(timed, key=lambda item: item.next_at or datetime.max) if timed else skipped[0]
+    yield min(timed, key=lambda item: item.next_at or _NEVER) if timed else skipped[0]
 
 
 def _responders(definition: RuleDefinition, receptions: tuple[Reception, ...]) -> list[Reception]:

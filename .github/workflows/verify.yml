@@ -84,7 +84,7 @@ jobs:
     name: Update the present release
     permissions:
       contents: read
-      packages: read
+      packages: read # To load images.
     uses: ./.github/workflows/update-release.yml
 
   # Each part makes its own registry, releases, and installation, and removes them.
@@ -103,7 +103,9 @@ jobs:
           persist-credentials: false
 
       - name: Update, interrupt, and restore a real installation
-        run: ./deploy/test_restore.sh ${{ matrix.part }}
+        env:
+          PART: ${{ matrix.part }}
+        run: ./deploy/test_restore.sh "$PART"
 
   arm64:
     name: Installation on ARM64

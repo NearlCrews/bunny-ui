@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../shared/api";
-import type {
-  DirectSource,
-  SourceHealth,
-} from "../../shared/direct-sources-api";
+import type { SourceHealth } from "../../shared/direct-sources-api";
 import type { MeshCoreSource } from "../../shared/meshcore-sources-api";
-import type { MqttSource } from "../../shared/sources-api";
 import { notLive, sourceFacts } from "./facts";
 import { fieldProblem, sourceError } from "./source-errors";
 import {
@@ -33,7 +29,7 @@ const radio = (health?: Partial<SourceHealth>, enabled = true): SourceItem => ({
       expected_node_id: "!1234abcd",
       enabled,
     },
-  } as DirectSource,
+  },
 });
 const core = (
   source_type: Role,
@@ -54,7 +50,7 @@ const core = (
       expected_public_key: "4a9f".repeat(16),
       enabled,
     },
-  } as MeshCoreSource,
+  },
 });
 const server = (health?: Partial<SourceHealth>): SourceItem => ({
   kind: "server",
@@ -71,7 +67,7 @@ const server = (health?: Partial<SourceHealth>): SourceItem => ({
       topics: ["a/#"],
       enabled: true,
     },
-  } as MqttSource,
+  },
 });
 const label = (item: SourceItem) => sourceState(item).label;
 

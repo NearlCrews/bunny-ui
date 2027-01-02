@@ -22,10 +22,8 @@ export type {
   Exclusion,
   Fact,
   FindingView,
-  KeyStatus,
   Part,
   Payload,
-  Point,
   PreviewView,
   ProviderInput,
   QuestionInput,
@@ -37,7 +35,6 @@ export type {
   Subject,
   ThreadSummary,
   ThreadView,
-  TurnView,
   WeatherOrigin,
 } from "../../../../contracts/foundation-client/types.gen";
 

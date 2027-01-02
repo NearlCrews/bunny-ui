@@ -19,7 +19,6 @@ export type {
   MqttSourceInputWritable,
   Network,
   SourceCheck,
-  SourceHealth,
 } from "../../../../contracts/foundation-client/types.gen";
 
 export const sourcesApi = {

@@ -57,7 +57,7 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
-      packages: write
+      packages: write # To store images.
     env:
       APP_IMAGE: ${{ needs.names.outputs.app }}:${{ github.ref_name }}-${{ matrix.architecture }}
       PUBLISHER_IMAGE: ${{ needs.names.outputs.publisher }}:${{ github.ref_name }}-${{ matrix.architecture }}
@@ -96,7 +96,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      packages: write
+      packages: write # To store images.
     env:
       APP_IMAGE: ${{ needs.names.outputs.app }}:${{ github.ref_name }}
       PUBLISHER_IMAGE: ${{ needs.names.outputs.publisher }}:${{ github.ref_name }}
@@ -122,7 +122,7 @@ jobs:
     needs: [names, join]
     permissions:
       contents: read
-      packages: read
+      packages: read # To load images.
     uses: ./.github/workflows/update-release.yml
     with:
       app-image: ${{ needs.names.outputs.app }}:${{ github.ref_name }}
@@ -139,7 +139,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write # To mark the release as stable.
-      packages: write
+      packages: write # To store images.
     env:
       APP_IMAGE: ${{ needs.names.outputs.app }}
       PUBLISHER_IMAGE: ${{ needs.names.outputs.publisher }}

@@ -208,10 +208,10 @@ export function questionOf(
     window: keep ? null : windowOf(scope, now),
     filters: keep
       ? {}
-      : ({
+      : {
           ...filters,
           ...(watched ? { watched: watched === "true" } : {}),
-        } as QuestionInput["filters"]),
+        },
     transmitter: keep ? null : (link?.transmitter.id ?? null),
     receiver: keep ? null : (link?.receiver.id ?? null),
   };

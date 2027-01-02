@@ -98,7 +98,8 @@ class WebNameKeeper:
         elif self._seen is not None and self._seen[0] == wanted.revision:
             _, report, removed = self._seen
         if wanted.removing and removed:
-            return await asyncio.to_thread(self._runtime.finish, wanted.revision, self._epoch)
+            await asyncio.to_thread(self._runtime.finish, wanted.revision, self._epoch)
+            return
         now = asyncio.get_running_loop().time()
         last = self._reported
         if last is None or last[1:] != (wanted.revision, report) or now - last[0] >= REPORT_SECONDS:

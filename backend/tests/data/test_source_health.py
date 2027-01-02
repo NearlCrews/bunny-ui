@@ -15,8 +15,8 @@ AT = datetime(2026, 12, 27, 12, tzinfo=UTC)
 
 
 def test_every_time_and_every_list_of_a_stored_health_keeps_its_type() -> None:
-    values: dict[str, Any] = {name: AT for name in HEALTH_TIMES}
-    values |= {name: (0, 3) for name in HEALTH_TUPLES}
+    values: dict[str, Any] = dict.fromkeys(HEALTH_TIMES, AT)
+    values |= dict.fromkeys(HEALTH_TUPLES, (0, 3))
     health = SourceHealth(state="connected", radio_channel_utilization=12.5, **values)
     payload = json.loads(json.dumps(asdict(health), default=datetime.isoformat))
     read = health_view(

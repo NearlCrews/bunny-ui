@@ -73,7 +73,6 @@ from sqlalchemy.orm import Session
 
 LEASE = timedelta(seconds=90)
 MAX_ATTEMPTS = 3
-RUNNER = "analysis-runner"
 
 
 def _utc(value: datetime | None) -> datetime | None:

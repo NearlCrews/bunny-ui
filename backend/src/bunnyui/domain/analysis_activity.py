@@ -213,8 +213,6 @@ class ActivityPattern:
     series: tuple[Series, ...]
     limitations: tuple[Limitation, ...]
     usable_hours: int
-    # Hours that were checked for an unusual count.
-    checked_hours: int
     # More unusual hours were found than the result can list.
     truncated: bool = False
 
@@ -337,7 +335,7 @@ def activity_pattern(
     if len(typical) < size:
         limits.append(Limitation.HISTORY_TOO_SHORT)
     if not typical:
-        return ActivityPattern((), (shape,), tuple(limits), len(usable), 0)
+        return ActivityPattern((), (shape,), tuple(limits), len(usable))
     limits.append(Limitation.MANY_COMPARISONS)
     ordered = sorted(typical, key=lambda place: (-typical[place], place))
     facts = [
@@ -372,10 +370,7 @@ def activity_pattern(
         )
         for start, count, _ in unusual[:limit]
     )
-    checked = sum(len(places[place]) for place in typical)
-    return ActivityPattern(
-        tuple(facts), (shape,), tuple(limits), len(usable), checked, len(unusual) > limit
-    )
+    return ActivityPattern(tuple(facts), (shape,), tuple(limits), len(usable), len(unusual) > limit)
 
 
 def _unusual(

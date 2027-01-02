@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -345,7 +344,7 @@ func (d stateDir) unpack(source io.Reader) error {
 		}
 		id, _, inside := strings.Cut(head.Name, "/")
 		if head.Typeflag != tar.TypeReg || !filepath.IsLocal(head.Name) || !inside || !validID.MatchString(id) {
-			return fmt.Errorf("the archive is not a packed publisher state")
+			return errors.New("the archive is not a packed publisher state")
 		}
 		path := filepath.Join(fresh, filepath.FromSlash(head.Name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

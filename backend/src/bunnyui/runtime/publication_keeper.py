@@ -239,12 +239,15 @@ class Keeper:
         with suppress(SQLAlchemyError):
             for item in self._plan.publications:
                 if item.retiring_since is not None and self._drained(item):
-                    return await self._finish(item)
+                    await self._finish(item)
+                    return
             if self._check_due():
-                return await self._check()
+                await self._check()
+                return
             for item in self._plan.publications:
                 if self._may_join(item) and self._access.state == "valid":
-                    return await self._join(item)
+                    await self._join(item)
+                    return
 
     # Each task keeps the key that it started with. Another one can replace it during a request,
     # and the answer says nothing about that one.
@@ -289,11 +292,13 @@ class Keeper:
         access = self._access
         expires_at = access.expires_at
         if expires_at is not None and expires_at <= self._clock():
-            return await self._set_access(access, "expired", expires_at)
+            await self._set_access(access, "expired", expires_at)
+            return
         try:
             expires_at = await asyncio.to_thread(self._token(access).expiry)
         except TailscaleError as error:
-            return await self._failed(access, error.code)
+            await self._failed(access, error.code)
+            return
         expired = expires_at is not None and expires_at <= self._clock()
         await self._set_access(access, "expired" if expired else "valid", expires_at)
 
@@ -335,7 +340,8 @@ class Keeper:
             elif error.code not in {"unreachable", "refused", "unreadable"}:
                 # Another try gives the same answer, so it waits for a person.
                 self._keyed[item.id] = item.revision
-            return await self._failed(access, error.code)
+            await self._failed(access, error.code)
+            return
         try:
             await asyncio.to_thread(self._runtime.record_key, item.id, item.revision)
         except PublicationError:
@@ -503,7 +509,7 @@ class PublicationKeeper:
 async def follow(keeper: Keeper, stop: Event, path: Path | None = None) -> None:
     """Repeat the step. A database outage leaves the publisher with its last known plan."""
     while not stop.is_set():
-        if path is not None and not path.exists():
+        if path is not None and not path.exists():  # noqa: ASYNC240 (one fast local look)
             raise OSError("the control socket has gone")
         keeper.changed.clear()
         with suppress(SQLAlchemyError):

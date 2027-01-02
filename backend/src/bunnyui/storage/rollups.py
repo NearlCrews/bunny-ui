@@ -161,7 +161,6 @@ class RollupBacklog:
 
     outdated: int
     open_closed: int
-    oldest_open: datetime | None
 
 
 # Coverage intervals
@@ -1008,14 +1007,13 @@ def read_backlog(session: Session, now: datetime) -> RollupBacklog:
             RollupBucketRow.bucket_start < bucket_start(Grain.DAILY, now),
         ),
     )
-    outdated, waiting, oldest = session.execute(
+    outdated, waiting = session.execute(
         select(
             func.count().filter(_outdated(now)),
             func.count(),
-            func.min(RollupBucketRow.bucket_start),
         ).where(closed)
     ).one()
-    return RollupBacklog(outdated, waiting, oldest)
+    return RollupBacklog(outdated, waiting)
 
 
 def day_is_final(session: Session, day: date) -> bool:

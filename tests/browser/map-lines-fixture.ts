@@ -18,7 +18,6 @@ export const KINDS = [
   "strong",
   "traced",
 ] as const;
-export type Kind = (typeof KINDS)[number];
 
 const container = document.createElement("div");
 container.id = "map";

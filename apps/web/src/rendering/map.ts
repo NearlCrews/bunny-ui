@@ -103,6 +103,7 @@ const overMqtt: ExpressionSpecification = ["==", ["get", "strength"], "mqtt"];
 /** The width before the zoom counts. The open line is wider. */
 const WIDTH: ExpressionSpecification = [
   "+",
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- The compiler cannot count the spread pairs.
   [
     "match",
     ["get", "strength"],
@@ -778,9 +779,7 @@ export function createMap(
 
   function updateGrid(): void {
     if (external || progress.disposed || progress.failed) return;
-    const source = map.getSource("coordinate-grid") as
-      | GeoJSONSource
-      | undefined;
+    const source = map.getSource<GeoJSONSource>("coordinate-grid");
     if (!source) return;
     const bounds = map.getBounds();
     const grid = coordinateGrid({

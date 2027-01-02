@@ -4,7 +4,7 @@ import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Self
 
 import pytest
 from bunnyui.domain.direct_sources import DirectSettings
@@ -283,7 +283,7 @@ class FakeBroker:
         self.closed = False
         self.arguments: dict[str, Any] = {}
 
-    async def __aenter__(self) -> FakeBroker:
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, *_args: object) -> None:

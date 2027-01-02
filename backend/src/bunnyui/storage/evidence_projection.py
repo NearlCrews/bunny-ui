@@ -68,7 +68,7 @@ EDGE_TOO_LARGE = "workspace range edge exceeds evidence budget"
 UNKNOWN = "unknown"
 type Values = dict[str, Any]
 type Change = tuple[Values | None, Values | None]
-type Fact = type[PacketFact] | type[ReceptionFact] | type[LinkFact] | type[TelemetryFact]
+type Fact = type[PacketFact | ReceptionFact | LinkFact | TelemetryFact]
 # The packet columns that summaries group by.
 SUMMARY_COLUMNS = ("protocol", "network_id", "sender", "packet_type")
 

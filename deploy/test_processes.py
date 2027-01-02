@@ -62,7 +62,7 @@ class InterruptedCheckTests(unittest.TestCase):
             if mark.exists() and mark.read_text():
                 return int(mark.read_text())
             time.sleep(0.02)
-        self.fail("the driver did not start")
+        raise AssertionError("the driver did not start")
 
     def start(self, program: str, *arguments: str) -> subprocess.Popen[str]:
         process = subprocess.Popen(

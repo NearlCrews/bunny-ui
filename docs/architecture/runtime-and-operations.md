@@ -227,7 +227,6 @@ active reporting hours, and absent telemetry limit any extrapolation of summary 
 The M3d result owns measured evidence and
 acceptance status.
 
-
 ## Foundation event clarification
 
 The first EventSource request supplies the snapshot checkpoint through `after`; a reconnecting `Last-Event-ID` takes precedence. Neither carries a credential. OpenAPI publishes the event envelope and the `resync` and `session_expired` control schemas. A resync response carries no event ID and closes the stream. A new consistent snapshot establishes the next checkpoint. ID-only frames can advance over permission-filtered rows without exposing their kind or content. The API revalidates access while polling persisted rows, including quiet periods, and closes revoked or expired sessions.

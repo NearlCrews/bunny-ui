@@ -44,7 +44,8 @@ const (
 	// A sign-in of a person lasts this long, unless the person turns that off.
 	signInPeriod = 180 * 24 * time.Hour
 	// Every device belongs to this person, except a phone with the name of the other one.
-	owner    = "owner"
+	owner = "owner"
+	// Stranger is that other person.
 	Stranger = "stranger"
 )
 

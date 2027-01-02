@@ -40,7 +40,7 @@ def _as_text(segment: re.Match[str]) -> str:
     return "'" + text if _FORMULA.match(text) else text
 
 
-def _csv_cell(value: str | int | float | bool | None) -> str | int | float | bool | None:
+def _csv_cell(value: str | float | bool | None) -> str | int | float | bool | None:
     """Keep text from starting a formula, also where another separator would split it.
 
     Quoting cannot do this alone. An importer that splits at a semicolon or a tab finds

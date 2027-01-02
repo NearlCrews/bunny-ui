@@ -51,7 +51,7 @@
       href={`${PHONE_HOME}/${node.id}`}
       {onnavigate}
     >
-      {#each addresses as { host, port } (host + port)}
+      {#each addresses as { host, port } (`${host}:${port}`)}
         <span class="phone-address">
           <code>{host || "The address of this computer"}:{port}</code>
         </span>

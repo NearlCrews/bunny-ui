@@ -87,7 +87,6 @@ The broader product checks below remain incomplete unless covered explicitly by 
 
 Keep the fixture catalog and browser checks reproducible as feature-specific UI expands.
 
-
 The [storage and history reference](../2026-12-24-storage-history/README.md) adds actual
 compiled normal, unavailable, and restricted states. Its account route reuses the shared
 primitives and remains separate from primary mesh navigation. The

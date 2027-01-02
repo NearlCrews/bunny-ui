@@ -116,9 +116,7 @@ def _check_zone(add: _Add, value: str | None, path: str) -> None:
         add(path, error.code)
 
 
-def _check_range(
-    add: _Add, value: int | float, low: float, high: float, path: str, code: str
-) -> None:
+def _check_range(add: _Add, value: float, low: float, high: float, path: str, code: str) -> None:
     # A value that is not a number fails both comparisons.
     if not low <= value <= high:
         add(path, code)

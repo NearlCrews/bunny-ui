@@ -1,10 +1,10 @@
 import { ApiError, errorMessage, isUnauthorized, MutationKey } from "./api";
-import { CoalescedRefresh, LIVE_BACKGROUND_DELAY } from "./pending-refresh";
 import {
   type Attention,
   type AttentionItem,
   attentionApi,
 } from "./attention-api";
+import { CoalescedRefresh, LIVE_BACKGROUND_DELAY } from "./pending-refresh";
 
 export type AttentionState = ReturnType<typeof createAttention>;
 

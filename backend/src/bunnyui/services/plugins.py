@@ -23,7 +23,6 @@ EMPTY_CONFIGURATION_SCHEMA: dict[str, object] = {
 }
 FIXTURE_CAPABILITIES = frozenset({"observe"})
 PROVIDER_CAPABILITIES = frozenset({"observe", "validate_connection", "diagnostics"})
-KNOWN_CAPABILITIES = FIXTURE_CAPABILITIES | PROVIDER_CAPABILITIES
 KNOWN_PERMISSIONS = frozenset(
     {
         "observe:read",

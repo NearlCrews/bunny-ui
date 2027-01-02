@@ -75,7 +75,7 @@ def test_returning_coarse_report_does_not_resurrect_old_fine_fix_after_movement(
     result = select_position([returned, fine, moved], until=NOW)
     assert result.effective is returned
     assert result.reason == "latest"
-    assert set(row.id for row in result.history) == {fine.id, moved.id, returned.id}
+    assert {row.id for row in result.history} == {fine.id, moved.id, returned.id}
 
 
 def test_new_finer_and_equal_precision_samples_update_normally() -> None:

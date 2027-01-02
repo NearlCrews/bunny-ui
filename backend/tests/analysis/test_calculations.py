@@ -581,7 +581,7 @@ def pattern(counts: dict[int, int], days: int, *, gap: tuple[int, int] | None = 
 
 
 def test_an_unusual_hour_stands_out_and_an_outage_does_not() -> None:
-    counts = {hour: 20 for hour in range(7 * 24)}
+    counts = dict.fromkeys(range(7 * 24), 20)
     counts[75] = 90
     for hour in range(100, 104):
         counts[hour] = 0
@@ -626,7 +626,7 @@ def test_a_model_never_sees_a_date_for_a_typical_hour() -> None:
 
 
 def test_too_few_days_show_no_pattern() -> None:
-    found, _ = pattern({hour: 20 for hour in range(72)}, 3)
+    found, _ = pattern(dict.fromkeys(range(72), 20), 3)
     assert found.facts == ()
     assert Limitation.HISTORY_TOO_SHORT in found.limitations
     assert {point.value for point in found.series[0].points} == {None}
@@ -648,7 +648,7 @@ def test_a_pattern_follows_local_time_across_a_clock_change() -> None:
 
 
 def test_a_result_says_that_it_lists_only_some_unusual_hours() -> None:
-    counts = {hour: 20 for hour in range(28 * 24)}
+    counts = dict.fromkeys(range(28 * 24), 20)
     counts.update({hour * 25: 200 for hour in range(11)})
     found, _ = pattern(counts, 28)
     unusual = [item for item in found.facts if item.metric is Metric.PACKETS_IN_HOUR]

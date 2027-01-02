@@ -851,7 +851,9 @@ def _at_named_hours(event: ChangeEvent, sentence: str) -> bool:
 
     clocks = [int(hour) + int(minute) / 60 for hour, minute in _CLOCK.findall(sentence)]
     parts = [
-        hours for name, hours in _DAY_PARTS.items() if re.search(rf"\b{name}\b", sentence, re.I)
+        hours
+        for name, hours in _DAY_PARTS.items()
+        if re.search(rf"\b{name}\b", sentence, re.IGNORECASE)
     ]
     return all(map(inside, clocks)) and all(
         any(first < until + shift and since + shift < last for shift in (0, 24))

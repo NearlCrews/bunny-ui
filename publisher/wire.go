@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"regexp"
 	"syscall"
@@ -206,7 +205,7 @@ func dialOwn(path string) (*net.UnixConn, error) {
 		peer, peerErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
 	})
 	if err = errors.Join(err, peerErr); err == nil && int(peer.Uid) != syscall.Getuid() {
-		err = fmt.Errorf("the socket belongs to another user")
+		err = errors.New("the socket belongs to another user")
 	}
 	if err != nil {
 		conn.Close()

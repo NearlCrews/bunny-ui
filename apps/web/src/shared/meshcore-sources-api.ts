@@ -9,7 +9,6 @@ export type {
   MeshCoreSettings,
   MeshCoreSource,
   MeshCoreSourceInput,
-  SourceHealth,
 } from "../../../../contracts/foundation-client/types.gen";
 
 export const meshcoreSourcesApi = {

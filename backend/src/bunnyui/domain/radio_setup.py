@@ -35,7 +35,6 @@ MAX_FOUND = 32
 MAX_NAME = 60
 DEFAULT_NETWORK = "My mesh"
 SEARCH_STATES = frozenset({"ready", "not_set_up", "unavailable"})
-SEARCHABLE: tuple[RadioTransport, ...] = ("serial", "ble", "tcp")
 # Bluetooth can take minutes the first time. The other ways answer soon or not at all.
 HANDSHAKE_SECONDS: dict[RadioTransport, float] = {"serial": 90, "tcp": 90, "ble": 300}
 

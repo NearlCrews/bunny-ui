@@ -310,7 +310,3 @@ class RollupSelection:
     @property
     def dimensions(self) -> tuple[str, ...]:
         return FAMILIES[self.family].scopes[self.scope]
-
-
-def summary_sender(sender: str) -> str:
-    return UNRESOLVED_SENDER if sender.startswith(UNRESOLVED_PREFIX) else sender

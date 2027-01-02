@@ -26,7 +26,7 @@ def main() -> None:
     data = source.read_bytes()
     if hashlib.sha256(data).hexdigest() != expected:
         raise SystemExit("Pinned public PhoneAPI source checksum mismatch")
-    function = re.search(r"uint32_t makeReplayPacketId\(.*?\n}", data.decode(), re.S)
+    function = re.search(r"uint32_t makeReplayPacketId\(.*?\n}", data.decode(), re.DOTALL)
     if function is None:
         raise SystemExit("Pinned replay function was not found")
     kinds: list[int] = list(dict.fromkeys(vector["kinds"].values()))

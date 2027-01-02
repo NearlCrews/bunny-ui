@@ -95,7 +95,7 @@ def _in_sentence(item: Item, part: str | None, before: str, after: str) -> str |
         # "Received 3 per hour" does not say what was counted.
         noun, clause = _RATE_NOUNS.get(item.metric), re.split(r"[.;]\s", before)[-1]
         if noun and not re.search(
-            r"\brates?\b|\b(?:packet|reception)s?\b", clause + after[:20], re.I
+            r"\brates?\b|\b(?:packet|reception)s?\b", clause + after[:20], re.IGNORECASE
         ):
             number = value.removesuffix(" per hour")
             return f"{number} {noun.removesuffix('s') if number == '1' else noun} per hour"

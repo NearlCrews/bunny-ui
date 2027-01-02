@@ -10,6 +10,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from types import TracebackType
+from typing import Self
 from uuid import UUID, uuid4
 
 from bunnyui.domain.event_kinds import public_event_kind
@@ -536,7 +537,7 @@ class Projector:
         finally:
             connection.close()
 
-    def __enter__(self) -> Projector:
+    def __enter__(self) -> Self:
         if not self.acquire():
             raise ProjectorBusy("another projector already owns the role")
         return self

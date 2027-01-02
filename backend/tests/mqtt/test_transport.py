@@ -5,7 +5,7 @@ import ssl
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import cast
+from typing import Self, cast
 from unittest.mock import patch
 
 import aiomqtt
@@ -59,7 +59,7 @@ class FakeClient:
         self.grant = 1
         self.exited = False
 
-    async def __aenter__(self) -> FakeClient:
+    async def __aenter__(self) -> Self:
         self.entering.set()
         await self.entry.wait()
         return self

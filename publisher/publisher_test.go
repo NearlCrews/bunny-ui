@@ -265,7 +265,7 @@ func (b *bench) needsKey(id, state string, revision int64) nameReport {
 // published brings names to life. Each ID is also the label.
 func (b *bench) published(names ...string) {
 	b.t.Helper()
-	var wanted []wantedName
+	wanted := make([]wantedName, 0, len(names))
 	for _, name := range names {
 		wanted = append(wanted, open(name, 1))
 	}
@@ -324,7 +324,7 @@ func ended(conn net.Conn) bool {
 	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	_, err := conn.Read(make([]byte, 1))
 	var late net.Error
-	return err != nil && !(errors.As(err, &late) && late.Timeout())
+	return err != nil && (!errors.As(err, &late) || !late.Timeout())
 }
 
 func TestTwoNamesLeadToTheirOwnPublicationAndReturnWithoutAKey(t *testing.T) {

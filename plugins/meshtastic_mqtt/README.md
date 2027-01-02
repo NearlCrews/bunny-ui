@@ -154,7 +154,6 @@ and current protobuf documentation because protobuf 7.37.1 was not indexed.
 - [Cryptography AEAD API](https://github.com/pyca/cryptography/blob/51.0.1/docs/hazmat/primitives/aead.rst).
 - [Protobuf field presence](https://protobuf.dev/reference/python/python-generated/).
 
-
 Decoder-focused verification on December 23, 2026: 37 tests passed in 0.12 seconds.
 Scoped Ruff and strict Pyright checks passed, regenerated schema comparison
 passed, and the independent OpenSSL fixture verification passed. Integration

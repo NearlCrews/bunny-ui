@@ -30,9 +30,11 @@ def generate(destination: Path) -> None:
         if relative in selected:
             continue
         selected.add(relative)
-        for line in (VENDOR / relative).read_text().splitlines():
-            if line.startswith('import "meshtastic/'):
-                pending.append(line.split('"')[1])
+        pending.extend(
+            line.split('"')[1]
+            for line in (VENDOR / relative).read_text().splitlines()
+            if line.startswith('import "meshtastic/')
+        )
     destination.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [

@@ -5,7 +5,6 @@ export type {
   CredentialView as Credential,
   Identity,
   IssuedCredential,
-  Link as MeshLink,
   ListedNode as MeshNode,
   PluginView as Plugin,
   SessionView as Session,

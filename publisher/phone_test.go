@@ -85,6 +85,7 @@ func TestThePhonePortIsOnlyForTheAccountThatApprovedBunnyUI(t *testing.T) {
 	if err != nil || answer.StatusCode != http.StatusOK {
 		t.Fatalf("the page stopped: %v %v", answer, err)
 	}
+	answer.Body.Close()
 }
 
 func TestUnreadableStatusClosesThePhonePort(t *testing.T) {

@@ -150,7 +150,6 @@ These words are `Project` choices, and the [test with people](principles.md#test
 - A field for a radio, a port, or a time zone offers the known ones while the person types, in the list of BunnyUI (`ui/Suggest.svelte`) and not in the one of the browser, which stays open on some phones. A field for any ID accepts other valid values, and a field for a known radio (`ui/RadioField.svelte`) asks for one from the list. Below the field stands the name that belongs to an ID, or that BunnyUI has not heard it yet. `Owner`
 - An ID that only BunnyUI uses never appears in a field or in a list. A name that two radios share gets the ID behind it.
 
-
 ### Technical terms
 
 Use one term for each thing in the API, the code, and technical documents.

@@ -155,7 +155,8 @@ func TestALinkOpensThePageInTheTailnet(t *testing.T) {
 		t.Fatalf("another host: %v %v", answer, err)
 	}
 	answer.Body.Close()
-	if _, err := browser.Get("https://bunnyui/"); err == nil {
+	if short, err := browser.Get("https://bunnyui/"); err == nil {
+		short.Body.Close()
 		t.Fatal("the short name has a certificate")
 	}
 	for _, port := range []string{"80", "4403", "4180"} {
@@ -202,12 +203,13 @@ func TestThePageReturnsAfterARestartWithoutAPress(t *testing.T) {
 func TestAnEventStreamPassesAtOnce(t *testing.T) {
 	b := newBench(t)
 	next := make(chan string)
-	b.app(func(w http.ResponseWriter, r *http.Request) {
+	b.app(func(w http.ResponseWriter, _ *http.Request) {
+		stream := http.NewResponseController(w)
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.(http.Flusher).Flush()
+		stream.Flush()
 		for text := range next {
 			io.WriteString(w, text+"\n")
-			w.(http.Flusher).Flush()
+			stream.Flush()
 		}
 	})
 	b.ready()

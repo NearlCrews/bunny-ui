@@ -87,7 +87,9 @@ function checkAliases({ id, values }) {
     try {
       resolveToken(values, path);
     } catch (error) {
-      throw new Error(`Theme ${id}, role ${path}: ${error.message}`);
+      throw new Error(`Theme ${id}, role ${path}: ${error.message}`, {
+        cause: error,
+      });
     }
 }
 

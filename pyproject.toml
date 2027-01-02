@@ -49,7 +49,34 @@ line-length = 100
 extend-exclude = ["experiments/protocol/vendor", "experiments/protocol/src/bunnyui_protocol_spike/generated", "plugins/meshtastic_mqtt/bunnyui_meshtastic_mqtt/generated", "plugins/meshtastic/bunnyui_meshtastic/generated"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+select = [
+    "E", "F", "I", "B", "UP", "SIM", "RUF", "W", "ASYNC", "C4", "DTZ", "EXE", "FLY", "FURB", "G", "ICN", "ISC",
+    "LOG", "PERF", "PGH", "PIE", "PYI", "RET", "RSE", "S", "SLOT", "T10", "TID",
+]
+ignore = [
+    "ASYNC109", "ASYNC110",  # A timeout parameter and a polling loop are deliberate here.
+    "C408",  # A call of dict() suits keys that are names.
+    "C416",  # dict() fails for a database result, which has a keys() method.
+    "FLY002",  # A joined list shows a long text line by line.
+    "ICN001",  # The full names of modules are clear.
+    "ISC004",  # Implicit concatenation inside a list is the style of long texts.
+    "LOG001",  # A logger of its own keeps remote text out of every log.
+    "PERF401",  # An append for each item keeps what exists when a later one fails.
+    "PYI021",  # The stubs explain why they exist.
+    "S101",  # Assertions are for tests and for conditions that types cannot state.
+    "S104", "S108",  # Addresses and paths inside containers.
+    "S105", "S106",  # Names that contain "token" or "password", and fictional test values.
+    "S310",  # Each address is fixed or checked where it is read.
+    "S311",  # Random values that are not secrets.
+    "S603", "S606", "S607",  # Commands are fixed lists without a shell.
+    "S608",  # Only constants are formatted into statements, and values are bound.
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Times without a zone are test cases, and each parsed file comes from the test itself.
+"backend/tests/**" = ["DTZ001", "S110", "S301", "S314"]
+"scripts/evaluate_analysis.py" = ["S314"]  # The report comes from the test run that it starts.
+"experiments/**" = ["ASYNC240"]
 
 [tool.pyright]
 pythonVersion = "3.14"

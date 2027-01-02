@@ -582,7 +582,10 @@ class Stack:
                 raise HarnessError("The fixture backup cannot be read")
             sql.seek(0)
             contents = sql.read()
-        if re.search(rb"^COPY \S*\b%s\b.*\n(?!\\\.)" % table.encode(), contents, re.M) is None:
+        if (
+            re.search(rb"^COPY \S*\b%s\b.*\n(?!\\\.)" % table.encode(), contents, re.MULTILINE)
+            is None
+        ):
             raise HarnessError("The fixture backup lacks the table of the secret")
         value = secret.encode()
         readable = (value, base64.b64encode(value).rstrip(b"="), value.hex().encode())

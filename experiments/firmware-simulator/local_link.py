@@ -3,6 +3,7 @@
 import secrets
 import time
 from collections.abc import Iterator
+from typing import Self
 
 from bunnyui.domain.setting_exchange import ExchangeResult
 from bunnyui_meshtastic.command_wire import encode_packet
@@ -36,7 +37,7 @@ class LocalLink:
         assert self.node and firmware == "2.8.3.65961e2" and len(self.public_key) == 32
         assert board == mesh_pb2.PORTDUINO and role == config_pb2.Config.DeviceConfig.CLIENT
 
-    def __enter__(self) -> LocalLink:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_: object) -> None:

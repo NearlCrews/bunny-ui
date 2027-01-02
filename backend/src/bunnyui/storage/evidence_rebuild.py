@@ -99,9 +99,7 @@ def _reset(session: Session, state: EvidenceState) -> None:
     session.flush()
 
 
-def _fixture_stage(
-    model: type[ReplayPacket] | type[ReplayReception] | type[ReplayLink], section: str
-) -> Stage:
+def _fixture_stage(model: type[ReplayPacket | ReplayReception | ReplayLink], section: str) -> Stage:
     def process(session: Session, cursor: str, size: int) -> str | None:
         rows = session.execute(
             select(model.id, model.payload).where(model.id > cursor).order_by(model.id).limit(size)

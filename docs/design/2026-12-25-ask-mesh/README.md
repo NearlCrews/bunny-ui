@@ -8,7 +8,7 @@ The captures come from the compiled application on December 25, 2026. All nodes,
 | [Evidence on the map](panel-reveal.png) | A node that a finding names, opened from the panel. |
 | [Page](page-answer.png) and [findings](answer-findings.png) | The same conversation as a page, with evidence, limits, and what would help. |
 | [Rule draft](rule-draft.png) | A suggested rule as an inactive draft in the rule builder. |
-| [Summary](facts-summary.png), [comparison](facts-comparison.png), [changes](facts-changes.png), [patterns](facts-patterns.png), [link](facts-link.png), and [weather](facts-weather.png) | The calculated facts. They need no model provider. |
+| [Summary](facts-summary.png), [comparison](facts-comparison.png), [changes](facts-changes.png), [patterns](facts-patterns.png), [connection](facts-link.png), and [weather](facts-weather.png) | The calculated facts. They need no model provider. |
 | [Settings](settings.png) | The provider, its key, the budgets, and the weather sites. |
 | [Waiting](waiting.png), [blocked](blocked.png), [refused](refused.png), and [failed](failed.png) | A question in progress, and three questions without an answer, each with what to do next. |
 | [Answer](answer-320.png) and [panel](panel-320.png) at 320 pixels | The narrow layouts. |

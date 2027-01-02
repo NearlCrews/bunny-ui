@@ -19,9 +19,7 @@ import type {
 import { problem } from "./rules-mock";
 
 export const THREAD = exampleThread.id;
-export const [RIDGE, VALLEY] = exampleThread.aliases.map(
-  (item) => item.name ?? "",
-);
+export const RIDGE = exampleThread.aliases[0]?.name ?? "";
 /** Another thread of the same person, which has an answer. */
 export const OTHER_THREAD = "fictional-other-thread";
 const PREVIEW = "fictional-preview";

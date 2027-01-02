@@ -37,7 +37,7 @@ def test_special_nonces_match_independent_firmware_manifest() -> None:
     replay = snapshot().replay(42)
     assert [
         item.config.WhichOneof("payload_variant") for item in replay if item.HasField("config")
-    ] == [section for section in manifest["config_order"]]
+    ] == list(manifest["config_order"])
     assert [
         item.moduleConfig.WhichOneof("payload_variant")
         for item in replay

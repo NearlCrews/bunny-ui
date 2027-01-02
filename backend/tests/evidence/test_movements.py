@@ -754,7 +754,7 @@ def test_the_route_needs_permission_and_never_sends_text_or_a_position(database:
         page = harness.read(path)
         assert set(page) == {"cursor", "movements", "nodes", "truncated"}
         assert set(page["nodes"][0]) == {"id", "name"}
-        allowed = {field for field in Movement.__dataclass_fields__}
+        allowed = set(Movement.__dataclass_fields__)
         assert set(page["movements"][0]) == allowed
         assert not allowed & {"text", "body", "position", "latitude", "longitude", "channel"}
         assert harness.read(path, after=page["cursor"])["movements"] == page["movements"]

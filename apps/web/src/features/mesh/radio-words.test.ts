@@ -167,7 +167,7 @@ describe("the radios that need a look", () => {
     expect(
       looks([watched(null)], {
         filters: { watched: true },
-      } as unknown as Partial<Workspace>),
+      }),
     ).toEqual({ watched: "Not heard in the last 24 hours" });
   });
 
@@ -290,12 +290,11 @@ describe("who hears whom", () => {
       evidence,
       snr_db,
     }) as WorkspaceLink;
-  const back = (snr_db: number | null) =>
-    ({
-      ...link(snr_db),
-      transmitter: "Barn",
-      receiver: "Attic",
-    }) as WorkspaceLink;
+  const back = (snr_db: number | null) => ({
+    ...link(snr_db),
+    transmitter: "Barn",
+    receiver: "Attic",
+  });
   const say = (one: WorkspaceLink, other: WorkspaceLink | null = null) =>
     lineSentence(one, other, (id) => id);
 

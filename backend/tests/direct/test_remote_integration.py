@@ -97,7 +97,8 @@ class RemoteMesh(OwnerRadio):
 
     async def on_command(self, writer: asyncio.StreamWriter, packet: mesh_pb2.MeshPacket) -> None:
         if packet.to == LOCAL:
-            return await super().on_command(writer, packet)
+            await super().on_command(writer, packet)
+            return
         if packet.decoded.portnum == portnums_pb2.TRACEROUTE_APP:
             self.remote.append((packet.to, "traceroute"))
             return
@@ -112,7 +113,8 @@ class RemoteMesh(OwnerRadio):
             error_reason=mesh_pb2.Routing.NONE
         ).SerializeToString()
         if self.quiet:
-            return await self.reply(writer, [heard])
+            await self.reply(writer, [heard])
+            return
         answer = self._frame(packet, packet.to)
         routing, response = mesh_pb2.Routing(), admin_pb2.AdminMessage(session_passkey=SESSION)
         if packet.to == NEIGHBOR:
@@ -129,7 +131,8 @@ class RemoteMesh(OwnerRadio):
                 lost.packet.decoded.payload = mesh_pb2.Routing(
                     error_reason=mesh_pb2.Routing.MAX_RETRANSMIT
                 ).SerializeToString()
-                return await self.reply(writer, [heard, lost])
+                await self.reply(writer, [heard, lost])
+                return
             response.get_owner_response.CopyFrom(self.owners[PEER])
         elif variant == "get_owner_request":
             response.get_owner_response.CopyFrom(self.owners[PEER])
@@ -138,12 +141,14 @@ class RemoteMesh(OwnerRadio):
             self.owners[PEER].CopyFrom(admin.set_owner)
             self.changed_at = utc_now()
             if self.silent_after_write:
-                return await self.reply(writer, [heard])
+                await self.reply(writer, [heard])
+                return
             routing.error_reason = mesh_pb2.Routing.NONE
         if response.WhichOneof("payload_variant") is None:
             answer.packet.decoded.portnum = portnums_pb2.ROUTING_APP
             answer.packet.decoded.payload = routing.SerializeToString()
-            return await self.reply(writer, [heard, answer])
+            await self.reply(writer, [heard, answer])
+            return
         answer.packet.decoded.portnum = portnums_pb2.ADMIN_APP
         answer.packet.decoded.payload = response.SerializeToString()
         answer.packet.pki_encrypted, answer.packet.public_key = True, KEYS[PEER]
