@@ -8,7 +8,7 @@ Open **Settings → Updates** to see:
 - what changed in each version after yours
 - the command that updates this installation
 
-Run the command on the computer that runs BunnyUI. The [deployment guide](../../deploy/README.md#quick-installation) explains what it does, and how to go back. If you did not use the installer of BunnyUI, update it the way you installed it.
+Run the command on the computer that runs BunnyUI. The [deployment guide](../../deploy/README.md#updates) explains what it does, and how to go back. If you did not use the installer of BunnyUI, update it the way you installed it.
 
 ## Update from the page
 
@@ -22,8 +22,8 @@ This needs Linux with systemd, and a BunnyUI that you installed with its install
 
 Before you select it, finish text that you have not sent, in every open tab. BunnyUI saves its data first if the new version changes it. Then it restarts, and does not answer for a few minutes. The page waits for it, and then offers to load the new version.
 
-- **If the update does not work,** BunnyUI goes back to the version from before by itself, with its data. The page says so.
-- **If BunnyUI could not go back by itself,** the page shows the reason and the command to run.
+- **If the new version does not start,** BunnyUI goes back to the version from before by itself, with its data. The page says so.
+- **If only a part of it fails later, or BunnyUI could not go back,** the page shows the reason and the command to run.
 - **If BunnyUI does not answer for 15 minutes,** the page shows the command that finishes the update, and where its messages are.
 - **If the power fails or something else stops the update in the middle,** BunnyUI finishes it. After a power failure, it does so when the computer starts again.
 

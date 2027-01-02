@@ -23,6 +23,7 @@ The installer pulls the published app and publisher images without a registry lo
 | `./deploy/compose.sh up --no-usb` | Turns off the search on USB, in your network, and over Bluetooth |
 | `./deploy/compose.sh up --tailscale [NAME]` | Gives BunnyUI an [address in your Tailscale network](#the-address-of-bunnyui-in-tailscale), by default with the name `bunnyui` |
 | `./deploy/compose.sh up --phones ADDRESS` | Also lets phones in your home network connect with the Meshtastic app. See [Virtual nodes](#virtual-nodes) |
+| `./deploy/compose.sh up --update-button [off]` | Adds or removes the button that starts an update from the page. See [A button for updates](#a-button-for-updates) |
 | `./deploy/compose.sh up --build` | Builds and starts this checkout instead of a release |
 | `./deploy/compose.sh down` | Stops BunnyUI, and keeps the database and private files |
 | `./deploy/compose.sh backup [DIRECTORY]` | Saves the database and its version in a new private directory, by default in your home directory |
@@ -287,7 +288,7 @@ For phones in your home network, give the installer the address of this computer
 ./deploy/compose.sh up --phones 192.168.1.20
 ```
 
-Without an address, the command suggests one. The installer remembers it, and `up --phones off` ends it. It accepts only a private IPv4 address that this computer has. `BUNNY_UI_VIRTUAL_NODE_PORT` chooses another port than 4403. Only one port is open, so one radio at a time can be used this way. Names in Tailscale do not have this limit.
+Without an address, the command suggests one. The installer remembers it, and `up --phones off` ends it. It accepts only a private IPv4 address that this computer has. `BUNNY_UI_VIRTUAL_NODE_PORT` chooses another port than 4403. Only one port is open, so one radio at a time can be used this way. [Names in Tailscale](#names-in-tailscale) with a token do not have this limit.
 
 Give this computer a fixed address in the settings of your router. If the address changes, phones cannot connect until you run `up --phones` with the new one. Everything else keeps working meanwhile, also after a restart of the computer, and during an update or a restore.
 
@@ -315,6 +316,10 @@ The [guide to the name](../backend/WEB_NAME.md) has the details.
 
 ## Names in Tailscale
 
+For your own devices, one radio can use the [name of the web page](../backend/WEB_NAME.md#the-port-for-the-meshtastic-app), without a tag or a token. The rest of this part is about a name of its own for each radio.
+
+Before adding the first name, define `tag:bunnyui` in the tailnet policy, allow the intended clients to reach that tag on TCP port 4403, and save a Tailscale API access token under **Settings → Phone app**. Each allowed client can use the radio connection without a separate password. Published names keep working if you remove the saved token. Adding a new name requires a valid token.
+
 Fresh Docker installations start the publisher alongside the app. Adding a radio under **Connections** starts collection. To make that radio reachable from a phone on your tailnet, turn on its phone connection under **Settings → Phone app**, then choose **Add Tailscale name**. Enter your own short device name, such as `ridge`. When the status shows **Published**, use the displayed MagicDNS address and TCP port 4403 in the Meshtastic app.
 
 **Upgrading an older installation:** Review the names already turned on in **Settings → Phone app**. Starting the publisher will try to register those names. To enable it, [update](#updates) BunnyUI and run the following with your installation’s usual state directory, port, and HTTPS settings:
@@ -339,8 +344,6 @@ fixture_state=$(uv run --locked python deploy/fixture.py --empty --publisher ini
 | `BUNNY_UI_PUBLISHER_PAGE` | Publisher | The same socket, which it can use and not replace |
 
 These directories are private to the user that runs the containers. The publisher has an outbound network of its own, 512 MB of memory, and no published port, secret, or database. It sends no logs to Tailscale.
-
-Before adding the first name, define `tag:bunnyui` in the tailnet policy, allow the intended clients to reach that tag on TCP port 4403, and save a Tailscale API access token under **Settings → Phone app**. Each allowed client can use the radio connection without a separate password. Published names keep working if you remove the saved token. Adding a new name requires a valid token.
 
 A backup does not contain the state directory. To move the publisher, use its `pack` and `unpack` commands, and never run two copies. After a restore, look in Tailscale for devices with the tag `tag:bunnyui` that `Phone app` does not show, and delete them there.
 

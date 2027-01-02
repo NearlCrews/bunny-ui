@@ -1,10 +1,12 @@
 # Install BunnyUI and connect your mesh
 
-You need a 64-bit Linux computer, Git, [Docker Engine, and the Compose plugin](https://docs.docker.com/engine/install/). A Meshtastic radio needs version 2.8 or newer. Use an account that can run `docker` without `sudo`.
+You need a 64-bit Linux computer, Git, [Docker Engine 26 or later, and the Compose plugin](https://docs.docker.com/engine/install/). A Meshtastic radio needs version 2.8 or newer. Use an account that can run `docker` without `sudo`.
 
 BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory. It has not been tested on one yet, so [tell us how it went](https://github.com/NearlCrews/bunny-ui/issues). The [Raspberry Pi notes](../../deploy/README.md#raspberry-pi) have the details.
 
 ## Start BunnyUI
+
+If the computer has no screen, such as a Raspberry Pi, read [the part for it](#start-on-a-computer-without-a-screen) before you run the last command.
 
 ```sh
 git clone --depth 1 https://github.com/NearlCrews/bunny-ui.git
@@ -14,7 +16,7 @@ cd bunny-ui
 
 The last command downloads the newest release, starts it, and prints a link. If something is missing, such as Docker, it says what to do.
 
-Open the link on the same computer. If that computer has no screen, such as a Raspberry Pi, see [the next part](#start-on-a-computer-without-a-screen). Choose a **Username** and a **Password** of at least 12 characters, then select **Create owner account**. The link works once, so keep it private until then. On later visits, open [http://127.0.0.1:4180](http://127.0.0.1:4180/) and sign in.
+Open the link on the same computer. Choose a **Username** and a **Password** of at least 12 characters, then select **Create owner account**. The link works once, so keep it private until then. On later visits, open [http://127.0.0.1:4180](http://127.0.0.1:4180/) and sign in.
 
 ![The Set up BunnyUI page with empty username and password fields](media/owner-setup.webp)
 
@@ -55,7 +57,7 @@ For a private MQTT server or a MeshCore radio, see [Connect a radio, server, or 
 
 ## Open BunnyUI on your phone
 
-[Tailscale](https://tailscale.com) is a private network for your own devices, and free for personal use. BunnyUI can join it with its own address. Nobody on the public internet can open that address, and you still sign in to BunnyUI.
+BunnyUI can join your [Tailscale](https://tailscale.com) network with its own address. Tailscale is free for personal use. Nobody on the public internet can open that address, and you still sign in to BunnyUI.
 
 1. After your first radio, select **Open it on your phone too**. Later, find it under **Settings → Other devices**.
 2. Keep the name `bunnyui` or choose another, and select **Continue with Tailscale**.

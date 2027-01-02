@@ -16,15 +16,15 @@ A radio can appear in **All radios** after another source reports it. Add a dire
 
 This is for the Meshtastic app itself. To open BunnyUI in the browser of your phone, see [Open BunnyUI on your phone](quick-start.md#open-bunnyui-on-your-phone).
 
-In **Settings → Phone app**, choose a connected Meshtastic radio and review where the phone can connect from. The connection settings show whether apps can send and how many can connect. Confirm **Turn on for my phone** when you're ready. Enter the address shown for that connection in the Meshtastic app as a TCP connection.
-
-**In your home network,** run this on the computer with BunnyUI, with the address of that computer:
+**For a phone in your home network,** first run this on the computer with BunnyUI, with the address of that computer:
 
 ```sh
 ./deploy/compose.sh up --phones 192.168.1.20
 ```
 
 If you do not know the address, leave it out, and the command suggests one. The port has no password: every device in the network can read the messages of the radio and send as the radio. Never forward it from the internet.
+
+Then, in **Settings → Phone app**, choose a connected Meshtastic radio and review where the phone can connect from. The connection settings show whether apps can send and how many can connect. Confirm **Turn on for my phone** when you're ready. Enter the address shown for that connection in the Meshtastic app as a TCP connection, with port 4403.
 
 **From anywhere,** connect over Tailscale. There are two ways:
 
