@@ -105,8 +105,9 @@ RuntimeMaxSec=6h
 EOT
     write_unit "$finish_unit.service" <<EOT
 [Unit]
-Description=Finish an interrupted update of BunnyUI in $root
-ConditionPathExists=$state/update
+Description=Start BunnyUI after an interruption in $root
+ConditionPathExists=|$state/update
+ConditionPathExists=|$state/stopped
 
 [Service]
 Type=exec
@@ -270,7 +271,8 @@ run_for_page() { # COMMAND
     back=$(reported back)
     if [[ -n $back ]]; then
         # The page shows this command on its own.
-        reason=${reason%% To return to the version *}
+        reason=${reason%% To return to the *, run: *}
+        reason=${reason%" Run: $back"}
         printf -v back 'cd %q && %s' "$root" "$back"
     fi
     write_status failed "${reason:-The update stopped before its end.}" "$back" "$(reported returned)" || true
@@ -317,6 +319,24 @@ answer_button() {
     run_for_page update
 }
 
+up_command() {
+    printf 'cd %q && %s up' "$root" "$self"
+}
+
+is_interrupted() {
+    [[ -e $state/update || -e $state/stopped ]]
+}
+
+# At stage 0, nothing has changed. At stage 2, or with the word "returned", the return was cut off.
+# From there, a start that works leads to the version from before, and that is no success.
+leads_to_old() {
+    if [[ -e $state/update ]]; then
+        grep -Exq 'stage=[02]' "$state/update"
+    else
+        grep -Fxsq returned "$state/stopped"
+    fi
+}
+
 # One finish belongs to one press and one start of this computer.
 finish_mark() {
     printf '%s %s' "$(</proc/sys/kernel/random/boot_id)" "$(<"$button_last")"
@@ -329,24 +349,33 @@ is_finish_used() {
 # After a helper that was killed, nobody else tells the page, and BunnyUI can be off. So start the
 # unit that finishes an update, but not after that unit itself. A normal end left another result.
 after_button() {
-    local folder
     exec 7>"$button_lock"
     flock --nonblock 7 || return 0
     grep -sqx 'state=running' "$button_dir/status" || return 0
-    printf -v folder '%q' "$root"
-    note "The update was stopped before its end. If BunnyUI does not start again, run: cd $folder && $self up"
+    note "The update was stopped before its end. If BunnyUI does not start again, run: $(up_command)"
     write_status failed 'The update was stopped before its end.' || true
-    [[ -e $state/update ]] && ! is_finish_used || return 0
+    is_interrupted && ! is_finish_used || return 0
     exec 7>&-
     # While this computer shuts down, systemd refuses this, and the next start of it does the same.
     systemctl --user start --no-block "$finish_unit.service" || true
 }
 
-# After a power failure in the middle of an update, or a helper that was killed, BunnyUI can be off.
-# Start it once.
+# The address for phones can come later than Docker. A unit of an account cannot wait for the
+# network, and without the address, the phones would stay out until the next start.
+wait_for_address() {
+    local try
+    [[ -n ${settings[phones]:-} ]] || return 0
+    for (( try = 0; try < 30; try++ )); do
+        if has_address "${settings[phones]}"; then return; fi
+        sleep 2
+    done
+}
+
+# After a power failure in the middle of an update or a backup, or a helper that was killed, BunnyUI
+# can be off. Start it once.
 finish_update() {
     local try unchanged=false
-    [[ -e $state/update ]] || return 0
+    is_interrupted || return 0
     exec 7>"$button_lock"
     flock --nonblock 7 || return 0
     [[ -s $button_last ]] || date +%s > "$button_last"
@@ -354,11 +383,10 @@ finish_update() {
     finish_mark > "$button_boot"
     for (( try = 0; try < 120; try++ )); do
         if docker info > /dev/null 2>&1; then
-            note 'An update was interrupted. This finishes it.'
-            # At stage 0, nothing has changed. At stage 2, the return was cut off. From both, a start
-            # that works leads to the version from before, and that is no success of the update.
-            if grep -Exq 'stage=[02]' "$state/update"; then unchanged=true; fi
-            write_status running || true
+            wait_for_address
+            note "BunnyUI was interrupted. This starts it again. If it does not start, run: $(up_command)"
+            if leads_to_old; then unchanged=true; fi
+            if [[ -e $state/update || $unchanged == true ]]; then write_status running || true; fi
             run_for_page up
             if [[ $unchanged == true && ! -e $button_dir/status ]]; then
                 write_status failed '' '' true || true
@@ -367,5 +395,5 @@ finish_update() {
         fi
         sleep 5
     done
-    note 'Docker did not answer for 10 minutes, so the interrupted update is not finished.'
+    note 'Docker did not answer for 10 minutes, so BunnyUI is not started again.'
 }

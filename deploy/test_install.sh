@@ -124,8 +124,41 @@ echo 'app=latest' > "$state/installed"
 refused "Line 1 of $state/installed" "$installer" config --quiet
 rm "$state/installed"
 
+# CI runs every part of the real test.
+parts=$(sed -n 's/^parts=(\(.*\))$/\1/p' "$(dirname -- "$0")/test_restore.sh")
+[[ -n $parts ]] && grep -Fq "part: [${parts// /, }]" "$(dirname -- "$0")/../.github/workflows/verify.yml"
+
 # A command inside <<< can fail without a word, and its empty answer would look like a true one.
 if grep -nE '<<< "\$\((docker|query|"\$\{compose)' "$installer"; then exit 1; fi
+
+# Only the option opens a port to other devices, and only on an address of a home network.
+phone_port() {
+    "$installer" config --format json | python3 -c '
+import json, sys
+services = json.load(sys.stdin)["services"]
+assert "ports" not in services["connectors"]
+phones = services.get("phones")
+if phones:
+    (port,) = phones["ports"]
+    assert phones["image"] == services["app"]["image"] and phones["restart"] == "unless-stopped"
+    assert set(phones["networks"]) == {"web"}
+    assert not any(phones.get(key) for key in ("secrets", "volumes", "devices"))
+    shown = services["connectors"]["environment"]
+    assert shown["BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS"] == port["host_ip"]
+    assert shown["BUNNY_UI_VIRTUAL_NODE_PORT"] == port["published"] == str(port["target"])
+    print(port["host_ip"], port["published"])
+'
+}
+[[ -z $(BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS=0.0.0.0 phone_port) ]]
+echo 'phones=192.168.1.20' > "$state/settings"
+[[ $(BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS=0.0.0.0 phone_port) == '192.168.1.20 4403' ]]
+[[ $(BUNNY_UI_VIRTUAL_NODE_PORT=4405 phone_port) == '192.168.1.20 4405' ]]
+rm "$state/settings"
+for address in 0.0.0.0 127.0.0.1 203.0.113.7 172.32.0.1 192.168.1 phone; do
+    refused "$address is not an address of a home network" "$installer" up --phones "$address"
+done
+refused 'for example: up --phones ' "$installer" up --phones
+refused 'for example: up --phones ' "$installer" up --phones --usb
 
 # An option in the wrong place must not start something else.
 refused 'Put --usb directly after up' "$installer" up --wait-timeout 5 --usb
@@ -150,12 +183,22 @@ case "$1" in
         if [[ $2 == "$MISSING" ]]; then echo 'manifest unknown' >&2; exit 1; fi
         ;;
     volume) ;;
-    run) echo "$*" >> "$PULLS"; exit 1 ;;
+    run)
+        echo "$*" >> "$PULLS"
+        [[ $* == *'import bunnyui.runtime.phone_port' && -z ${OLD_IMAGE:-} ]]
+        ;;
     image) if [[ ${*: -1} == "$FOREIGN" ]]; then echo "$FOREIGN_ARCH"; else echo "$ENGINE"; fi ;;
+    compose) echo "$*" >> "$PULLS"; exit 1 ;;
     *) exit 1 ;;
 esac
 EOT
-chmod +x "$state/bin/docker"
+# An empty list stands for a computer without this command.
+cat > "$state/bin/ip" <<'EOT'
+#!/usr/bin/env bash
+[[ -n ${ADDRESSES:-} ]] || exit 127
+for address in $ADDRESSES; do echo "2: eth0    inet $address/24 brd 192.168.1.255 scope global eth0"; done
+EOT
+chmod +x "$state/bin/docker" "$state/bin/ip"
 app=registry.example/mesh/app:1 publisher=registry.example/mesh/app-publisher:1
 # Start with an engine, a missing image, a foreign image, and its processor. Check the words.
 refused_image() {
@@ -201,3 +244,115 @@ exec 7>&-
 if wait "$!"; then exit 1; fi
 grep -Fq "registry.example/app@sha256:$(printf '%064d' 2)" "$state/pulls"
 if grep -Fq "$digest" "$state/pulls"; then exit 1; fi
+
+# An address that the router has changed stops no start. Only a new one has to be there.
+phone=$state/phone
+mkdir -p "$phone/checkout"
+mkdir -m 700 "$phone/state" "$phone/state/secrets"
+echo false > "$phone/state/secrets/fixture_mode"
+cp -R "$(dirname -- "$0")" "$phone/checkout/deploy"
+git -C "$phone/checkout" init --quiet --initial-branch main
+git -C "$phone/checkout" add --all
+git -C "$phone/checkout" -c user.name=Test -c user.email=test@example.invalid commit --quiet --message test
+printf 'app=registry.example/app@%s\n' "$digest" > "$phone/state/installed"
+# Start with these addresses, and stop at the first use of Compose.
+with_addresses() { # ADDRESSES COMMAND...
+    : > "$state/pulls"
+    if ADDRESSES=$1 ENGINE=amd64 MISSING='' FOREIGN='' PULLS="$state/pulls" PATH="$state/bin:$PATH" DOCKER_CONTEXT='' \
+        DOCKER_HOST='' BUNNY_UI_STATE_DIR="$phone/state" "$phone/checkout/deploy/compose.sh" "${@:2}" > "$state/error" 2>&1; then exit 1; fi
+}
+opens() { grep -q '^compose .*compose.install-phones.yaml' "$state/pulls"; }
+starts_without_phones() {
+    grep -q '^compose ' "$state/pulls" || { cat "$state/error" >&2; exit 1; }
+    if opens; then exit 1; fi
+    grep -Fxq 'phones=192.168.1.20' "$phone/state/settings"
+}
+echo 'phones=192.168.1.20' > "$phone/state/settings"
+with_addresses '127.0.0.1 192.168.1.2' up
+starts_without_phones
+grep -Fq 'does not have the address 192.168.1.20 now' "$state/error"
+with_addresses '127.0.0.1 192.168.1.2' update
+starts_without_phones
+printf 'format=1\nstage=1\napp=registry.example/app@%s\n' "$digest" > "$phone/state/update"
+with_addresses '127.0.0.1 192.168.1.2' up
+starts_without_phones
+rm "$phone/state/update"
+for addresses in '127.0.0.1 192.168.1.20' ''; do
+    for command in up update; do
+        with_addresses "$addresses" "$command"
+        opens || { cat "$state/error" >&2; exit 1; }
+    done
+done
+with_addresses '127.0.0.1 192.168.1.2' up --phones 192.168.1.21
+grep -Fq 'does not have the address 192.168.1.21. Nothing has changed.' "$state/error"
+if grep -q '^compose ' "$state/pulls"; then exit 1; fi
+with_addresses '' up --phones 192.168.1.21
+opens
+# An image without the program for phones starts without them.
+for command in up update; do
+    OLD_IMAGE=1 with_addresses '127.0.0.1 192.168.1.20' "$command"
+    starts_without_phones
+done
+OLD_IMAGE=1 with_addresses '127.0.0.1 192.168.1.21' up --phones 192.168.1.21
+grep -Fq 'too old for --phones. Nothing has changed.' "$state/error"
+if grep -q '^compose ' "$state/pulls"; then exit 1; fi
+
+# Notes of an update that are damaged, or from a newer installer, always name a way to go on.
+notes=$phone/state/update
+HOME=$phone/home
+export HOME
+make_dump() { # DIRECTORY TIME
+    mkdir -p "$1"
+    printf 'PGDMP and more' > "$1/database.dump"
+    printf 'app=registry.example/app@%s\n' "$digest" > "$1/version"
+    touch --date "$2" "$1/database.dump"
+}
+make_dump "$HOME/bunny-ui-backup.older" 2026-01-01
+make_dump "$HOME/bunny-ui-backup.newer" 2026-01-02
+make_dump "$phone/elsewhere" 2025-01-01
+# The dump of this one was never complete.
+mkdir "$HOME/bunny-ui-backup.cut"
+echo PGDMP > "$HOME/bunny-ui-backup.cut/database.dump.partial"
+refused_notes() { # WORDS
+    for command in up update; do
+        with_addresses '127.0.0.1 192.168.1.20' "$command"
+        grep -Fq -- "$1" "$state/error" || { cat "$state/error" >&2; exit 1; }
+        if grep -q '^compose ' "$state/pulls"; then exit 1; fi
+    done
+}
+way="BUNNY_UI_STATE_DIR=$phone/state ./deploy/compose.sh restore"
+whole=$(printf 'app=registry.example/app@%s\nbackup=%s\nformat=1\nstage=1' "$digest" "$phone/elsewhere")
+echo "$phone/elsewhere" > "$phone/state/last-backup"
+# Cut at each line, in the middle of a line, empty, and filled with zeros.
+for length in 0 20 100 $((${#whole} - 8)) $((${#whole} - 1)); do
+    printf %s "${whole:0:length}" > "$notes"
+    refused_notes "are damaged. To return to the version and the data of the last backup, run: $way $phone/elsewhere"
+done
+head -c 300 /dev/zero > "$notes"
+refused_notes "run: $way $phone/elsewhere"
+with_addresses '' backup
+grep -Fq "run: $way $phone/elsewhere" "$state/error"
+# Without the note of the last backup, the newest complete one counts.
+for last in "$phone/missing" "$HOME/bunny-ui-backup.cut" ''; do
+    printf %s "$last" > "$phone/state/last-backup"
+    refused_notes "run: $way $HOME/bunny-ui-backup.newer"
+done
+# A restore goes on, and names the files that are not as in the release.
+echo '# Changed' >> "$phone/checkout/deploy/compose.yaml"
+with_addresses '127.0.0.1 192.168.1.20' restore "$HOME/bunny-ui-backup.newer"
+grep -q '^compose ' "$state/pulls"
+grep -Fq 'These files are not as in the release: deploy/compose.yaml. If you did not change them' "$state/error"
+[[ -e $notes ]]
+rm -r "$HOME"
+refused_notes "start the installed version: mv $notes $notes.damaged && BUNNY_UI_STATE_DIR=$phone/state ./deploy/compose.sh up"
+# The notes of a newer installer are not damaged, so a restore does not replace them either.
+make_dump "$HOME/bunny-ui-backup.newer" 2026-01-02
+printf 'format=2\nphase=new\n' > "$notes"
+refused_notes 'An installer of another version began an update'
+with_addresses '127.0.0.1 192.168.1.20' restore "$HOME/bunny-ui-backup.newer"
+grep -Fq 'get the newest files with git pull, and then run: BUNNY_UI' "$state/error"
+if grep -Fq damaged "$state/error" || grep -q '^compose ' "$state/pulls"; then exit 1; fi
+# Notes that are whole go on as before.
+printf '%s\n' "$whole" > "$notes"
+with_addresses '127.0.0.1 192.168.1.20' up
+grep -q '^compose ' "$state/pulls"

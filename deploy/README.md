@@ -20,6 +20,7 @@ The installer pulls the published app and publisher images without a registry lo
 | `./deploy/compose.sh update` | Gets the newest release and starts it. See [Updates](#updates) |
 | `./deploy/compose.sh up --usb` | Also lets BunnyUI find radios on USB and on your network. See [Device access](#device-access) |
 | `./deploy/compose.sh up --bluetooth` | The same, with Bluetooth |
+| `./deploy/compose.sh up --phones ADDRESS` | Also lets phones in your home network connect with the Meshtastic app. See [Virtual nodes](#virtual-nodes) |
 | `./deploy/compose.sh up --build` | Builds and starts this checkout instead of a release |
 | `./deploy/compose.sh down` | Stops BunnyUI, and keeps the database and private files |
 | `./deploy/compose.sh backup [DIRECTORY]` | Saves the database and its version in a new private directory, by default in your home directory |
@@ -33,7 +34,7 @@ The installer pulls the published app and publisher images without a registry lo
 | `BUNNY_UI_IMAGE` | Another image, such as `ghcr.io/nearlcrews/bunny-ui:v0.1.6` to stay on one version |
 | `BUNNY_UI_STATE_DIR` | The directory with the secrets and private files. The default is `$XDG_STATE_HOME/bunny-ui`, or `~/.local/state/bunny-ui`. Each directory is a separate installation with its own database |
 
-The installer remembers the port, the browser origin, and the trusted proxies in the file `settings` of the state directory, after a start that worked. Set a variable to an empty value to forget it. The file `installed` names the version that runs, and `up` stays on that version until you update. Both are plain lists of names and values, and nothing in them is executed.
+The installer remembers the ports, the browser origin, the trusted proxies, and the address for phones in the file `settings` of the state directory, after a start that worked. Set a variable to an empty value to forget it. The file `installed` names the version that runs, and `up` stays on that version until you update. Both are plain lists of names and values, and nothing in them is executed.
 
 The app answers only on this computer. See [HTTPS through a trusted proxy](#https-through-a-trusted-proxy) for access from others.
 
@@ -57,8 +58,9 @@ If you have version 0.1.6 or older, run `git pull` once before this. Older insta
 The update asks nothing. It changes the files of this folder to those of the new release, and your own changes to other files stay. It has no options, and it stops before any change if something is missing, such as free disk space or a connection to the registry.
 
 - **Your data.** If the new version changes the database, BunnyUI stops, and the update saves a backup in your home directory first.
-- **If the new version does not start,** the update returns to the version, the files, and the data from before. What somebody changed in the new version in these minutes is lost. After the radios have started, nothing returns by itself, and the update prints the command that does.
-- **If the update is interrupted,** such as by a power failure, run `./deploy/compose.sh up`. It finishes the update, or starts the version from before if nothing had changed yet.
+- **If the new version does not start,** the update returns to the version, the files, and the data from before. What somebody changed in the new version in these minutes is lost. After the radios have started, nothing returns by itself, and the update prints the command that does. To keep what was received since, wait for a newer release that repairs the problem, and run `update` again.
+- **If the update is interrupted,** such as by a power failure, run `./deploy/compose.sh up`. It finishes the update, or the return to the version from before.
+- **If the disk becomes full,** the message says so first, and names the place and the space that is needed. Make room, and then run the command that the message names.
 - **If you close the window,** the update goes on. Its messages are in `update.log` in the state directory.
 
 During an update, the state directory also has `update` and, for a change of the database, `update.dump`. The second one is a full copy with text that waits to be sent. Both are removed after the update. If two state directories use this folder, an update of one also changes the files of the other.
@@ -75,7 +77,7 @@ The option installs three units for your account. Their names end with the code 
 | --- | --- |
 | `bunny-ui-update-CODE.socket` | Listens on a private socket in the state directory |
 | `bunny-ui-update-CODE@.service` | Runs for one connection. It knows one word, and that word starts `update`. Nothing else from the page reaches a command |
-| `bunny-ui-finish-CODE.service` | After a restart of the computer, or after the update was killed, runs `up` once if the update was interrupted |
+| `bunny-ui-finish-CODE.service` | After a restart of the computer, or after the update was killed, runs `up` once if BunnyUI was interrupted while it was stopped, such as in an update. It waits up to one minute for the address of `--phones` |
 
 - **What the app gets:** the directory with the socket and the result of the last update, without the right to write in it. No container gets the Docker socket. Whoever takes over the app or the session of an administrator can start an update to the newest release, at most every 10 minutes, and nothing else.
 - **Variables:** the units know only the state directory, the address of Docker, and the remembered settings. If a start has another `BUNNY_UI_` variable, such as `BUNNY_UI_BLUETOOTH_RESERVED_ADDRESSES`, the button is left out, because an update would forget that variable.
@@ -93,7 +95,7 @@ A backup is a directory with two files: `database.dump` has the data, and `versi
 | `./deploy/compose.sh restore --no-backup BACKUP` | Does not save the present data first. Use this only if the database is damaged |
 
 - **Restore only a file that you made.** A backup can change everything in BunnyUI.
-- **Your present data is saved first.** BunnyUI stops for that, so that nothing is missing from it. If the backup fails, BunnyUI starts again, and nothing has changed. If the restore stops halfway, BunnyUI stays stopped, and prints the commands that repeat it or return to that data.
+- **Your present data is saved first.** BunnyUI stops for that, so that nothing is missing from it. If the backup fails, or you stop it with Ctrl+C, BunnyUI starts again, and nothing has changed. If the restore stops halfway, BunnyUI stays stopped, and prints the commands that repeat it or return to that data.
 - **Afterward,** sign in again and create new API keys. Sending is paused until you turn it on.
 - **On another computer,** copy the `secrets/` directory of the state directory there first. Without it, saved passwords and channel keys cannot be opened.
 - **A local build** is used again while Docker has its image. Otherwise, the command names the commit to check out.
@@ -261,7 +263,7 @@ These optional files describe explicit deployment changes:
 | --- | --- |
 | [compose.serial.yaml](compose.serial.yaml) | `BUNNY_UI_SERIAL_DEVICE` selects one persistent host device path; `BUNNY_UI_SERIAL_GID` supplies its numeric device group. The file maps it to `/dev/bunny-ui-radio` and sets the runtime allowlist `BUNNY_UI_SERIAL_DEVICES` to that container path. The saved source endpoint must match that path. |
 | [compose.bluetooth.yaml](compose.bluetooth.yaml) | Sets `BUNNY_UI_BLUETOOTH_ENABLED=true` and mounts `/run/dbus/system_bus_socket`. The policy of the host must allow the user of the container to use BlueZ. The guided steps pair a radio. For a source from `Connections`, `Set up by hand`, pair it before. The saved source selects one explicit address. Existing connections are refused by default. An optional, initially empty `BUNNY_UI_BLUETOOTH_RESERVED_ADDRESSES` allowlist grants sole operational use and bounded connection recovery for exact paired addresses; other applications must not use those devices. See the [ownership policy](../backend/DIRECT.md#device-access-and-ownership). |
-| [compose.virtual-node.yaml](compose.virtual-node.yaml) | Publishes one virtual-node port of the connectors container on `BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS`, which is `127.0.0.1` unless it is set. `BUNNY_UI_VIRTUAL_NODE_PORT` is the port on both sides, 4403 unless it is set. See [Virtual nodes](#virtual-nodes). |
+| [compose.virtual-node.yaml](compose.virtual-node.yaml) | Adds the `phones` container, which forwards one virtual-node port to the connectors. It publishes that port on `BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS`, which is `127.0.0.1` unless it is set. `BUNNY_UI_VIRTUAL_NODE_PORT` is the port on both sides, 4403 unless it is set. See [Virtual nodes](#virtual-nodes). |
 
 The socket's read-only bind flag protects its mount path, not D-Bus method calls.
 The connector can call methods allowed by host policy for its authenticated UID;
@@ -277,6 +279,16 @@ Moving an installed radio is a separate, explicitly authorized physical handoff 
 
 A virtual node lets Meshtastic apps share one direct radio through BunnyUI. The [virtual-node contract](../docs/architecture/virtual-node.md) defines what an app can read and send. A virtual node is off until an administrator turns it on under `Phone app` in Settings, and then the connectors role opens its TCP port on loopback.
 
+For phones in your home network, give the installer the address of this computer in that network:
+
+```sh
+./deploy/compose.sh up --phones 192.168.1.20
+```
+
+Without an address, the command suggests one. The installer remembers it, and `up --phones off` ends it. It accepts only a private IPv4 address that this computer has. `BUNNY_UI_VIRTUAL_NODE_PORT` chooses another port than 4403. Only one port is open, so one radio at a time can be used this way. Names in Tailscale do not have this limit.
+
+Give this computer a fixed address in the settings of your router. If the address changes, phones cannot connect until you run `up --phones` with the new one. Everything else keeps working meanwhile, also after a restart of the computer, and during an update or a restore.
+
 Two settings of the connectors role name the other addresses of this computer that an administrator can choose under `Phone app`. Neither opens a port by itself:
 
 | Variable | Address |
@@ -286,7 +298,7 @@ Two settings of the connectors role name the other addresses of this computer th
 
 Meshtastic apps connect without a password, and the TCP protocol is not encrypted. Every device that reaches the port can read the radio's messages and send as the radio. Limit access with the host firewall or the tailnet rules, and never forward the port from the internet.
 
-In the Compose example, loopback is the connectors container itself, so no app outside it can connect. `compose.virtual-node.yaml` opens the container side for each virtual node that has `Local network` selected, and publishes the port on one host address. That host address, not the choice under `Phone app`, then decides who can connect. `Phone app` shows the address that the browser used for BunnyUI, because the container knows only its own, `0.0.0.0`. Enter the address of the host in the app.
+In a container, loopback is the connectors container itself, so no app outside it can connect. `compose.virtual-node.yaml` opens the container side for each virtual node that has `Local network` selected, and publishes the port on one host address. That host address, not the choice under `Phone app`, then decides who can connect. `Phone app` shows that address, and for connected apps the address of the `phones` container. Without `BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS`, it shows the address that the browser used for BunnyUI.
 
 ## Names in Tailscale
 

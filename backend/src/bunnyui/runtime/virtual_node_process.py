@@ -122,6 +122,7 @@ def _service(config: Config, url: URL, schema: str) -> None:
                 socket_path(directory),
                 lan=config.virtual_node_lan_address,
                 tailnet=config.virtual_node_tailnet_address,
+                container_endpoint=config.virtual_node_published,
                 published=apps_path(config.publisher_dir) if config.publisher_dir else None,
             )
             await serve(

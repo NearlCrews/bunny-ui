@@ -68,6 +68,8 @@ from bunnyui_meshtastic.client_snapshot import CONFIG_ONLY_NONCE, ClientSnapshot
 from bunnyui_meshtastic.generated.meshtastic import mesh_pb2, portnums_pb2
 
 LOOPBACK = "127.0.0.1"
+# What a container listens on, because its published ports decide who can reach it.
+EVERY_ADDRESS = "0.0.0.0"
 # The owner chose this number and the age on December 24, 2026.
 MAX_MESSAGES = 250
 MESSAGE_AGE = timedelta(hours=24)
@@ -185,6 +187,7 @@ class VirtualNodeServer:
         clock: Callable[[], datetime] = utc_now,
         away_seconds: float = AWAY_SECONDS,
         published: Path | None = None,
+        container_endpoint: tuple[str, int] | None = None,
     ) -> None:
         # Only the publisher connects here, for apps that used a name on the tailnet.
         self._published_path = published
@@ -192,6 +195,8 @@ class VirtualNodeServer:
         self._names: dict[str, SessionName] = {}
         self._last_apps: dict[str, datetime] = {}
         self._path, self._lan, self._tailnet = path, lan, tailnet
+        # Where the host publishes this container: the address that apps use, and the one port.
+        self._container_endpoint = container_endpoint
         self._clock, self._away_seconds = clock, away_seconds
         self._endpoints: dict[str, _Endpoint] = {}
         self._radios: dict[str, _Radio] = {}
@@ -338,6 +343,13 @@ class VirtualNodeServer:
         ):
             if chosen and address is None:
                 endpoint.code = code
+            elif (
+                chosen
+                and address == EVERY_ADDRESS
+                and self._container_endpoint is not None
+                and self._container_endpoint[1] != settings.port
+            ):
+                endpoint.code = "port_not_published"
             elif chosen and address is not None:
                 wanted.add(address)
         # An address for every interface already includes the others of its family, which it
@@ -361,6 +373,11 @@ class VirtualNodeServer:
                     errno.EADDRNOTAVAIL: "address_unavailable",
                 }.get(error.errno or 0, "listen_failed")
 
+    def _shown(self, host: str) -> str:
+        if host == EVERY_ADDRESS and self._container_endpoint is not None:
+            return self._container_endpoint[0]
+        return host
+
     def statuses(self) -> dict[str, VirtualNodeStatus]:
         now = self._clock()
         result: dict[str, VirtualNodeStatus] = {}
@@ -372,7 +389,7 @@ class VirtualNodeServer:
                 code=endpoint.code,
                 addresses=tuple(
                     f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
-                    for host in sorted(endpoint.servers)
+                    for host in map(self._shown, sorted(endpoint.servers))
                 ),
                 radio_ready=radio is not None and radio.ready,
                 snapshot_at=radio.snapshot_at if radio is not None else None,
