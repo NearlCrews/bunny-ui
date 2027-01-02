@@ -119,6 +119,7 @@ run_named() { (cd "$work/checkout" && bash -c "$1") > "$work/output" 2>&1; }
 reported() { sed -n "s/^$1=//p" "$work/report" | tail -n 1; }
 present() { git -C "$work/checkout" log -1 --format=%s; }
 at_stage() { grep -Fxq "stage=$1" "$BUNNY_UI_STATE_DIR/update"; }
+has_moved() { at_stage 1 && [[ $(present) == "$1" ]]; }
 # Save all data, and compare it later. Leave out what a running version and a request write:
 # times of last use, request counts, measurements, and the jobs that the worker does at each full hour.
 save_data() {
@@ -172,6 +173,8 @@ kill_when() { # CONDITION...
     while [[ -n $(running) ]]; do
         docker ps --quiet --filter "label=com.docker.compose.project=$project" | xargs -r docker kill > /dev/null 2>&1 || true
     done
+    # What the killed command had started can live a little longer, and keeps the lock until it ends.
+    timeout 60 flock "$BUNNY_UI_STATE_DIR/install.lock" true
     for command in ps setup-token; do
         ui "$command"
         says 'An update was interrupted. To finish it, run:'
@@ -210,24 +213,29 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/test 999
 EOT
 cat > "$work/bin/git" <<EOT
 #!/usr/bin/env bash
-if [[ -e $work/fills && " \$* " == *' merge --quiet --ff-only '* ]]; then
-    for file in deploy/compose.yaml only-6; do
-        $(command -v git) -C "$work/checkout" show "\${!#}:\$file" > "$work/checkout/\$file"
-    done
-    mv "$work/fills" "$work/full"
-    exit 128
-fi
-if [[ " \$* " == *' reset --quiet --keep '* ]]; then
-    # Before the files return, and after that.
-    case "\$(cat "$work/hold" 2>/dev/null)" in
-        stop) ;;
-        files) $(command -v git) "\$@" ;;
-        *) exec $(command -v git) "\$@" ;;
-    esac
-    touch "$work/now"
-    sleep 900
-fi
+holds() { [[ "\$(cat "$work/hold" 2>/dev/null)" == "\$1" ]] && grep -qx stage=2 "\$BUNNY_UI_STATE_DIR/update"; }
+# Before the files return, and after that.
+case " \$* " in
+    *' checkout-index '*' --prefix='*) ! holds stop || { touch "$work/now"; sleep 900; } ;;
+    *' update-ref '*) ! holds files || { $(command -v git) "\$@"; touch "$work/now"; sleep 900; } ;;
+esac
 exec $(command -v git) "\$@"
+EOT
+# The first file that an update moves fills the disk, or a return stops right after it.
+cat > "$work/bin/mv" <<EOT
+#!/usr/bin/env bash
+if [[ "\$*" == */bunny-ui.files/* ]]; then
+    if [[ -e $work/fills ]]; then
+        cp "$work/checkout/.git/bunny-ui.files/only-6" "$work/checkout/only-6"
+        $(command -v mv) "$work/fills" "$work/full"
+        exit 1
+    elif [[ "\$(cat "$work/hold" 2>/dev/null)" == half ]] && grep -qx stage=2 "\$BUNNY_UI_STATE_DIR/update"; then
+        $(command -v mv) "\$@"
+        touch "$work/now"
+        sleep 900
+    fi
+fi
+exec $(command -v mv) "\$@"
 EOT
 # A wait that a start did not need would show here.
 cat > "$work/bin/sleep" <<EOT
@@ -695,13 +703,13 @@ EOT
     if limited update; then exit 1; fi
     is "$(reported reason)" "$(tail -n 1 "$work/output")"
     kept
-    for at in stop files data migrate start; do
+    for at in stop half files data migrate start; do
         # One that fails after it changed the data, and one that fails at once.
         case $at in data | migrate) release 5 ;; *) release 3 ;; esac
         cut_off "$at" update
         [[ $at == start ]] || at_stage 2
         # The containers stop too, as after a power failure.
-        if [[ $at == files || $at == start ]]; then
+        if [[ $at == half || $at == files || $at == start ]]; then
             docker ps --quiet --filter "label=com.docker.compose.project=$project" | xargs -r docker kill > /dev/null
         fi
         if [[ $at == files ]]; then
@@ -832,8 +840,11 @@ part_kill() {
         echo "$1" > "$work/checkout/only-8"
         echo mine > "$work/checkout/notes"
     }
-    # Each file is as in one of the two releases, so the next start puts them right.
+    # Each file is as in one of the two releases, so the next start puts them right. An index that
+    # Git cannot read comes back too, and so does a file that lost its text in a power failure.
     partly_new 8
+    : > "$work/checkout/.git/index"
+    head --bytes 8000 /dev/zero > "$work/checkout/deploy/compose.yaml"
     ui up
     is "$(cat "$work/checkout/notes")" mine
     rm "$work/checkout/notes"
@@ -841,6 +852,7 @@ part_kill() {
     # A file that is not can be the work of a person.
     partly_new mine
     touch "$work/checkout/.git/index.lock"
+    : > "$work/checkout/.git/index"
     refused 'To repair them, run: ' up
     is "$(running)" ''
     is "$(cat "$work/checkout/only-8")" mine
@@ -859,7 +871,8 @@ part_kill() {
     is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
 
     step 'Damaged notes of an update do not keep BunnyUI off'
-    killed_when at_stage 1
+    # Only the notes know which files are new, so the files have all moved here.
+    killed_when has_moved 8
     sed -i '$d' "$BUNNY_UI_STATE_DIR/update"
     cp "$BUNNY_UI_STATE_DIR/update" "$work/cut-journal"
     for command in up update; do refused 'are damaged. To return to the version and the data of the last backup, run: ' "$command"; done

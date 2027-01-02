@@ -179,6 +179,89 @@ for command in 'echo image' 'exit 1'; do
     [[ ! -e $state/update.files ]]
 done
 
+# A power failure can leave a file of the update missing, empty, or only zeros, and even Git may not
+# see it. Such a file comes back. Any other file can be the work of a person, so nothing changes.
+# shellcheck disable=SC2030,SC2034,SC2317,SC2329 # The functions of the installer use these.
+(
+    eval "$(sed -n '/^repo() /,/^# Two installations can share/p; /^move_files() /,/^}/p' "$installer")"
+    full_disk() { return 1; }
+    root=$state/torn
+    declare -A journal
+    save() { git add --all && git -c user.name=Test -c user.email=test@example.invalid commit --quiet --message "$1"; }
+    lose() { # FILE, which keeps its size and time
+        local size
+        size=$(stat --format %s "$1")
+        head --bytes "$size" /dev/zero > "$1"
+        touch --date '2020-01-01' "$1"
+    }
+    git init --quiet "$root"
+    cd "$root"
+    git config core.trustctime false
+    for file in a b c d kept turns; do seq 50 > "$file"; done
+    : > empty
+    save old
+    journal[from]=$(git rev-parse HEAD)
+    for file in a b c; do seq 2 51 > "$file"; done
+    : > empty-too
+    rm d turns
+    mkdir -p turns/deep
+    echo run > turns/deep/script
+    chmod +x turns/deep/script
+    save new
+    journal[commit]=$(git rev-parse HEAD)
+    for commit in "${journal[@]}"; do
+        fresh() {
+            rm -f a b c
+            git reset --quiet --hard "$commit"
+            touch --date '2020-01-01' a b c
+            git update-index -q --refresh
+        }
+        fresh
+        lose a
+        [[ -z $(git status --porcelain) ]]
+        : > b
+        rm c
+        echo mine > kept
+        mend_files
+        [[ $(git status --porcelain) == ' M kept' && $(< kept) == mine ]]
+        cmp a <(git show "$commit:a")
+        # With an index that Git cannot read, too.
+        lose a
+        : > .git/index
+        mend_files
+        cmp a <(git show "$commit:a")
+        # A lock from before the computer started belongs to nobody. Any other lock stays.
+        touch --date '2020-01-01' .git/{index,HEAD,bunny-ui}.lock .git/refs/heads/old.lock
+        touch --date '1 hour' .git/shallow.lock
+        touch .git/packed-refs.lock
+        drop_old_locks
+        [[ $(cd .git && find . -name '*.lock' | sort | xargs) == './bunny-ui.lock ./packed-refs.lock' ]]
+        rm .git/{bunny-ui,packed-refs}.lock
+        lose a
+        touch .git/index.lock
+        if mend_files; then exit 1; fi
+        rm .git/index.lock
+        fresh
+        lose a
+        echo mine > b
+        if mend_files; then exit 1; fi
+        [[ $(< b) == mine ]] && ! grep -qz . a
+        # The files move to the other version, and what a person has changed stays.
+        for target in "${journal[@]}"; do
+            fresh
+            [[ $target != "$commit" ]] || continue
+            echo mine > kept
+            echo ready > mine
+            git add kept
+            move_files "$target"
+            [[ $(git rev-parse HEAD) == "$target" && $(git symbolic-ref HEAD) == refs/heads/* ]]
+            [[ $(git status --porcelain) == $'M  kept\n?? mine' ]]
+            rm mine
+        done
+    done
+    [[ ! -e .git/bunny-ui.files ]]
+)
+
 # CI runs every part of the real tests, and a release waits for those of the update.
 workflows=$(dirname -- "$0")/../.github/workflows
 parts=$(sed -n 's/^parts=(\(.*\))$/\1/p' "$(dirname -- "$0")/test_restore.sh")

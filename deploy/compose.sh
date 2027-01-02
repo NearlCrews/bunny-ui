@@ -1457,57 +1457,128 @@ has_database() {
     docker volume inspect "${BUNNY_UI_PROJECT}_database" > /dev/null 2>&1
 }
 
-# What Git leaves running in the background must not keep a lock of the installer.
+# What Git leaves running in the background must not keep a lock of the installer. By default, Git
+# does not wait until all that it writes is safe from a power failure.
 repo() {
-    GIT_TERMINAL_PROMPT=0 git -C "$root" "$@" < /dev/null 8>&- 9>&-
+    GIT_TERMINAL_PROMPT=0 git -C "$root" -c core.fsync=all "$@" < /dev/null 8>&- 9>&-
 }
 
 # Run Git for the files that the update changes.
 in_changed() { # GIT_COMMAND...
     repo diff --name-only --no-renames -z "${journal[from]}" "${journal[commit]}" |
-        (cd -- "$root" && xargs -0 -r git --literal-pathspecs "$@" --) 8>&- 9>&-
+        (cd -- "$root" && xargs -0 -r git -c core.fsync=all --literal-pathspecs "$@" --) 8>&- 9>&-
+}
+
+# Remove the locks that Git commands left before this computer started. They belong to no command
+# any more. One can also seem to come from the future, where no battery keeps the clock.
+drop_old_locks() {
+    local started
+    started=$(sed -n 's/^btime //p' /proc/stat) && [[ -n $started ]] || return 0
+    find "$(repo rev-parse --absolute-git-dir)" -name objects -prune -o \
+        -type f -name '*.lock' ! -name bunny-ui.lock \( ! -newermt "@$started" -o -newermt now \) \
+        -exec rm -f -- {} + || true
+}
+
+is_git_locked() {
+    [[ -e $(repo rev-parse --absolute-git-dir)/index.lock ]]
+}
+
+# Whether Git can read its index. A power failure can leave it empty or cut off.
+is_index_whole() {
+    [[ -s $(repo rev-parse --absolute-git-dir)/index ]] && repo ls-files > /dev/null 2>&1
+}
+
+# The files of the update that are not exactly as in a commit. This leaves the index of Git alone,
+# and reads each file: after a power failure, one can have lost its text but not its size and time.
+unlike() { # COMMIT
+    local -x GIT_INDEX_FILE=$state/update.index
+    local status=0
+    rm -f -- "$GIT_INDEX_FILE" "$GIT_INDEX_FILE.lock"
+    { repo read-tree "$1" && in_changed ls-files --modified --deleted --others | LC_ALL=C sort -u; } || status=1
+    rm -f -- "$GIT_INDEX_FILE"
+    return "$status"
 }
 
 # Whether the files of the update are those of the present commit. Git can be cut off in the
 # middle of a move. The update has checked that none of these files had changes of their own.
 are_files_whole() {
-    local added
+    local added changed
     [[ -n ${journal[from]:-} ]] || return 0
-    [[ ! -e $(repo rev-parse --absolute-git-dir)/index.lock ]] || return 1
-    in_changed diff --quiet HEAD && added=$(in_changed ls-files --others) && [[ -z $added ]]
+    if is_git_locked || ! is_index_whole; then return 1; fi
+    in_changed diff --quiet HEAD && added=$(in_changed ls-files --others) && [[ -z $added ]] || return 1
+    # Without room for this check, the answer of Git counts.
+    changed=$(unlike HEAD) || return 0
+    [[ -z $changed ]]
 }
 
-# The files of the update that are not exactly as in a commit. This leaves the index of Git alone.
-unlike() { # COMMIT
+# Whether a file of the update is gone, empty, or only zeros, as a power failure leaves it. Then it
+# holds no work of a person.
+is_lost() { # FILE
+    # Git quotes an unusual name, and then this looks at the wrong place.
+    [[ $1 != '"'* && ! -L $root/$1 ]] || return 1
+    [[ -e $root/$1 ]] || return 0
+    [[ -f $root/$1 && -r $root/$1 ]] && ! LC_ALL=C grep -qzm 1 . "$root/$1"
+}
+
+# Replace the files of the update by those of a commit. Git would write them in place, and a power
+# failure would leave them empty, with this installer among them. So each one is first safe on the
+# disk, and then takes the place of the old one at once.
+place_files() { # COMMIT
     local -x GIT_INDEX_FILE=$state/update.index
-    rm -f -- "$GIT_INDEX_FILE" "$GIT_INDEX_FILE.lock"
-    repo read-tree "$1" && in_changed ls-files --modified --deleted --others | LC_ALL=C sort -u
+    local new status=0
+    new=$(repo rev-parse --absolute-git-dir)/bunny-ui.files
+    rm -rf -- "$new" "$GIT_INDEX_FILE" "$GIT_INDEX_FILE.lock"
+    { mkdir -- "$new" && repo read-tree "$1" && write_files && swap_files; } || status=1
+    rm -rf -- "$new" "$GIT_INDEX_FILE"
+    return "$status"
 }
 
-# Bring files that were moved only in part back to the present commit, if each of them is exactly
-# as in one of the two commits. Any other file can hold the work of a person, so this returns 1.
+write_files() {
+    in_changed ls-files -z |
+        (cd -- "$root" && git checkout-index -z --stdin --prefix="$new/") 8>&- 9>&- &&
+        sync --file-system -- "$new"
+}
+
+swap_files() {
+    local file
+    # What the commit does not have goes first, because a folder can take the place of a file.
+    while IFS= read -r -d '' file; do
+        rm -f -- "$root/$file" || return 1
+        (cd -- "$root" && rmdir --parents -- "$(dirname -- "$file")") 2>/dev/null || true
+    done < <(in_changed ls-files --others -z)
+    while IFS= read -r -d '' file; do
+        mkdir -p -- "$(dirname -- "$root/$file")" && mv -fT -- "$new/$file" "$root/$file" || return 1
+    done < <(cd -- "$new" && find . ! -type d -printf '%P\0')
+    sync --file-system -- "$root" || true
+}
+
+# Bring files that were moved only in part back to the present commit, if each of them is lost or
+# exactly as in one of the two commits. Any other file can hold the work of a person, so this
+# returns 1.
 # Without room it returns 2, because Git would leave cut files.
 mend_files() {
-    local head old new
+    local head old new strange file
     if are_files_whole; then return 0; fi
-    [[ ! -e $(repo rev-parse --absolute-git-dir)/index.lock ]] || return 1
+    if is_git_locked; then return 1; fi
     if full_disk "$root" "$state" > /dev/null; then return 2; fi
+    # A new index changes no file.
+    is_index_whole || { rm -f -- "$(repo rev-parse --absolute-git-dir)/index" && repo reset --quiet; } || return 1
     head=$(repo rev-parse HEAD)
     [[ $head == "${journal[from]}" || $head == "${journal[commit]}" ]] || return 1
     old=$(unlike "${journal[from]}") && new=$(unlike "${journal[commit]}") || return 1
-    rm -f -- "$state/update.index"
-    [[ -z $(LC_ALL=C comm -12 <(printf '%s\n' "$old") <(printf '%s\n' "$new")) ]] || return 1
-    in_changed reset --quiet HEAD &&
-        in_changed ls-files -z | (cd -- "$root" && git checkout-index --force -u -z --stdin) &&
-        in_changed ls-files --others -z | (cd -- "$root" && xargs -0 -r rm -f --) &&
-        are_files_whole
+    strange=$(LC_ALL=C comm -12 <(printf '%s\n' "$old") <(printf '%s\n' "$new"))
+    while IFS= read -r file; do
+        [[ -z $file ]] || is_lost "$file" || return 1
+    done <<< "$strange"
+    place_files HEAD && in_changed reset --quiet HEAD && are_files_whole
 }
 
 # The command that puts all other changes aside. Git keeps them.
 mend_command() {
-    local lock
-    lock=$(repo rev-parse --absolute-git-dir)/index.lock
-    [[ ! -e $lock ]] || printf 'rm -f %q && ' "$lock"
+    local index
+    index=$(repo rev-parse --absolute-git-dir)/index
+    [[ ! -e $index.lock ]] || printf 'rm -f %q && ' "$index.lock"
+    is_index_whole || printf 'rm -f %q && git -C %q reset --quiet && ' "$index" "$root"
     printf 'git -C %q stash --include-untracked' "$root"
 }
 
@@ -1517,6 +1588,7 @@ lock_checkout() {
     lock=$(repo rev-parse --absolute-git-dir)/bunny-ui.lock
     [[ /proc/self/fd/8 -ef $lock ]] || exec 8>"$lock"
     flock --nonblock 8 || fail 'Another installation updates these files now. Try again when it has finished.'
+    drop_old_locks
 }
 
 reject_mixed_files() {
@@ -1532,9 +1604,18 @@ reject_mixed_files() {
     esac
 }
 
-# Either all files change, or none.
+# Either all files change, or a start mends them. Other changes of a person stay, also those that
+# are ready for a commit.
 move_files() { # COMMIT
-    repo merge --quiet --ff-only "$1" && { sync --file-system -- "$root" || true; }
+    local head
+    head=$(repo rev-parse HEAD) && are_files_whole || return 1
+    if [[ $head != "${journal[from]}" && $head != "${journal[commit]}" ]]; then
+        # A person has moved the files to another version in between.
+        repo merge --quiet --ff-only "$1" || return 1
+        sync --file-system -- "$root" || true
+        return 0
+    fi
+    place_files "$1" && in_changed reset --quiet "$1" && repo update-ref -m 'BunnyUI update' HEAD "$1" "$head"
 }
 
 # Continue the update that was interrupted, with its own files.
@@ -1687,8 +1768,7 @@ undo_update() {
     stop_all || return 1
     mend_files || mixed=$?
     if (( mixed == 0 )) && [[ -n ${journal[from]:-} && $(repo rev-parse HEAD) == "${journal[commit]}" ]]; then
-        if [[ $noted == true ]] && ! full_disk "$root" > /dev/null && repo reset --quiet --keep "${journal[from]}"; then
-            sync --file-system -- "$root" || true
+        if [[ $noted == true ]] && ! full_disk "$root" > /dev/null && move_files "${journal[from]}"; then
             # The installer that belongs to these files goes on.
             if [[ $command == up ]]; then
                 unset BUNNY_UI_IMAGE BUNNY_UI_PUBLISHER_IMAGE
