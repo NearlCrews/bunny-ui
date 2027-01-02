@@ -23,6 +23,10 @@ publisher_image() {
     "$installer" config --images | sort -u
 }
 
+# Before bash 5.3, a bare "return" in a function that a trap calls gives the status from before the
+# trap. So each one names its status.
+if grep -nE '(^|[;&|{ ])return *($|[;}])' "${installer%/*}"/{compose,update-button}.sh >&2; then exit 1; fi
+
 # A new production installation pulls a matching publisher, with private persistent state.
 "$installer" config --format json | python3 -c '
 import json, os, sys

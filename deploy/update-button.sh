@@ -34,7 +34,7 @@ button_problem() {
             *" $name "*) ;;
             *)
                 printf 'An update from the page would not know %s, which is set only in this terminal.' "$name"
-                return
+                return 0
                 ;;
         esac
     done
@@ -124,18 +124,18 @@ RuntimeMaxSec=6h
 WantedBy=default.target
 EOT
     if [[ $units_changed == false ]]; then
-        systemctl --user is-active --quiet "$button_unit.socket" && return
+        systemctl --user is-active --quiet "$button_unit.socket" && return 0
         # Too many connections can stop it for good.
         systemctl --user reset-failed "$button_unit.socket" 2>/dev/null || true
         systemctl --user start "$button_unit.socket"
-        return
+        return $?
     fi
     if systemctl --user daemon-reload &&
         # The socket stays as it is while an update runs that it started.
         { [[ -n ${BUNNY_UI_BUTTON_RUN:-} ]] || systemctl --user stop "$button_unit.socket"; } &&
         systemctl --user enable "$button_unit.socket" "$finish_unit.service" &&
         systemctl --user start "$button_unit.socket"; then
-        return
+        return 0
     fi
     # The next start tries again.
     rm -f -- "$units/$button_unit.socket"
@@ -198,7 +198,7 @@ choose_button() { # ON_OR_OFF_OR_EMPTY
             unset 'settings[update_button]'
             save_button off
             remove_button
-            return
+            return 0
             ;;
         on) ;;
         *)
@@ -210,7 +210,7 @@ choose_button() { # ON_OR_OFF_OR_EMPTY
     if problem=$(button_problem); then
         [[ $1 != on ]] || fail "The update button cannot work here. $problem"
         printf 'The update button is left out. %s\n' "$problem"
-        return
+        return 0
     fi
     if [[ $1 == on ]] && ! try_button; then
         fail 'The update button cannot work here, because systemd cannot use Docker or Git for this account. If you were just added to the group docker, restart this computer.'
@@ -218,7 +218,7 @@ choose_button() { # ON_OR_OFF_OR_EMPTY
     if ! install_button; then
         [[ $1 != on ]] || fail 'The update button cannot work here. The lines above say why.'
         printf 'The update button is left out. The lines above say why.\n'
-        return
+        return 0
     fi
     if [[ $1 == on ]]; then
         settings[update_button]=on
@@ -238,7 +238,7 @@ write_status() { # STATE [REASON] [BACK] [RETURNED]
     [[ -z ${4:-} ]] || text+=$'returned=true\n'
     if printf '%s' "$text" > "$button_dir/status.new" &&
         mv -- "$button_dir/status.new" "$button_dir/status"; then
-        return
+        return 0
     fi
     note 'The result could not be written. Is the disk full?'
     rm -f -- "$button_dir/status"
@@ -274,7 +274,7 @@ run_for_page() { # COMMAND [LEADS_TO_OLD]
             rm -f -- "$button_dir/status"
         fi
         note "$1 has ended, and BunnyUI runs."
-        return
+        return 0
     fi
     reason=$(reported reason)
     # The page shows where these lines are.
@@ -306,28 +306,28 @@ answer_button() {
     IFS= read -r -t 5 -n 16 word || word=''
     if [[ $word != update ]]; then
         note 'A connection asked for nothing that the button knows.'
-        return
+        return 0
     fi
     if ! take_lock; then
         note 'Refused, because an update is running.'
         printf 'busy\n' >&0
-        return
+        return 0
     fi
     if ! flock --nonblock "$state/install.lock" true; then
         note 'Refused, because another command of the installer is running.'
         printf 'busy\n' >&0
-        return
+        return 0
     fi
     now=$(date +%s)
     last=$(cat -- "$button_last" 2>/dev/null) || last=0
     if (( now >= last && now - last < button_pause )); then
         note 'Refused, because the last update started less than 10 minutes ago.'
         printf 'wait\n' >&0
-        return
+        return 0
     fi
     if ! printf '%s\n' "$now" > "$button_last" || ! write_status running; then
         rm -f -- "$button_last"
-        return
+        return 0
     fi
     note 'An administrator started an update from the page.'
     printf 'started\n' >&0 || true
@@ -375,7 +375,7 @@ after_button() {
 wait_for_docker() {
     local try
     for (( try = 0; try < 120; try++ )); do
-        if docker info > /dev/null 2>&1; then return; fi
+        if docker info > /dev/null 2>&1; then return 0; fi
         sleep 5
     done
     return 1
@@ -387,7 +387,7 @@ wait_for_address() {
     local try
     [[ -n ${settings[phones]:-} ]] || return 0
     for (( try = 0; try < 30; try++ )); do
-        if has_address "${settings[phones]}"; then return; fi
+        if has_address "${settings[phones]}"; then return 0; fi
         sleep 2
     done
 }
@@ -399,11 +399,11 @@ finish_update() {
     is_interrupted || return 0
     take_lock || return 0
     [[ -s $button_last ]] || date +%s > "$button_last"
-    if is_finish_used; then return; fi
+    if is_finish_used; then return 0; fi
     finish_mark > "$button_boot"
     if ! wait_for_docker; then
         note "Docker did not answer for 10 minutes, so BunnyUI is not started again. Run: $(up_command)"
-        return
+        return 0
     fi
     wait_for_address
     note "BunnyUI was interrupted. This starts it again. If it does not start, run: $(up_command)"

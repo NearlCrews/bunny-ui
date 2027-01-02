@@ -68,7 +68,7 @@ full_disk() { # DIRECTORY...
         (( free < 512 * 1024 )) || continue
         printf 'The disk is full: %s has %s MiB of free space, and BunnyUI needs at least 512 MiB. Make room first. ' \
             "$place" "$(( free / 1024 ))"
-        return
+        return 0
     done
     return 1
 }
@@ -367,7 +367,7 @@ choose_publisher() {
     unset BUNNY_UI_INSTALL_PUBLISHER_IMAGE
     if [[ -d $BUNNY_UI_SECRET_DIR && ! -d $state/publisher && $tailscale == false &&
         ${BUNNY_UI_ENABLE_PUBLISHER:-false} != true ]]; then
-        return
+        return 0
     fi
     export BUNNY_UI_PUBLISHER_DIR="$state/publisher"
     if [[ -n ${BUNNY_UI_PUBLISHER_IMAGE:-} ]]; then
@@ -517,7 +517,7 @@ lock_installation() { # [OPTION OF FLOCK]
         fail 'Use a private installation directory owned by this account.'
     if [[ /proc/self/fd/9 -ef $state/install.lock ]]; then
         flock "$@" 9
-        return
+        return $?
     fi
     exec 9>"$state/install.lock"
     flock "$@" 9 || return 1
@@ -548,7 +548,7 @@ pull() {
 
 # A digest and a local build never change, so what is here already is right.
 get_image() {
-    if [[ $1 == *sha256:* ]] && docker image inspect "$1" > /dev/null 2>&1; then return; fi
+    if [[ $1 == *sha256:* ]] && docker image inspect "$1" > /dev/null 2>&1; then return 0; fi
     [[ $1 != sha256:* ]] || fail 'The local build of this installation is gone. Build it again with up --build.'
     pull "$1"
 }
@@ -614,7 +614,7 @@ image_name() { # REFERENCE [ID]
     for name in $names; do
         if [[ $name == "$repo@"* && $repo != *-local ]]; then
             printf '%s' "$name"
-            return
+            return 0
         fi
     done
     printf '%s' "${names%% *}"
@@ -704,7 +704,7 @@ find_version() { # SCHEMA
         local -n known=$name
         if [[ -n ${known[app]:-} ]] && knows_schema "${known[app]}" "$1"; then
             copy_values "$name" version
-            return
+            return 0
         fi
     done
 }
@@ -817,7 +817,7 @@ remove_jobs() {
 
 # Run a one-off job of the migration account. A long migration is not a failed start.
 run_job() { # JOB
-    timeout --foreground 1800 "${compose[@]}" run "${session_name[@]}" --rm --no-deps -T migrate "$1" < /dev/null && return
+    timeout --foreground 1800 "${compose[@]}" run "${session_name[@]}" --rm --no-deps -T migrate "$1" < /dev/null && return 0
     remove_jobs
     return 1
 }
@@ -876,12 +876,12 @@ end_leftovers() {
         --filter label=com.docker.compose.service=database) || return 1
     [[ -n $database ]] || return 0
     if is_unfinished; then remove_jobs 2> /dev/null || { sleep 5 && remove_jobs; } || return 1; fi
-    if end_own_sessions && { ! is_unfinished || (read_data_state) 2> /dev/null; }; then return; fi
+    if end_own_sessions && { ! is_unfinished || (read_data_state) 2> /dev/null; }; then return 0; fi
     is_unfinished || return 1
     printf 'The database still works for a command that was cut off, so BunnyUI restarts the database.\n'
     docker restart "$database" > /dev/null || return 1
     for _ in {1..30}; do
-        if end_own_sessions 2> /dev/null; then return; fi
+        if end_own_sessions 2> /dev/null; then return 0; fi
         sleep 2
     done
     return 1
@@ -977,7 +977,7 @@ up_and_stay() {
 start_services() {
     local begin
     begin=$(date +%s)
-    if start_each "$@"; then return; fi
+    if start_each "$@"; then return 0; fi
     show_failures "$begin"
     return 1
 }
@@ -1020,7 +1020,7 @@ start_again() {
     stop_all || true
     if start_containers "$were_running"; then
         rm -f -- "$state/stopped"
-        return
+        return 0
     fi
     printf 'BunnyUI did not start again. To start it, run: %s up\n' "$self" >&2 || true
     return 1
@@ -1053,7 +1053,7 @@ stop_and_save() { # COMMAND THAT NOTES IT
     trap interrupted "${stop_signals[@]}"
     if stop_all && make_backup "$HOME" "$schema" && "$1"; then
         changing=true
-        return
+        return 0
     fi
     start_again || true
     trap - "${stop_signals[@]}"
@@ -1202,7 +1202,7 @@ check_docker() {
         endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
     fi
     [[ $endpoint == unix://* ]] || fail 'Run the installer on the host of the local Docker Engine.'
-    if architecture=$(docker version --format '{{.Server.Arch}}' 2> /dev/null); then return; fi
+    if architecture=$(docker version --format '{{.Server.Arch}}' 2> /dev/null); then return 0; fi
     socket=${endpoint#unix://}
     if [[ -S $socket && ! -w $socket ]]; then
         # shellcheck disable=SC2016 # The person runs this text.
@@ -1230,13 +1230,13 @@ invite_owner() {
     if [[ -v BUNNY_UI_UPDATE_RUN || -n ${BUNNY_UI_BUTTON_RUN:-} ]]; then
         printf 'BunnyUI is ready at %s\n' "$(address)"
         printf 'To see the token that creates your owner account, run: %s setup-token\n' "$self"
-        return
+        return 0
     fi
     token=$(<"$BUNNY_UI_SECRET_DIR/setup_token")
     if [[ $BUNNY_UI_FIXTURE_MODE == true ]]; then
         printf 'BunnyUI is ready at %s\n' "$(address)"
         printf 'To create your owner account, use this setup token: %s\n' "$token"
-        return
+        return 0
     fi
     link=$(address)
     printf 'BunnyUI is ready. Open this link to create your account:\n  %s/#setup=%s\n' "${link%/}" "$token"
@@ -1262,7 +1262,7 @@ join_tailnet() {
         else
             printf 'In your Tailscale network, open BunnyUI at %s\n' "$link"
         fi
-        return
+        return 0
     fi
     if needs_owner; then invite_owner; fi
     # Somebody changed or removed the name on the page, and the command said so.
@@ -1333,7 +1333,7 @@ leave_journal() {
     if [[ -s $state/last-backup ]]; then backup=$(tr -d '\0' < "$state/last-backup"); fi
     if is_backup "$backup"; then
         printf 'To return to the version and the data of the last backup, run: %s' "$(restore_command "$backup")"
-        return
+        return 0
     fi
     backup=
     for directory in "$HOME"/bunny-ui-backup.*; do
@@ -1368,7 +1368,7 @@ load_journal() {
         damaged)
             # A restore replaces the update, so it does not need the notes.
             [[ $command != restore ]] ||
-                { journal_damaged=true && name_changed_files && return; }
+                { journal_damaged=true && name_changed_files && return 0; }
             fail "An update was interrupted, and its notes in $state/update are damaged. $(leave_journal)"
             ;;
     esac
@@ -1461,7 +1461,7 @@ unlike() { # COMMIT
 # Without room it returns 2, because Git would leave cut files.
 mend_files() {
     local head old new
-    if are_files_whole; then return; fi
+    if are_files_whole; then return 0; fi
     [[ ! -e $(repo rev-parse --absolute-git-dir)/index.lock ]] || return 1
     if full_disk "$root" "$state" > /dev/null; then return 2; fi
     head=$(repo rev-parse HEAD)
@@ -1513,7 +1513,7 @@ move_files() { # COMMIT
 finish_files() {
     reject_mixed_files
     [[ -n ${journal[from]:-} ]] || return 0
-    repo merge-base --is-ancestor "${journal[commit]}" HEAD && return
+    repo merge-base --is-ancestor "${journal[commit]}" HEAD && return 0
     if full_disk "$root" > /dev/null; then fail "The update cannot go on. Then run: $self up"; fi
     if ! move_files "${journal[commit]}"; then
         reject_mixed_files
@@ -1547,7 +1547,7 @@ check_files() { # COMMIT
             repo fetch --quiet --unshallow origin ||
                 fail 'Git could not get the history of the files. The lines above say why. Nothing has changed.'
         fi
-        if repo merge-base --is-ancestor "$1" HEAD; then return; fi
+        if repo merge-base --is-ancestor "$1" HEAD; then return 0; fi
         repo merge-base --is-ancestor HEAD "$1" ||
             fail 'This folder has commits of its own, so its files cannot be updated. Nothing has changed.'
     fi
@@ -1934,7 +1934,7 @@ use_backup_version() { # DIRECTORY
         [[ $commit == "$(clean_commit)" ]] ||
             fail "This backup is from a local build of commit $commit, which is gone. Check out that commit and run this command again. $data"
         build_checkout=true
-        return
+        return 0
     fi
     get_image "${version[app]}"
     copy_values version installed
