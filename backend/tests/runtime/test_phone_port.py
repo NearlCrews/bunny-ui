@@ -78,9 +78,13 @@ def test_a_blocked_writer_keeps_its_slot_until_aborted(monkeypatch: pytest.Monke
         connect = asyncio.open_connection
         source = asyncio.StreamReader()
         blocked, closing, aborted = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def block_drain() -> None:
+            blocked.set()
+            await asyncio.Event().wait()
+
         upstream = Mock(spec=asyncio.StreamWriter)
-        upstream.write.side_effect = lambda _: blocked.set()
-        upstream.drain.side_effect = asyncio.Event().wait
+        upstream.drain.side_effect = block_drain
         upstream.close.side_effect = closing.set
         upstream.wait_closed.side_effect = asyncio.Event().wait
         upstream.transport.abort.side_effect = aborted.set
