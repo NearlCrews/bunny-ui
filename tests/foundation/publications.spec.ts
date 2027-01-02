@@ -168,7 +168,7 @@ test("adds a first name after it says who can connect", async ({ page }) => {
   await expect(section(page)).toContainText("No password protects it");
   await expect(section(page)).toContainText("cannot read those rules");
   await expect(field).toHaveAccessibleDescription(
-    "For example, roof. Tailscale adds the MagicDNS domain.",
+    "For example, roof. Tailscale adds the domain.",
   );
   await field.fill("ht-ridge.fictional.ts.net");
   await section(page).getByRole("button", { name: "Add name" }).click();

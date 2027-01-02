@@ -110,7 +110,7 @@
       bind:value={label}
       required
       maxlength={40}
-      hint="For example, roof. Tailscale adds the MagicDNS domain."
+      hint="For example, roof. Tailscale adds the domain."
       error={fieldError}
     />
     {#if current}<p>

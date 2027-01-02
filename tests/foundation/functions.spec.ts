@@ -6,7 +6,8 @@ import { expectReflow, expectTidy, settled } from "./page-checks";
 import { at, node, PublicationMock, published } from "./publications-mock";
 import { backLink, legendButton, openDetails } from "./workspace-controls";
 
-const signIn = renewedSignIn();
+// One of these tests opens so many pages that it needs a session for itself.
+const signIn = renewedSignIn(1);
 
 test.beforeEach(async ({ context, page, request }) => {
   await signIn(context, request);
