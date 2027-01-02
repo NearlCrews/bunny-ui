@@ -13,7 +13,11 @@ from bunnyui.domain.movements import RouteDirection, RoutePath
 from bunnyui.domain.observations import Protocol
 from bunnyui.domain.sources import mesh_node_id
 from bunnyui.domain.workspace import MQTT_HOP, LinkRecord, PacketRecord, ReceptionRecord
-from bunnyui.storage.ingest_tables import ObservationHistoryRow, ingestion_identity
+from bunnyui.storage.ingest_tables import (
+    ObservationHistoryRow,
+    ingestion_identity,
+    measured_snr,
+)
 from bunnyui.storage.meshcore_ingestion import (
     meshcore_links,
     meshcore_reception,
@@ -71,9 +75,6 @@ def reception(row: ObservationHistoryRow) -> ReceptionRecord:
         if is_native_node(data["gateway_id"])
         else None
     )
-    snr = data["snr_db"]
-    if snr == 0 and "snr_presence_implicit" in row.notes:
-        snr = None
     return ReceptionRecord(
         row.receipt_id,
         row.logical_id,
@@ -86,7 +87,7 @@ def reception(row: ObservationHistoryRow) -> ReceptionRecord:
         data["authenticity"],
         data["via_mqtt"],
         None if data["ingest_class"] == "local_report" else data["rssi_dbm"],
-        None if data["ingest_class"] == "local_report" else snr,
+        None if data["ingest_class"] == "local_report" else measured_snr(row),
         _reception_evidence(row),
         row.counts_as_traffic,
     )

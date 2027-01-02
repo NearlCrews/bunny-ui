@@ -48,7 +48,7 @@ Source creation defaults to disabled, and the interface always saves new sources
 
 Every accepted delivery retains source, original host receive time, network, and origin generation. Daily partitions use host receive day. Logical traffic is distinct from deliveries. Retained records, map reports, cached records, and possible replays do not refresh live traffic counts. Spooling never promotes retained data into live traffic.
 
-Gateway-reported signals, reported neighbors, and traceroute hops remain distinct. Unknown hops break a path. Duplicate copies of a neighbor report retain their delivery sources without multiplying link samples. Zero-valued SNR with ambiguous schema presence remains a caveat, rather than proof of a link.
+Gateway-reported signals, reported neighbors, and traceroute hops remain distinct. Unknown hops break a path. Duplicate copies of a neighbor report retain their delivery sources without multiplying link samples. An SNR of 0 counts as measured only when the same packet has an RSSI, because the schema does not say whether the SNR is there. It never proves a link.
 
 Position selection preserves automatic history and override removals. A contained coarse cell may retain a finer earlier location without refreshing its age; movement outside that cell selects the new location. Retained positions only fill an otherwise unknown position, and untrusted or absent fix times keep freshness unknown. Quantized bounds are returned explicitly, so the renderer does not invent a metric uncertainty radius.
 

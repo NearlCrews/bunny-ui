@@ -896,6 +896,42 @@ def test_a_mention_of_an_own_radio_counts_as_a_reply_to_you(api: Api) -> None:
         assert (newest["text"], newest["to_you"]) == (body, counts)
 
 
+def test_the_search_for_replies_reads_only_the_newest_messages(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    own = RADIO_NODES[RADIO_A]
+    store_channel(api.bench)
+    api.bench.introduce(own)
+    hear(api.bench, packet_id=9970, body=f"@{node(own)} first")
+    for index in range(3):
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9971 + index, body="Fictional report")
+
+    def counted() -> int:
+        return int(api.conversation(CHANNEL_ID)["replies_to_you"]["count"])
+
+    monkeypatch.setattr(message_views, "REPLY_SCAN", 4)
+    assert counted() == 1
+    monkeypatch.setattr(message_views, "REPLY_SCAN", 3)
+    assert counted() == 0
+
+
+def test_a_zero_signal_counts_only_beside_a_signal_strength(api: Api) -> None:
+    store_channel(api.bench)
+    for index, strength in enumerate((-90.0, None)):
+        api.bench.clock.advance(10)
+        hear(
+            api.bench,
+            packet_id=9980 + index,
+            snr_db=0.0,
+            rssi_dbm=strength,
+            notes=("snr_presence_implicit",),
+        )
+    missing, measured = api.get(f"/conversations/{CHANNEL_ID}/messages")["messages"]
+    assert [item["snr_db"] for item in measured["receptions"]] == [0]
+    assert [item["snr_db"] for item in missing["receptions"]] == [None]
+
+
 def test_a_sender_has_the_newest_of_its_short_names(api: Api) -> None:
     store_channel(api.bench)
     hear(api.bench, body="Hello")

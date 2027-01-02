@@ -57,7 +57,6 @@ from sqlalchemy import (
     and_,
     case,
     column,
-    exists,
     func,
     or_,
     select,
@@ -209,13 +208,18 @@ def _mentioning(session: Session, rows: Collection[MessageRow], cutoff: datetime
     return found
 
 
+# How many messages of a conversation a search for replies reads.
+REPLY_SCAN = 2_000
+
+
 def replies_to_you(
     session: Session, conversations: Mapping[str, str], account: str, cutoff: datetime
 ) -> dict[str, RepliesToYou]:
     """Find what answers an own message or mentions an own radio, and was not reviewed.
 
     The conversations come with their networks. The condition comes before the limit, so
-    answers between other people never hide one to this person.
+    answers between other people never hide one to this person. The search ends after the
+    newest `REPLY_SCAN` messages, because nobody may ever open a busy channel.
     """
     parent = aliased(MessageRow)
     before = parent.at <= MessageRow.at
@@ -239,6 +243,16 @@ def replies_to_you(
         .scalar_subquery()
     )
     position = func.coalesce(MessageReadRow.reviewed_sequence, 0)
+    newer = aliased(MessageRow)
+    oldest_searched = (
+        select(newer.sequence)
+        .where(newer.conversation_id == ConversationRow.id, RECEIVED, newer.sequence > position)
+        .order_by(newer.sequence.desc())
+        .offset(REPLY_SCAN - 1)
+        .limit(1)
+        .correlate(ConversationRow, MessageReadRow)
+        .scalar_subquery()
+    )
     found: dict[str, RepliesToYou] = {}
     for network in sorted(set(conversations.values())):
         reasons: list[ColumnElement[bool]] = [
@@ -246,11 +260,17 @@ def replies_to_you(
         ]
         pattern = _mentions(session, network)
         if pattern is not None:
+            # Not an EXISTS, because PostgreSQL then matches every stored text first.
+            mentions = (
+                select(MessageTextRow.body.op("~*")(pattern))
+                .where(MessageTextRow.message_id == MessageRow.id)
+                .correlate(MessageRow)
+                .scalar_subquery()
+            )
             reasons.append(
-                exists().where(
-                    MessageTextRow.message_id == MessageRow.id,
+                and_(
                     MessageRow.text_state == TextState.STORED.value,
-                    MessageTextRow.body.op("~*")(pattern),
+                    func.coalesce(mentions, False),
                 )
             )
         waiting = (
@@ -261,6 +281,7 @@ def replies_to_you(
                 MessageRow.text_state != TextState.DELETED.value,
                 MessageRow.at > cutoff,
                 MessageRow.sequence > position,
+                MessageRow.sequence >= func.coalesce(oldest_searched, 0),
                 or_(*reasons),
             )
             .order_by(MessageRow.sequence)

@@ -18,7 +18,7 @@ from bunnyui.domain.rule_events import (
     input_refusal,
 )
 from bunnyui.domain.sources import mesh_node_id
-from bunnyui.storage.ingest_tables import IngestionReceiptRow, ObservationHistoryRow
+from bunnyui.storage.ingest_tables import IngestionReceiptRow, ObservationHistoryRow, measured_snr
 from bunnyui.storage.position_projection import is_native_node
 from bunnyui.storage.rule_tables import (
     NeighborPairRow,
@@ -268,7 +268,7 @@ def _hear_message(
         "source_id": row.source_id,
         "channel_index": message.channel_index,
         "via_mqtt": bool(row.payload["via_mqtt"]),
-        "snr_db": _measured_snr(row),
+        "snr_db": measured_snr(row),
         "rssi_dbm": row.payload["rssi_dbm"],
         "hops_away": observation.hop_start - observation.hop_limit
         if 0 < observation.hop_start >= observation.hop_limit
@@ -301,11 +301,6 @@ def _occurrence(session: Session, row: ObservationHistoryRow) -> tuple[str, Rule
     near = [item for item in found if abs(row.received_at - item.occurred_at) <= PROPAGATION_WINDOW]
     signal = min(near, key=lambda item: abs(row.received_at - item.occurred_at), default=None)
     return f"{base}:{period}", signal
-
-
-def _measured_snr(row: ObservationHistoryRow) -> float | None:
-    snr = row.payload["snr_db"]
-    return None if snr == 0 and "snr_presence_implicit" in row.notes else snr
 
 
 def reception_text(session: Session, receipt_id: str) -> str | None:

@@ -26,7 +26,11 @@ from bunnyui.domain.messages import (
 )
 from bunnyui.domain.observations import Protocol, utc_now
 from bunnyui.domain.packet_windows import PROPAGATION_WINDOW, REPLAY_WINDOW
-from bunnyui.storage.ingest_tables import ObservationHistoryRow, ingestion_identity
+from bunnyui.storage.ingest_tables import (
+    ObservationHistoryRow,
+    ingestion_identity,
+    measured_snr,
+)
 from bunnyui.storage.message_tables import (
     ConversationRow,
     MessageInputRow,
@@ -581,12 +585,11 @@ def _join(
 
 
 def _reception(row: ObservationHistoryRow, observation: MeshObservation) -> dict[str, Any]:
-    snr = observation.snr_db
     return {
         "source_id": row.source_id,
         "received_at": row.received_at.isoformat(),
         "via_mqtt": observation.via_mqtt or observation.connection == "mqtt",
-        "snr_db": None if snr == 0 and "snr_presence_implicit" in row.notes else snr,
+        "snr_db": measured_snr(row),
         "rssi_dbm": observation.rssi_dbm,
         "hops_away": observation.hop_start - observation.hop_limit
         if 0 < observation.hop_start >= observation.hop_limit
