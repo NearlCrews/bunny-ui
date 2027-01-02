@@ -2,12 +2,12 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-from threading import Barrier
+from threading import Barrier, Event
 
 import pytest
 from bunnyui.domain.auth import AuthError, digest
 from bunnyui.storage.auth_tables import RateRow
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from .support import PASSWORD, USERNAME, AuthContext
 
@@ -98,6 +98,41 @@ def test_concurrent_outcomes_credit_only_successful_sign_ins(auth: AuthContext) 
         outcomes = list(pool.map(sign_in, passwords))
     assert outcomes == [True, False] * 4
     assert counts(auth) == {ACCOUNT_KEY: 4, ADDRESS_KEY: 4, PAIR_KEY: 4}
+
+
+def test_cleanup_releases_expired_addresses_before_login(auth: AuthContext) -> None:
+    first_cleanup = Event()
+    both_cleaning = Barrier(2)
+
+    def pause(_connection: object, _cursor: object, statement: str, *_rest: object) -> None:
+        if statement.startswith("DELETE FROM auth_rate"):
+            first_cleanup.set()
+            both_cleaning.wait(timeout=10)
+
+    def expire(address: str) -> None:
+        with auth.database.session() as session:
+            session.add(
+                RateRow(
+                    key="address:" + address,
+                    window_start=auth.clock() - timedelta(hours=1),
+                    count=1,
+                )
+            )
+
+    # Each admission deletes the expired address that the other admission needs.
+    first, second = digest("first-host"), digest("second-host")
+    expire(second)
+    event.listen(auth.repository.database.engine, "after_cursor_execute", pause)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            one = pool.submit(auth.repository.admit_login, digest(USERNAME), first, auth.clock())
+            assert first_cleanup.wait(timeout=10)
+            expire(first)
+            two = pool.submit(auth.repository.admit_login, digest(USERNAME), second, auth.clock())
+            assert one.result() and two.result()
+    finally:
+        event.remove(auth.repository.database.engine, "after_cursor_execute", pause)
+    assert counts(auth)[ACCOUNT_KEY] == 2
 
 
 def test_concurrent_reservations_never_exceed_the_limit(auth: AuthContext) -> None:

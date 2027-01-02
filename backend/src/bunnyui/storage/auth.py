@@ -17,7 +17,7 @@ from .auth_tables import AuditRow, CredentialRow, IssueRow, OwnerRow, RateRow, S
 from .database import Database
 from .summary_endings import revoke_summary_access
 
-# Every transaction that touches the sign-in buckets uses this order, so they cannot deadlock.
+# Reserve and refund sign-in slots in this order to avoid deadlocks.
 ADDRESS_BUCKET, PAIR_BUCKET, ACCOUNT_BUCKET = "address:", "pair:", "account:"
 LOGIN_WINDOW_SECONDS = 900
 EXPIRED_BATCH = 10
@@ -186,7 +186,6 @@ class PostgresAuthRepository:
             )
 
     def admit_login(self, account: str, address: str, now: datetime) -> LoginAttempt | None:
-        slots: list[tuple[str, datetime]] = []
         with self.database.session() as session:
             # Anyone can make up names, and each one leaves rows. Each attempt removes more
             # expired rows than it can add, so the table stays as small as one window.
@@ -201,6 +200,9 @@ class PostgresAuthRepository:
                 .where(RateRow.key.in_(expired))
                 .execution_options(synchronize_session=False)
             )
+        # Release the arbitrary cleanup locks before taking slots in order.
+        slots: list[tuple[str, datetime]] = []
+        with self.database.session() as session:
             for key, limit in (
                 (ADDRESS_BUCKET + address, ADDRESS_ATTEMPTS),
                 (f"{PAIR_BUCKET}{account}:{address}", PAIR_ATTEMPTS),
