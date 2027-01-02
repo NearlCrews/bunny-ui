@@ -298,14 +298,9 @@ func (b *bench) dial(phone, name string) (net.Conn, error) {
 	return conn, err
 }
 
-// connect tries again as an app does. Soon after a new sign-in, two devices can need longer than
-// one try to find each other.
 func (b *bench) connect(phone, name string) net.Conn {
 	b.t.Helper()
 	conn, err := b.dial(phone, name)
-	for end := time.Now().Add(patience); errors.Is(err, context.DeadlineExceeded) && time.Now().Before(end); {
-		conn, err = b.dial(phone, name)
-	}
 	if err != nil {
 		b.t.Fatalf("%s to %s: %v", phone, name, err)
 	}

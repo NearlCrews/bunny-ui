@@ -307,15 +307,30 @@ func (t *Tailnet) approvedLocked(r *http.Request, request *tailcfg.RegisterReque
 	delete(t.removed, request.NodeKey)
 	t.machines[request.NodeKey] = t.refusals["approval"] && !again
 	if again {
-		// The control server moves the old entry only for its own links.
-		if node := t.control.Node(request.OldNodeKey); node != nil {
-			node.Key = request.NodeKey
-			t.control.UpdateNode(node)
-		}
+		t.moveLocked(request.OldNodeKey, request.NodeKey)
 	}
 	request.Hostinfo.Hostname, request.Followup = label, ""
 	pass(r, request)
 	return 0, "", ""
+}
+
+// moveLocked gives the entry of a device to its new key. The control server does that only for its
+// own links, and it cannot delete the old entry. With the same address, a phone could choose that
+// one and never connect. So the old entry becomes a device that nobody can reach.
+func (t *Tailnet) moveLocked(before, after key.NodePublic) {
+	node := t.control.Node(before)
+	if node == nil {
+		return
+	}
+	node.Key = after
+	t.control.UpdateNode(node)
+	t.made++
+	id := tailcfg.NodeID(1_000_000 + t.made)
+	t.control.UpdateNode(&tailcfg.Node{
+		ID: id, StableID: tailcfg.StableNodeID(fmt.Sprintf("gone%d", id)), Key: before,
+		Name: fmt.Sprintf("gone%d.%s.", id, Domain), User: node.User, Machine: node.Machine,
+		KeyExpiry: node.KeyExpiry, Hostinfo: node.Hostinfo,
+	})
 }
 
 // seenLocked handles what a device of a person says about itself: it may want another name.
