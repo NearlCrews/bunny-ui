@@ -73,7 +73,6 @@ release() { releases release "$1" "$2"; releases latest "$1"; } # VERSION KIND
 label_of() { docker image inspect --format "{{index .Config.Labels \"$label.$2\"}}" "$1"; } # IMAGE NAME
 # The version of a service that runs, as the image of its container says it.
 runs() { docker inspect --format "{{.State.Status}} {{index .Config.Labels \"$label.version\"}}" "$project-$1-1"; }
-sql() { docker exec "$project-database-1" psql -U bunnyui -d bunnyui -Atqc "$1"; }
 
 # An update runs in a session of its own, with everything that it started.
 kill_update() {
@@ -125,9 +124,6 @@ cut_update() { # CONDITION
 }
 # Some texts wait to be sent, and some arrived and are not read yet.
 take() {
-    local _
-    docker start "$project-worker-1" > /dev/null
-    for _ in {1..60}; do [[ $(sql 'SELECT count(*) FROM radio_command_text') != 0 ]] || break; sleep 1; done
     data send
     data receive --count 40
     docker start "$project-worker-1" > /dev/null
