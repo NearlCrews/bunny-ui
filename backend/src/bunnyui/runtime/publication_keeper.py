@@ -207,11 +207,12 @@ class Keeper:
 
     def _phone_port(self) -> dict[str, object]:
         """Say which radio apps reach through the name of the web page. It needs no key."""
-        items = [item for item in self._plan.publications if item.web_account is not None]
-        for item in sorted(items, key=lambda item: item.retiring_since is not None):
-            port = {"id": item.id, "revision": item.revision, "account": item.web_account}
-            return {"phone": port | {"state": _wanted(item)}}
-        return {}
+        shared = (item for item in self._plan.publications if item.web_account is not None)
+        item = min(shared, key=lambda candidate: candidate.retiring_since is not None, default=None)
+        if item is None:
+            return {}
+        port = {"id": item.id, "revision": item.revision, "account": item.web_account}
+        return {"phone": port | {"state": _wanted(item)}}
 
     async def _record_devices(self) -> None:
         for item in self._plan.publications:
