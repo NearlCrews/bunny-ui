@@ -202,7 +202,6 @@
   /** A press on the map that waits for an answer, because text would be lost. */
   let pressed = $state.raw<{ action?: string; open: () => void } | null>(null);
   const onJson = () => route === "rule-json" || route === "rule-new-json";
-  const leavingJson = () => onJson() && unsaved.any();
   const leaveLabel = () => (onJson() ? "Discard JSON" : "Leave page");
   const leavingText = (pathname: string): boolean =>
     pathname !== path && unsaved.any(pathname);
@@ -418,7 +417,7 @@
   });
 
   function visit(target: string, moveFocus = true): void {
-    if (target !== path && leavingJson()) {
+    if (target !== path && onJson() && unsaved.any()) {
       pressed = {
         action: leaveLabel(),
         open: () => showPage(target, moveFocus),
@@ -472,8 +471,13 @@
   function goBack(event: MouseEvent): void {
     if (!isPlainClick(event) || !back) return;
     event.preventDefault();
+    leave();
+  }
+
+  /** The way back, which asks when text would be lost. */
+  function leave(): void {
     if (selectionOpen) ask(mesh.back, leaveLabel());
-    else follow(back.href);
+    else if (back) follow(back.href);
   }
 
   /** A page that closes itself goes at once. A followed link asks when text would be lost. */
@@ -594,8 +598,7 @@
     )
       return;
     event.preventDefault();
-    if (selectionOpen) mesh.back();
-    else if (back) visit(back.href);
+    leave();
   }
 
   // The stream reports rule and source changes. Its timer also covers a silent engine.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ServerSwitch from "../../ui/ServerSwitch.svelte";
   import { analysisApi, type SettingsView } from "../../shared/analysis-api";
   import { pageHeading } from "../../shared/focus";
   import ChangeResult from "./ChangeResult.svelte";
@@ -54,18 +55,7 @@
             : `${money(view.spent.month ?? 0)} of ${money(settings.budgets?.month ?? 0)} used this month.`}
         </span>
       </span>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={settings.enabled ?? false}
-        aria-busy={change.working === "enable" || undefined}
-        onchange={({ currentTarget }) => {
-          const on = currentTarget.checked;
-          // The switch follows the server.
-          currentTarget.checked = !on;
-          turn(on);
-        }}
-      />
+      <ServerSwitch checked={settings.enabled ?? false} busy={change.working === "enable"} onchange={turn} />
     </label>
   {/if}
   {#if key.problem}<p class="field-error">{key.problem}</p>{/if}

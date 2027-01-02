@@ -40,8 +40,6 @@
   let pending = $state("");
   let error = $state("");
 
-  const same = $derived(lookAlike(found));
-
   onMount(() => {
     const controller = new AbortController();
     // A search reads names and asks the home network. It opens no radio.
@@ -61,12 +59,6 @@
     return () => controller.abort();
   });
 
-  function showOthers(): Promise<void> {
-    others = true;
-    // The button that had the focus is gone.
-    return restoreFocusToHeading();
-  }
-
   /** A new radio on a cable is known by its place. The others name themselves first. */
   async function connect(radio: FoundRadio): Promise<void> {
     if (pending) return;
@@ -75,7 +67,7 @@
     try {
       await begin(
         addressOf(radio),
-        radio.transport === "serial" && !radio.source_name && !same,
+        radio.transport === "serial" && !radio.source_name && !lookAlike(found),
       );
     } catch (failure: unknown) {
       error = errorMessage(failure);
@@ -120,7 +112,11 @@
           : ""}
   </p>
   {#if !searching && found.length && !others}
-    <Button onclick={() => void showOthers()}>Connect something else</Button>
+    <Button onclick={() => {
+        others = true;
+        // The button that had the focus is gone.
+        void restoreFocusToHeading();
+      }}>Connect something else</Button>
   {:else if !searching}
     <ul class="link-rows" aria-label="Ways to connect">
       {#each Object.entries(WAYS) as [way, words] (way)}

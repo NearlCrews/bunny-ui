@@ -48,11 +48,19 @@
     onnavigate: (event: MouseEvent, href: string) => void;
   } = $props();
   const uid = $props.id();
-  const status = $derived(name.status ?? {});
-  const fullName = $derived(showNames ? (status.full_name ?? "") : "");
+  const fullName = $derived(showNames ? (name.status?.full_name ?? "") : "");
   const problem = $derived(showNames && nameProblem(name, virtualNodeOn));
   const retiring = $derived(name.state === "retiring");
 </script>
+
+{#snippet primary(action: NameAction, label: string)}<Button
+    variant="primary"
+    disabled={disabled || !canEnable}
+    aria-describedby={permissionHintId}
+    onclick={() => onaction(action)}
+  >
+    {label}
+  </Button>{/snippet}
 
 <section
   class="published-name"
@@ -90,32 +98,11 @@
       </LinkButton>{/if}
     {#if canChange && !retiring}
       {#if name.state === "binding_changed"}
-        <Button
-          variant="primary"
-          disabled={disabled || !canEnable}
-          aria-describedby={permissionHintId}
-          onclick={() => onaction("review")}
-        >
-          Review radio
-        </Button>
+        {@render primary("review", "Review radio")}
       {:else if !name.wanted}
-        <Button
-          variant="primary"
-          disabled={disabled || !canEnable}
-          aria-describedby={permissionHintId}
-          onclick={() => onaction("on")}
-        >
-          Turn on name
-        </Button>
+        {@render primary("on", "Turn on name")}
       {:else}
-        {#if canRetry(name)}<Button
-            variant="primary"
-            disabled={disabled || !canEnable}
-            aria-describedby={permissionHintId}
-            onclick={() => onaction("retry")}
-          >
-            Try again
-          </Button>{/if}
+        {#if canRetry(name)}{@render primary("retry", "Try again")}{/if}
       {/if}
     {/if}
     {#if fullName && !retiring}<CopyButton text={fullName} what="Name">

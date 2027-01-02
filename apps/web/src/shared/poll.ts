@@ -16,15 +16,6 @@ export function startPolling(
   let ended = false;
   let failures = 0;
 
-  function wait(): void {
-    clearTimeout(timer);
-    if (!ended && !reading && !document.hidden)
-      timer = setTimeout(
-        () => void run(),
-        Math.min(intervalMs * 2 ** failures, SLOWEST_MS),
-      );
-  }
-
   async function run(): Promise<void> {
     clearTimeout(timer);
     if (ended || reading) return;
@@ -33,7 +24,11 @@ export function startPolling(
     reading = false;
     failures = result === "failed" ? failures + 1 : 0;
     if (result === "done") stop();
-    else wait();
+    else if (!ended && !document.hidden)
+      timer = setTimeout(
+        () => void run(),
+        Math.min(intervalMs * 2 ** failures, SLOWEST_MS),
+      );
   }
 
   function visible(): void {

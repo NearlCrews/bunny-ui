@@ -59,7 +59,7 @@ What changed for people who run BunnyUI. Each version has container images on th
 - A change of a radio setting keeps the same distance to other transmissions as every other request.
 - **Always on** for the display counts as saved on radios that store it as their longest time.
 - Live updates continue when the browser cannot start the part that the tabs share.
-- BunnyUI asks before a link or **Back** discards text that you typed in a form.
+- BunnyUI asks before a link, **Back**, or the Escape key discards text that you typed in a form.
 - If an API key could not be generated after you left its page, **Sharing and access** says so.
 - The details of a connection say **Not reported** instead of 0 for a count that it never sent.
 - The steps for adding a radio rest while their tab is hidden, and ask less often while BunnyUI does not answer.
@@ -71,7 +71,7 @@ Run `git pull && ./deploy/compose.sh update` this time. After that, `./deploy/co
 
 - An update changes the database only after it has made a backup in your home directory and has read it again.
 - If the new version does not start, the version from before comes back with all its data.
-- After a power failure in the middle of an update, `./deploy/compose.sh up` finishes it.
+- After a power failure in the middle of an update, `./deploy/compose.sh up` finishes it. If the new version does not work, it returns to the version from before.
 - `./deploy/compose.sh restore` returns to the data and the version of a backup. A backup is now a directory that also names its version.
 
 ## 0.1.6 (2026-12-31)

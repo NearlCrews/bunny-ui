@@ -8,7 +8,7 @@ import {
   test,
 } from "@playwright/test";
 import type { Workspace } from "../../contracts/foundation-client/types.gen";
-import { leaving } from "./radio-mesh";
+import { leaveWithDraft } from "./radio-mesh";
 import {
   backLink,
   openInspector,
@@ -283,8 +283,7 @@ test("keeps the position draft and modules while workspace refreshes update the 
   expect(reads).toEqual([]);
 
   // Readings are read again only when something new was recorded.
-  await backLink(page).click();
-  await leaving(page).getByRole("button", { name: "Leave page" }).click();
+  await leaveWithDraft(page);
   await openRadioPage(page, "Details");
   await expect.poll(() => reads.length).toBe(1);
   await expect(readings(page)).not.toContainText("Loading");

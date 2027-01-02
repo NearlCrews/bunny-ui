@@ -11,6 +11,7 @@
   import Button from "../../ui/Button.svelte";
   import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import ServerSwitch from "../../ui/ServerSwitch.svelte";
   import CommandText from "./CommandText.svelte";
   import { releaseNotes } from "./release-notes";
   import UpdateRun from "./UpdateRun.svelte";
@@ -228,19 +229,7 @@
     <section class="page-column">
       <label class="ui-switch">
         <strong>Look for new versions</strong>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={updates.check_enabled}
-          aria-describedby="update-check"
-          aria-busy={working || undefined}
-          onchange={({ currentTarget }) => {
-            const on = currentTarget.checked;
-            // The switch follows the server.
-            currentTarget.checked = !on;
-            save({ check_enabled: on });
-          }}
-        />
+        <ServerSwitch checked={updates.check_enabled} busy={working} describedby="update-check" onchange={(on) => save({ check_enabled: on })} />
       </label>
       <p class="metadata" id="update-check">
         BunnyUI then asks GitHub for the list of versions, at most every 6

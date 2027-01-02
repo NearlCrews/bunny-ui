@@ -12,8 +12,8 @@ import {
   tabTo,
   withPermissions,
 } from "./page-checks";
-import { leaving } from "./radio-mesh";
-import { backLink, openDetails, openSettings } from "./workspace-controls";
+import { leaveWithDraft } from "./radio-mesh";
+import { openDetails, openSettings } from "./workspace-controls";
 
 let authenticated: Awaited<ReturnType<APIRequestContext["storageState"]>>;
 
@@ -163,8 +163,7 @@ test("shows the once-issued key when its answer arrives after returning to the f
     .click();
   await writing;
   try {
-    await backLink(page).click();
-    await leaving(page).getByRole("button", { name: "Leave page" }).click();
+    await leaveWithDraft(page);
     await page.getByRole("link", { name: "New API key", exact: true }).click();
     await expect(
       page.getByLabel("Name of the key", { exact: true }),

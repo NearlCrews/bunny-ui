@@ -1136,12 +1136,17 @@ test("follows a link of the application without loading the page again", async (
   );
 });
 
-test("asks before a radio of the map replaces typed coordinates", async ({
+test("asks before Escape or a radio of the map discards typed coordinates", async ({
   page,
 }) => {
   await serveOne(page);
   await page.goto("/map?selected_kind=node&selected=barn&selected_page=place");
   await page.getByLabel("Latitude", { exact: true }).fill("42.5");
+  // Escape goes back as the link does, so it asks too.
+  await backLink(page).focus();
+  await page.keyboard.press("Escape");
+  await leaving(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(leaving(page)).toBeHidden();
   await pressCenter(page);
   await leaving(page).getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByLabel("Latitude", { exact: true })).toHaveValue(

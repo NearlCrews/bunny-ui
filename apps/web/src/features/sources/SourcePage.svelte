@@ -4,6 +4,7 @@
   import type { Network } from "../../shared/sources-api";
   import Advanced from "../../ui/Advanced.svelte";
   import Button from "../../ui/Button.svelte";
+  import ServerSwitch from "../../ui/ServerSwitch.svelte";
   import DeleteConnection from "./DeleteConnection.svelte";
   import { sourceFacts } from "./facts";
   import FreeRadioDialog from "./FreeRadioDialog.svelte";
@@ -133,21 +134,7 @@
   <strong>
     {item.kind === "server" ? "Listen to this server" : "Use this radio"}
   </strong>
-  <input
-    type="checkbox"
-    role="switch"
-    checked={enabled}
-    aria-busy={working || undefined}
-    aria-describedby={item.kind === "meshtastic"
-      ? "source-switch-hint"
-      : undefined}
-    onchange={({ currentTarget }) => {
-      const on = currentTarget.checked;
-      // The switch follows the server.
-      currentTarget.checked = enabled;
-      turn(on);
-    }}
-  />
+  <ServerSwitch checked={enabled} busy={working} describedby={item.kind === "meshtastic" ? "source-switch-hint" : undefined} onchange={turn} />
 </label>
 {#if item.kind === "meshtastic"}<p class="field-hint" id="source-switch-hint">
     When this is off, BunnyUI does not hear or send with it, and phone apps

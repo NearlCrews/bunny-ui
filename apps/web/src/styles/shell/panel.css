@@ -281,8 +281,6 @@
     color: CanvasText;
     border: 1px solid CanvasText;
   }
-}
-@media (forced-colors: active) {
   .app-panel-reopen[data-mark]::before {
     background: Highlight;
     forced-color-adjust: none;

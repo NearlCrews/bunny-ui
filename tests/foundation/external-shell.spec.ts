@@ -12,7 +12,7 @@ import type {
   Workspace,
 } from "../../contracts/foundation-client/types.gen";
 import { expectAccessible, expectReflow, withPermissions } from "./page-checks";
-import { leaving } from "./radio-mesh";
+import { leaveWithDraft } from "./radio-mesh";
 import {
   backLink,
   openMapOptions,
@@ -685,8 +685,7 @@ test("keeps Access mounted behind inert background on expiry to preserve one-tim
     await expect(tokenField).toHaveValue(tokenValue);
 
     // BunnyUI cannot show this key again.
-    await backLink(page).click();
-    await leaving(page).getByRole("button", { name: "Leave page" }).click();
+    await leaveWithDraft(page);
     await openSettings(page, "Account");
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(
@@ -902,7 +901,8 @@ test("isolates render errors per core feature, LazyFeature, and inspector slot w
     await route.fulfill({ response, json: mutated });
   });
 
-  await openPlace(page, "Map");
+  // Loading the map again makes sure that it has the data from above.
+  await page.goto("/map");
   await expect(page.getByTestId("renderer-surface")).toHaveAttribute(
     "data-ready",
     "true",

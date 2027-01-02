@@ -3,7 +3,7 @@ import type {
   Workspace,
   WorkspaceNode,
 } from "../../contracts/foundation-client/types.gen";
-import { clearCenter, controlEvents, emitEvent } from "./workspace-controls";
+import { backLink, clearCenter, controlEvents, emitEvent } from "./workspace-controls";
 import { makeNode, makeSnapshot, makeWorkspace } from "./workspace-data";
 
 /** A small made-up mesh that a test can change, for tests of the map. */
@@ -150,3 +150,9 @@ export async function pressCenter(page: Page): Promise<void> {
 /** The question before a press on the map discards what was not saved. */
 export const leaving = (page: Page) =>
   page.getByRole("dialog", { name: "Leave this page?" });
+
+/** Goes back, and gives up what was typed. */
+export async function leaveWithDraft(page: Page): Promise<void> {
+  await backLink(page).click();
+  await leaving(page).getByRole("button", { name: "Leave page" }).click();
+}

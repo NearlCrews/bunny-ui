@@ -15,6 +15,7 @@
   import Field from "../../ui/Field.svelte";
   import LinkButton from "../../ui/LinkButton.svelte";
   import Notice from "../../ui/Notice.svelte";
+  import ServerSwitch from "../../ui/ServerSwitch.svelte";
   import ChangeResult from "./ChangeResult.svelte";
   import { weatherText } from "./labels";
   import { placeText } from "./places";
@@ -108,18 +109,7 @@
   {#if weather.sites.length || enabled}
     <label class="ui-switch">
       <strong>Get the weather</strong>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={enabled}
-        aria-busy={change.working === "enable" || undefined}
-        onchange={({ currentTarget }) => {
-          const on = currentTarget.checked;
-          // The switch follows the server.
-          currentTarget.checked = !on;
-          turn(on);
-        }}
-      />
+      <ServerSwitch checked={enabled} busy={change.working === "enable"} onchange={turn} />
     </label>
   {/if}
   {#if weather.paused}<Notice title="Weather is paused">

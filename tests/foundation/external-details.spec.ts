@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { type APIRequestContext, expect, test } from "@playwright/test";
 import type { NodeData } from "../../contracts/foundation-client/types.gen";
 import { expectAccessible } from "./page-checks";
-import { leaving } from "./radio-mesh";
+import { leaveWithDraft, leaving } from "./radio-mesh";
 import {
   backLink,
   fact,
@@ -466,8 +466,7 @@ test("lists a key that was made after the person went back, and offers an empty 
   await main
     .getByRole("button", { name: "Generate API key", exact: true })
     .click();
-  await backLink(page).click();
-  await leaving(page).getByRole("button", { name: "Leave page" }).click();
+  await leaveWithDraft(page);
   await expect(main).toContainText("No API keys yet.");
   release();
   await expect(
@@ -513,8 +512,7 @@ test("says at the next visit that a key was made after the person went elsewhere
   await page
     .getByRole("button", { name: "Generate API key", exact: true })
     .click();
-  await backLink(page).click();
-  await leaving(page).getByRole("button", { name: "Leave page" }).click();
+  await leaveWithDraft(page);
   await openPlace(page, "Settings");
   await expect(page).toHaveURL(/\/settings$/);
   const made = page.waitForResponse(
@@ -562,8 +560,7 @@ test("says at the next visit that a key was not made, but not to the next person
       .getByRole("button", { name: "Generate API key", exact: true })
       .click();
     await asked;
-    await backLink(page).click();
-    await leaving(page).getByRole("button", { name: "Leave page" }).click();
+    await leaveWithDraft(page);
     await openPlace(page, "Settings");
     const answered = page.waitForResponse(
       (response) => response.request().method() === "POST",
