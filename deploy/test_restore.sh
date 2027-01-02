@@ -264,7 +264,8 @@ git -C "$work/origin" config uploadpack.allowAnySHA1InWant true
 git clone --quiet "$work/origin" "$work/source" 2>/dev/null
 mkdir "$work/source/publisher"
 cp -R -- "$here" "$work/source/deploy"
-printf 'FROM %s\n' "$name-app:1" > "$work/source/deploy/Dockerfile"
+# The label makes it an image of its own, so that removing it leaves the other one.
+printf 'FROM %s\nLABEL test=one\n' "$name-app:1" > "$work/source/deploy/Dockerfile"
 printf 'FROM %s\n' "$name-publisher:1" > "$work/source/publisher/Dockerfile"
 # Each commit changes the installer, a Compose file, and a file that only it has.
 for commit in {1..13}; do
@@ -325,8 +326,8 @@ publish() { # TAG VERSION PUBLISHER_COMMIT
 for version in 1 2 3 4 5 6 7 8; do publish "$version" "$version" "$version"; done > /dev/null
 publish mixed 7 6 > /dev/null
 release() { # VERSION
-    docker buildx imagetools create --tag "$registry/bunny-ui:latest" "$registry/bunny-ui:$1"
-    docker buildx imagetools create --tag "$registry/bunny-ui-publisher:latest" "$registry/bunny-ui-publisher:$1"
+    docker buildx imagetools create --prefer-index=false --tag "$registry/bunny-ui:latest" "$registry/bunny-ui:$1"
+    docker buildx imagetools create --prefer-index=false --tag "$registry/bunny-ui-publisher:latest" "$registry/bunny-ui-publisher:$1"
 } > /dev/null 2>&1
 
 step 'The first start takes the chosen version and remembers it'
