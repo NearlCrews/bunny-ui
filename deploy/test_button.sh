@@ -125,6 +125,9 @@ grep -Fq 'DOCKER_HOST=unix:///run/fictional.sock' "$units/bunny-ui-finish-$id.se
 # Each unit that runs a command ends at some time, and then tells the page.
 for unit in "bunny-ui-update-$id@.service" "bunny-ui-finish-$id.service"; do
     grep -Fxq RuntimeMaxSec=6h "$units/$unit"
+    # With this variable, a start would leave the return to an update that is not there.
+    grep -q '^ExecStart=.*env -i ' "$units/$unit"
+    if grep -q BUNNY_UI_UPDATE_RUN "$units/$unit"; then exit 1; fi
     grep -q '^ExecStopPost=.* update-helper ended$' "$units/$unit"
 done
 if command -v systemd-analyze > /dev/null; then
@@ -299,6 +302,11 @@ again 'kill -9 $$'
 is "$(value state) $(value reason)" 'failed The update stopped before its end.'
 again true
 [[ ! -e $state/updater/status ]]
+# This update finished an older return first, and then it brought the new version.
+# shellcheck disable=SC2016
+again 'echo returned=true >> "$BUNNY_UI_REPORT"'
+[[ ! -e $state/updater/status ]]
+echo true > "$state/behavior"
 
 # Another command of the installer runs, so nothing starts, and the pause does not begin.
 rm "$state/updater.last"
@@ -363,6 +371,22 @@ killed
 is "$(starts)" 0
 "$installer" update-helper finish
 is "$(runs) $(value state)" '1 failed'
+# The new version was to start, but the start returned to the old one, and says so in its report.
+# If only a command helps, the page has it as soon as the app runs again.
+for code in 0 1; do
+    rm "$state/updater.boot"
+    # shellcheck disable=SC2016
+    echo "echo returned=true >> \"\$BUNNY_UI_REPORT\"; exit $code" > "$state/behavior"
+    "$installer" update-helper finish
+    is "$(value state) $(value returned) $(value back)" 'failed true '
+done
+rm "$state/updater.boot"
+cat > "$state/behavior" <<'EOT'
+printf '%s\n' 'reason=It broke.' 'back=./x restore y' >> "$BUNNY_UI_REPORT"
+exit 1
+EOT
+"$installer" update-helper finish
+is "$(value state) $(value returned) $(value back)" "failed  cd $work/checkout && ./x restore y"
 # From these stages, a start takes the version from before, and the page says so.
 # shellcheck disable=SC2016
 echo 'cp "$state/updater/status" "$state/during"' > "$state/behavior"

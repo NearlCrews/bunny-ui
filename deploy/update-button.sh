@@ -254,7 +254,13 @@ run_for_page() { # COMMAND
     BUNNY_UI_REPORT=$button_report BUNNY_UI_BUTTON_RUN=true \
         "$deploy_dir/compose.sh" "$1" < /dev/null 7>&- || status=$?
     if (( status == 0 )); then
-        rm -f -- "$button_dir/status"
+        # A start can end well because it returned to the version from before. An update that ends
+        # well has the new version, also if it first finished an older return.
+        if [[ $1 == up && $(reported returned) == true ]]; then
+            write_status failed '' '' true || true
+        else
+            rm -f -- "$button_dir/status"
+        fi
         note "$1 has ended, and BunnyUI runs."
         return
     fi
