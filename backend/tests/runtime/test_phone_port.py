@@ -1,4 +1,5 @@
 import asyncio
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from bunnyui.runtime import phone_port
@@ -67,6 +68,44 @@ def test_connections_are_limited(monkeypatch: pytest.MonkeyPatch) -> None:
             first_writer.close()
         port.close()
         connectors.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_blocked_writer_keeps_its_slot_until_aborted(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        monkeypatch.setattr(phone_port, "MAX_CONNECTIONS", 1)
+        connect = asyncio.open_connection
+        source = asyncio.StreamReader()
+        blocked, closing, aborted = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        upstream = Mock(spec=asyncio.StreamWriter)
+        upstream.write.side_effect = lambda _: blocked.set()
+        upstream.drain.side_effect = asyncio.Event().wait
+        upstream.close.side_effect = closing.set
+        upstream.wait_closed.side_effect = asyncio.Event().wait
+        upstream.transport.abort.side_effect = aborted.set
+        open_upstream = AsyncMock(return_value=(source, upstream))
+        monkeypatch.setattr(asyncio, "open_connection", open_upstream)
+        port = await phone_port.open_port(
+            "connectors", 4403, listen_host="127.0.0.1", listen_port=0
+        )
+        async with port, asyncio.timeout(5):
+            reader, writer = await connect("127.0.0.1", port_of(port))
+            writer.write(b"hello")
+            await blocked.wait()
+            source.feed_eof()
+            await closing.wait()
+            assert await reader.read() == b""
+            writer.close()
+            second, refused = await connect("127.0.0.1", port_of(port))
+            assert await second.read() == b""
+            refused.close()
+            open_upstream.assert_awaited_once()
+            await aborted.wait()
+            third, accepted = await connect("127.0.0.1", port_of(port))
+            assert await third.read() == b""
+            accepted.close()
+            assert open_upstream.await_count == 2
 
     asyncio.run(scenario())
 
