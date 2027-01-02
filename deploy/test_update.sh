@@ -3,16 +3,23 @@
 # This installs the present release, fills it with fictional data, and updates it with the command
 # that a person types. Then it updates to releases that fail, and compares the data after each one.
 #
-#   test_update.sh                             build and test this checkout
-#   test_update.sh APP_IMAGE PUBLISHER_IMAGE   test the images of a release that is not the latest yet
+#   test_update.sh PART                             build and test this checkout
+#   test_update.sh PART APP_IMAGE PUBLISHER_IMAGE   test the images of a release that is not the latest yet
 #
+# PART is "returns", for releases that do not work and updates that are killed, "radios", for
+# releases whose radios do not start and the release that repairs them, or "all".
 # BUNNY_UI_TEST_FROM names the old release. The default is the latest one.
 # It starts its own containers and registry on this computer, and removes them and their data.
 set -Eeuo pipefail
 
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 root=$(dirname -- "$here")
-(( $# == 0 || $# == 2 )) || { sed -n 2,10p "$0"; exit 2; }
+part=${1:-}
+if [[ ! $part =~ ^(returns|radios|all)$ ]] || (( $# != 1 && $# != 3 )); then
+    sed -n 2,12p "$0"
+    exit 2
+fi
+shift
 old=${BUNNY_UI_TEST_FROM:-latest}
 port=${BUNNY_UI_TEST_PORT:-4232}
 registry=127.0.0.1:${BUNNY_UI_TEST_REGISTRY_PORT:-4239}
@@ -192,20 +199,22 @@ ui update
 says "BunnyUI now has version $version."
 is "$(docker port "$project-app-1" | sed 's/.*://' | sort -u)" "$port"
 holds "$version" updated
+present=$version
 
+if [[ $part != radios ]]; then
 step 'A release whose migration destroys data, and whose app then does not start'
 take
 release v999.0.1 app-crashes
 fails
 says 'BunnyUI runs the version from before, with all its data'
-holds "$version" returned
+holds "$present" returned
 
 step 'A release that stops after its migration, with a part of the work done'
 take
 release v999.0.2 evidence-fails
 fails
 says 'BunnyUI runs the version from before, with all its data'
-holds "$version" returned
+holds "$present" returned
 
 step 'A return that is killed while the old data goes back, and the next start'
 take
@@ -213,35 +222,39 @@ release v999.0.3 evidence-fails
 cut_update is_returning
 ui up
 says 'BunnyUI runs the version from before, with all its data'
-holds "$version" returned
+holds "$present" returned
 
+step 'An update that is killed in its migration, and the next start'
+take
+SECONDS_OF_WORK=20 release v999.0.4 slow-good
+cut_update is_changing
+ui up
+present=v999.0.4
+holds "$present" updated
+fi
+
+if [[ $part != returns ]]; then
 step 'A release whose radios do not start, and the way back'
 take
-release v999.0.4 connectors-crash
+release v999.0.5 connectors-crash
 fails
 says 'The new version has started, but a part of it does not work'
 go_back
-holds "$version" restored
+holds "$present" restored
 data sign-in
 
 step 'A release whose radios start, and stop again and again'
 take
-SECONDS_OF_WORK=10 release v999.0.5 plain-connectors-late
+SECONDS_OF_WORK=10 release v999.0.6 plain-connectors-late
 fails
 says 'The new version has started, but a part of it does not work'
 ui up && { echo 'This start must not succeed' >&2; exit 1; }
 
 step 'The release after it repairs that'
-release v999.0.6 good
+release v999.0.7 good
 ui update
-says 'BunnyUI now has version v999.0.6.'
-holds v999.0.6 updated
-
-step 'An update that is killed in its migration, and the next start'
-take
-SECONDS_OF_WORK=20 release v999.0.7 slow-good
-cut_update is_changing
-ui up
+says 'BunnyUI now has version v999.0.7.'
 holds v999.0.7 updated
+fi
 
 step 'All updates kept the data'
