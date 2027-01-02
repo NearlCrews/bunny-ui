@@ -217,6 +217,10 @@ case " \$* " in
         --format '{{.Label "com.docker.compose.service"}}' > "$work/during-backup"
         [[ ! -e $work/slow ]] || { touch "$work/now"; sleep 5; } ;;
     *' ps --no-trunc '*) [[ ! -e $work/no-list ]] || exit 1 ;;
+    # New data that stops in the middle, and sessions that do not end.
+    *' psql '*' --file=- '*) [[ ! -e $work/hold ]] || { { head -n 200; touch "$work/now"; sleep 900; } | $(command -v docker) "\$@"; exit; } ;;
+    *pg_terminate_backend*bunny-ui-installer*) [[ ! -e $work/deaf ]] || { echo 1; exit; } ;;
+    'restart '*) rm -f "$work/deaf" ;;
 esac
 exec $(command -v docker) "\$@"
 EOT
@@ -735,6 +739,71 @@ part_kill() {
     settled 1 "$(present)"
     is "$(schema)" "$head"
     is "$(days)" 41
+
+    step 'A command that is killed while it replaces the data blocks no other one'
+    # Kill a command and all that it started, but not what it started in the database container.
+    cut_off() { # COMMAND...
+        rm -f "$work/now"
+        touch "$work/hold"
+        PATH=$work/bin:$PATH setsid "$work/checkout/deploy/compose.sh" "$@" > "$work/output" 2>&1 < /dev/null &
+        for _ in {1..3000}; do if [[ -e $work/now ]]; then break; fi; sleep 0.1; done
+        [[ -e $work/now ]]
+        sleep 1
+        kill_update
+        pkill -KILL --session "$!" || true
+        wait "$!" 2>/dev/null || true
+        rm "$work/hold"
+        is "$(sql "SELECT count(*) FROM pg_stat_activity WHERE xact_start IS NOT NULL
+            AND backend_type = 'client backend' AND pid <> pg_backend_pid()")" 1
+    }
+    limited() { # COMMAND...
+        local status=0
+        PATH=$work/bin:$PATH timeout 300 "$work/checkout/deploy/compose.sh" "$@" > "$work/output" 2>&1 || status=$?
+        [[ $status != 124 ]] || { echo "No end: $*" >&2; exit 1; }
+        return "$status"
+    }
+    for next in up restore; do
+        git -C "$work/checkout" reset --quiet --hard "$(commit_of 1)"
+        release 3
+        cut_off update
+        at_stage 1
+        if [[ $next == up ]]; then
+            if limited up; then exit 1; fi
+            says 'The change of the database failed, and BunnyUI is stopped. To return'
+        else
+            # Here, only a restart of the database ends what is left.
+            touch "$work/deaf"
+        fi
+        limited restore "$(<"$BUNNY_UI_STATE_DIR/last-backup")"
+        [[ $next == up ]] || says 'so BunnyUI restarts the database'
+        sign_in
+        settled 1 "$(present)"
+        is "$(days)" 41
+    done
+    for next in up restore; do
+        cut_off restore "$first"
+        if [[ $next == up ]]; then
+            if limited up; then exit 1; fi
+            says 'A restore did not finish'
+        fi
+        limited restore "$first"
+        sign_in
+        settled 1 "$(present)"
+        is "$(days)" 41
+    done
+    # The same before the restore has noted anything, and for a lock that is not its own.
+    docker exec --detach "$project-database-1" psql -U bunnyui -d bunnyui \
+        -c 'BEGIN; LOCK TABLE alembic_version; SELECT pg_sleep(600)'
+    sleep 2
+    for command in up "restore $first"; do
+        # shellcheck disable=SC2086 # A command and its argument.
+        if limited $command; then exit 1; fi
+        says 'The database does not answer. Nothing has changed. Restart it, and then try again: docker restart '
+    done
+    is "$(running)" "$all"
+    run_named "$(sed -n 's/^.*and then try again: //p' "$work/output")"
+    for _ in {1..60}; do if sql 'SELECT 1' > /dev/null 2>&1; then break; fi; sleep 1; done
+    limited up
 
     step 'The first contract between an old installer and this one'
     # This is what an old installer does. Never change it, because installed copies cannot change.

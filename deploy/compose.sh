@@ -557,8 +557,12 @@ start_database() {
     "${compose[@]}" up --detach --no-build --wait --wait-timeout 120 database
 }
 
+# Every session that the installer opens has this name, so a later command finds what a killed
+# one left. None of them waits long for a lock. The services do not use this name.
+own_session=(--env PGAPPNAME=bunny-ui-installer --env 'PGOPTIONS=-c lock_timeout=30s')
+
 query() {
-    "${compose[@]}" exec -T database psql -U bunnyui -d bunnyui --no-psqlrc -Atc "$1"
+    timeout --foreground 60 "${compose[@]}" exec "${own_session[@]}" -T database psql -U bunnyui -d bunnyui --no-psqlrc -Atc "$1"
 }
 
 # Read the schema of the present data, and the version and state of its evidence. A new
@@ -610,7 +614,7 @@ transient_tables=(
 dump_database() { # FILE SCHEMA [OPTION OF PG_DUMP...]
     local file=$1 schema=$2
     shift 2
-    "${compose[@]}" exec -T database pg_dump -U bunnyui -d bunnyui \
+    "${compose[@]}" exec "${own_session[@]}" -T database pg_dump -U bunnyui -d bunnyui --lock-wait-timeout=30s \
         --schema=public --format=custom --no-owner --no-acl "$@" > "$file.partial" &&
         sync -- "$file.partial" &&
         "${compose[@]}" exec -T database pg_restore --file=/dev/null < "$file.partial" &&
@@ -702,7 +706,7 @@ remove_jobs() {
 
 # Run a one-off job of the migration account. A long migration is not a failed start.
 run_job() { # JOB
-    timeout --foreground 1800 "${compose[@]}" run --rm --no-deps -T migrate "$1" < /dev/null && return
+    timeout --foreground 1800 "${compose[@]}" run "${own_session[@]}" --rm --no-deps -T migrate "$1" < /dev/null && return
     remove_jobs
     return 1
 }
@@ -735,6 +739,45 @@ stop_all() {
 end_sessions() {
     query "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
         WHERE datname = current_database() AND pid <> pg_backend_pid()" > /dev/null
+}
+
+is_unfinished() {
+    [[ -e $state/update || -e $state/update.first || -e $state/restore-pending || -e $state/stopped ]]
+}
+
+end_own_sessions() {
+    local left
+    for _ in {1..10}; do
+        left=$(query "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
+            WHERE application_name = 'bunny-ui-installer' AND pid <> pg_backend_pid()") || return 1
+        [[ $left != 0 ]] || return 0
+        sleep 1
+    done
+    return 1
+}
+
+# A program in the database container goes on after the command that started it was killed, and
+# its locks would block every other one. The caller holds the lock of the installation, so nothing
+# of this is in use. This comes before the first question to the database.
+end_leftovers() {
+    local database
+    database=$(docker ps --quiet --filter "label=com.docker.compose.project=$BUNNY_UI_PROJECT" \
+        --filter label=com.docker.compose.service=database) || return 1
+    [[ -n $database ]] || return 0
+    if is_unfinished; then remove_jobs 2> /dev/null || { sleep 5 && remove_jobs; } || return 1; fi
+    if end_own_sessions; then return; fi
+    is_unfinished || return 1
+    printf 'The database still works for a command that was cut off, so BunnyUI restarts the database.\n'
+    docker restart "$database" > /dev/null || return 1
+    for _ in {1..30}; do
+        if end_own_sessions 2> /dev/null; then return; fi
+        sleep 2
+    done
+    return 1
+}
+
+fail_no_answer() {
+    fail "The database does not answer. Nothing has changed. Restart it, and then try again: docker restart $BUNNY_UI_PROJECT-database-1"
 }
 
 # Whether a container is still getting ready, and none has stopped or started again.
@@ -911,11 +954,12 @@ mention_newest_data() {
 start() {
     local facts saved='' reason
     start_database || fail 'The database did not start. The lines above say why.'
+    end_leftovers || fail_no_answer
     # A job of a command that was killed can still work on the database.
     if [[ -e $state/stopped ]] && ! { stop_all && end_sessions; }; then
         fail "BunnyUI could not be stopped. Try again with: $self up"
     fi
-    read_data_state || fail 'The database does not answer. Nothing has changed.'
+    read_data_state || fail_no_answer
     if [[ -n $schema ]]; then
         facts=$(image_facts "$BUNNY_UI_INSTALL_IMAGE") ||
             fail 'The BunnyUI image does not work on this computer. Nothing has changed.'
@@ -985,8 +1029,7 @@ record_installed() {
 
 # Whether nobody has created the owner account yet.
 needs_owner() {
-    [[ $("${compose[@]}" exec -T database psql -U bunnyui -d bunnyui -Atc \
-        'SELECT count(*) FROM auth_owner' 2>/dev/null) == 0 ]]
+    [[ $(query 'SELECT count(*) FROM auth_owner' 2>/dev/null) == 0 ]]
 }
 
 # Older installers did not record the version, but their containers still name it.
@@ -1302,7 +1345,7 @@ check_space() { # images|data
     local disk place need spare_docker=$(( 2 * 1024 * 1024 ))
     local -A rooms=() data=() spare=() owners=()
     if [[ $1 == data ]]; then
-        data_size=$(query "SELECT pg_database_size('bunnyui') / 1024") || fail 'The database does not answer. Nothing has changed.'
+        data_size=$(query "SELECT pg_database_size('bunnyui') / 1024") || fail_no_answer
         spare_docker=$(( 512 * 1024 ))
     fi
     need_space Docker $(( 2 * data_size )) "$spare_docker" \
@@ -1455,9 +1498,9 @@ update() {
     configure
     check_phone_image
     if [[ -n ${BUNNY_UI_INSTALL_PUBLISHER_IMAGE:-} ]]; then get_image "$BUNNY_UI_INSTALL_PUBLISHER_IMAGE"; fi
-    if ! read_data_state 2>/dev/null; then
+    if ! { end_leftovers && read_data_state; } 2>/dev/null; then
         start_database || fail 'The database did not start. The lines above say why.'
-        read_data_state || fail 'The database does not answer. Nothing has changed.'
+        { end_leftovers && read_data_state; } || fail_no_answer
     fi
     [[ -n $schema ]] || fail "The database is empty. Nothing has changed. First run: $self up"
     check_space images
@@ -1585,7 +1628,7 @@ replace_data() { # FILE
         "${compose[@]}" exec -T database pg_restore -U bunnyui --schema=public \
             --no-owner --no-acl --file=- < "$1" &&
             printf "\nCOMMIT;\nSELECT '%s';\n" "$answer"
-    } 2>> "$state/restore.log" | "${compose[@]}" exec -T database psql -U bunnyui -d bunnyui \
+    } 2>> "$state/restore.log" | "${compose[@]}" exec "${own_session[@]}" -T database psql -U bunnyui -d bunnyui \
         --no-psqlrc --quiet --tuples-only --no-align --set=ON_ERROR_STOP=1 --file=- \
         2>> "$state/restore.log") && grep -Fxq -- "$answer" <<< "$output"
 }
@@ -1621,6 +1664,7 @@ restore() { # BACKUP
     check_phone_image
     mkdir -p -- "$BUNNY_UI_RUNTIME_DIR"
     start_database || fail 'The database did not start. The lines above say why.'
+    end_leftovers || fail_no_answer
     if ! "${compose[@]}" exec -T database pg_restore --file=/dev/null < "$dump" > /dev/null 2>&1 ||
         ! wanted=$(archive_schema "$dump" 2>/dev/null) || [[ ! $wanted =~ ^[0-9A-Za-z_]+$ ]]; then
         fail 'This file cannot be read as a backup of BunnyUI. Nothing has changed.'
@@ -1632,7 +1676,7 @@ restore() { # BACKUP
     # The data of an unfinished restore is not worth keeping. The first backup is.
     schema=
     if [[ -z ${pending[source]:-} && $save_first == true ]]; then
-        read_data_state || fail 'The database does not answer. Nothing has changed.'
+        read_data_state || fail_no_answer
     fi
     if [[ -n $schema ]]; then
         printf 'BunnyUI stops, and saves the present data first.\n'
@@ -1753,7 +1797,7 @@ case "$command" in
         reject_pending_restore
         configure
         note_running
-        if ! read_data_state || ! make_backup "${1:-$HOME}" "$schema"; then
+        if ! end_leftovers || ! read_data_state || ! make_backup "${1:-$HOME}" "$schema"; then
             fail 'The backup failed. Is BunnyUI running?'
         fi
         ;;
