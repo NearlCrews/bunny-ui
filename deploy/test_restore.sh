@@ -364,7 +364,8 @@ git clone --quiet --depth 1 --branch first "file://$work/origin" "$work/checkout
 git -C "$work/checkout" branch --quiet --move main
 release 1
 export BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID=observation-test
-BUNNY_UI_IMAGE=$registry/bunny-ui:1 BUNNY_UI_APP_PORT=$port ui up
+# The test looks for no radios on this computer. The installer remembers that.
+BUNNY_UI_IMAGE=$registry/bunny-ui:1 BUNNY_UI_APP_PORT=$port ui up --no-usb
 unset BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID
 is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
 is "$(running)" "$all"
