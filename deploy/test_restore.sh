@@ -1109,24 +1109,52 @@ part_restore() {
     go_back
     is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
     is "$(running)" "$all"
+    # Another program takes the port, as soon as the file is there.
+    take_port() { # FILE
+        python3 - "$1" "$port" "$work/taken" <<'EOT' &
+import pathlib, socket, sys, time
+
+while not pathlib.Path(sys.argv[1]).exists():
+    time.sleep(0.1)
+server = socket.create_server(("127.0.0.1", int(sys.argv[2])))
+pathlib.Path(sys.argv[3]).touch()
+time.sleep(900)
+EOT
+        listener=$!
+    }
+    free_port() {
+        kill "$listener"
+        wait "$listener" 2>/dev/null || true
+        listener=
+        rm "$work/taken"
+    }
     docker stop "$project-app-1" > /dev/null
-    python3 -c "
-import socket, time
-s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', $port)); s.listen(); time.sleep(900)" &
-    listener=$!
-    BUNNY_UI_IMAGE=$registry/bunny-ui:2 refused 'BunnyUI did not start' up
+    take_port "$work"
+    wait_for -e "$work/taken"
+    BUNNY_UI_IMAGE=$registry/bunny-ui:2 refused "Port $port is taken. Run: BUNNY_UI_APP_PORT=" up
+    is "$(schema)" "$head"
+    free_port
+    # Now it is taken only after the installer has looked, while the backup is made.
+    rm -f "$work/now"
+    touch "$work/slow"
+    take_port "$work/now"
+    PATH=$work/bin:$PATH BUNNY_UI_IMAGE=$registry/bunny-ui:2 refused 'BunnyUI did not start' up
+    rm "$work/slow"
     is "$(schema)" 29990101_2
     is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
     cp "$work/output" "$work/failed-start"
+    free_port
     refused 'To continue with the newest version' up
     says 'To return to the version and the data from before'
-    # Returning while the port is still taken restores the data, and settles the version.
+    # Returning while the port is taken again restores the data, and settles the version.
+    take_port "$work"
+    wait_for -e "$work/taken"
     cp "$work/failed-start" "$work/output"
     if go_back; then exit 1; fi
     says 'The data is restored, but BunnyUI did not start'
     is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
     is "$(schema)" "$head"
-    kill "$listener"; wait "$listener" 2>/dev/null || true; listener=
+    free_port
     ui up
     is "$(running)" "$all"
 
