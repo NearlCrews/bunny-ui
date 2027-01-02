@@ -596,6 +596,8 @@ MIGRATED: dict[str, Allowed] = {
         "33 leaves reactions out of the time, and 34 saves channel text", "store_text", "latest_at"
     ),
     "message": allowed("33 does not count reactions as unread", "counts_as_unread", more=True),
+    # These say that nothing was read, as no row does.
+    "message_read": allowed("37 adds a row for each account and conversation", more=True),
 }
 # A person who restores a backup signs in again, and text that waited to be sent is not in it.
 RESTORED: dict[str, Allowed] = {
