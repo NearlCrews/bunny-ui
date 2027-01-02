@@ -307,6 +307,36 @@ func TestATakenNameWorksUnderAnotherAndCanChange(t *testing.T) {
 	}
 }
 
+func TestANameGivenByHandStaysAndWorks(t *testing.T) {
+	b := newBench(t)
+	b.stop()
+	b.rename = 3 * time.Second
+	b.start()
+	b.app(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, r.Host) })
+	b.ready()
+	b.tailnet.Rename("bunnyui", "roof")
+	given := "roof." + tailnet.Domain
+	b.seesWeb("has the name given by hand", func(r webReport) bool {
+		return r.State == stateReady && r.FullName == given
+	})
+	b.askWeb("db", "ridge", 2, 1)
+	b.seesWeb("waits for the new name", func(r webReport) bool {
+		return r.Revision == 2 && r.State == stateConnecting
+	})
+	if got := b.webIs(stateReady, ""); got.FullName != given || got.Revision != 2 {
+		t.Fatalf("unexpected address: %+v", got)
+	}
+	answer, err := b.browser("phone").Get("https://" + given + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(answer.Body)
+	answer.Body.Close()
+	if string(body) != given {
+		t.Fatalf("the app saw %q", body)
+	}
+}
+
 func TestASignInThatEndedReturnsToTheSameName(t *testing.T) {
 	b := newBench(t)
 	b.app(func(http.ResponseWriter, *http.Request) {})

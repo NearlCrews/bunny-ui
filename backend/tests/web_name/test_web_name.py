@@ -117,6 +117,15 @@ def test_a_name_that_was_taken_still_works() -> None:
     assert "already has the name bunnyui" in words(shown)
 
 
+def test_a_name_given_by_hand_at_tailscale_blames_no_other_device() -> None:
+    for given in "roof", "bunnyui-roof":
+        report = replace(READY, full_name=f"{given}.fictional.ts.net")
+        shown = describe(replace(STORED, report=report), NOW, None)
+        assert shown.step is Step.READY and shown.address == f"https://{given}.fictional.ts.net"
+        assert f"this device has the name {given}, and not bunnyui" in words(shown)
+        assert "Another device" not in words(shown)
+
+
 def test_an_old_report_claims_nothing() -> None:
     later = NOW + timedelta(seconds=31)
     for report in (READY, WebNameReport("waiting_for_approval", sign_in_url=LINK)):

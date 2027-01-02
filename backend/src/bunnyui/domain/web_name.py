@@ -250,7 +250,10 @@ def describe(stored: StoredWebName | None, now: datetime, command: str | None) -
 def _facts(name: str, label: str, report: WebNameReport) -> Iterator[str]:
     """Say what a person should know about an address that works."""
     device = name.split(".", 1)[0]
-    if device != label:
+    if device != label and not re.fullmatch(rf"{re.escape(label)}-[0-9]+", device):
+        # A name that a person gave to the device at Tailscale stays there.
+        yield f"At Tailscale, this device has the name {device}, and not {label}."
+    elif device != label:
         yield f"Another device already has the name {label}, so this one is {device}."
     if report.account is not None:
         yield f"Approved by {report.account}."
