@@ -2,13 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import {
-  type APIRequestContext,
-  expect,
-  type Locator,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import type {
   AccessKey,
   DirectSource,
@@ -17,7 +11,7 @@ import type {
   Publication,
   VirtualNode,
 } from "../../contracts/foundation-client/types.gen";
-import { fixtureMetadata, signInFixture } from "./fixture-auth";
+import { fixtureMetadata, renewedSignIn, signInFixture } from "./fixture-auth";
 import { expectReflow, tabTo, withPermissions } from "./page-checks";
 import {
   at,
@@ -31,13 +25,10 @@ import { openDetails } from "./workspace-controls";
 
 const evidence = resolve(".cache/bunny-ui/reviews/m5c-ui");
 mkdirSync(evidence, { recursive: true, mode: 0o700 });
-let authenticated: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
-test.beforeAll(async ({ request }) => {
-  authenticated = await signInFixture(request);
-});
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(authenticated.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== fixtureMetadata.origin && url.protocol !== "blob:")

@@ -1,10 +1,5 @@
-import {
-  type APIRequestContext,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
-import { fixtureMetadata, signInFixture } from "./fixture-auth";
+import { expect, type Page, test } from "@playwright/test";
+import { fixtureMetadata, renewedSignIn } from "./fixture-auth";
 import { expectAccessible, withPermissions } from "./page-checks";
 import { problem } from "./rules-mock";
 import {
@@ -31,13 +26,10 @@ import {
 
 const DENIED = "Your account or key is not allowed to do that.";
 const ADDRESS = "companion.example.invalid";
-let authenticated: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
-test.beforeAll(async ({ request }) => {
-  authenticated = await signInFixture(request);
-});
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(authenticated.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== fixtureMetadata.origin && url.protocol !== "blob:")

@@ -1,10 +1,10 @@
-import { type APIRequestContext, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import type { SourceCheck } from "../../contracts/foundation-client/types.gen";
 import {
   allowReauthentication,
   fixtureMetadata,
   reauthenticate,
-  signInFixture,
+  renewedSignIn,
 } from "./fixture-auth";
 import { expectAccessible, expectReflow } from "./page-checks";
 import { problem } from "./rules-mock";
@@ -27,13 +27,10 @@ import {
 import { openAdvanced } from "./workspace-controls";
 
 const UNSURE = "BunnyUI could not confirm that this was saved.";
-let authenticated: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
-test.beforeAll(async ({ request }) => {
-  authenticated = await signInFixture(request);
-});
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(authenticated.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== fixtureMetadata.origin && url.protocol !== "blob:")

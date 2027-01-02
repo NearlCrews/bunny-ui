@@ -1,12 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import {
-  type APIRequestContext,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type {
   Command,
   CommandEvidence,
@@ -29,7 +24,7 @@ import {
   fixtureMetadata,
   fixtureState,
   reauthenticate,
-  signInFixture,
+  renewedSignIn,
 } from "./fixture-auth";
 import { expectReflow } from "./page-checks";
 import { radio, serve } from "./radio-mesh";
@@ -47,12 +42,9 @@ import {
 } from "./workspace-controls";
 import { makeLink } from "./workspace-data";
 
-let authenticated: Awaited<ReturnType<APIRequestContext["storageState"]>>;
-test.beforeAll(async ({ request }) => {
-  authenticated = await signInFixture(request);
-});
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(authenticated.cookies);
+const signIn = renewedSignIn();
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== fixtureMetadata.origin && url.protocol !== "blob:")

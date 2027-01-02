@@ -1,5 +1,4 @@
 import {
-  type APIRequestContext,
   expect,
   type Locator,
   type Page,
@@ -18,7 +17,7 @@ import {
   allowReauthentication,
   fixtureMetadata,
   reauthenticate,
-  signInFixture,
+  renewedSignIn,
 } from "./fixture-auth";
 import {
   captureReference,
@@ -38,13 +37,10 @@ const GB = 1_073_741_824;
 const DAY = "2026-12-22T00:00:00Z";
 const NEXT_DAY = "2026-12-23T00:00:00Z";
 
-let authenticated: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
-test.beforeAll(async ({ request }) => {
-  authenticated = await signInFixture(request);
-});
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(authenticated.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== fixtureMetadata.origin && url.protocol !== "blob:")

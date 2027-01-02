@@ -1,11 +1,6 @@
-import {
-  type APIRequestContext,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type { NodeData } from "../../contracts/foundation-client/types.gen";
-import { fixtureMetadata, signInFixture } from "./fixture-auth";
+import { fixtureMetadata, renewedSignIn } from "./fixture-auth";
 import { expectAccessible, expectSimple, settled } from "./page-checks";
 import { minutesAgo, openMap, radio, serve } from "./radio-mesh";
 import { definition, RULE, RuleService } from "./rules-mock";
@@ -13,16 +8,12 @@ import { openSettings, selectionPanel } from "./workspace-controls";
 
 const IMPERIAL = "Miles and Fahrenheit";
 const METRIC = "Kilometers and Celsius";
-let session: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
 test.use({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
 
-test.beforeAll(async ({ request }) => {
-  session = await signInFixture(request);
-});
-
-test.beforeEach(async ({ context }) => {
-  await context.addCookies(session.cookies);
+test.beforeEach(async ({ context, request }) => {
+  await signIn(context, request);
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin === fixtureMetadata.origin || url.protocol === "blob:")

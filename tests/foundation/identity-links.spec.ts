@@ -1,10 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import {
-  type APIRequestContext,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type {
   Identity,
   IdentityLinkCandidate,
@@ -15,7 +10,7 @@ import {
   compactInspector,
   fixtureMetadata,
   reauthenticate,
-  signInFixture,
+  renewedSignIn,
 } from "./fixture-auth";
 import { expectReflow } from "./page-checks";
 import {
@@ -27,7 +22,7 @@ import {
   selectionPanel,
 } from "./workspace-controls";
 
-let authenticated: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 const candidate: IdentityLinkCandidate = {
   node_id: "fixture-successor",
   name: "Fixture Ridge successor",
@@ -48,11 +43,8 @@ function group(active = true): IdentityLinkView {
   };
 }
 
-test.beforeAll(async ({ request }) => {
-  authenticated = await signInFixture(request);
-});
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(authenticated.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== fixtureMetadata.origin && url.protocol !== "blob:")

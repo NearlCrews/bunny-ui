@@ -1,11 +1,6 @@
-import {
-  type APIRequestContext,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type { Sessions } from "../../contracts/foundation-client/types.gen";
-import { fixtureMetadata, signInFixture } from "./fixture-auth";
+import { fixtureMetadata, renewedSignIn } from "./fixture-auth";
 import {
   expectAccessible,
   expectReflow,
@@ -15,13 +10,10 @@ import {
 import { leaveWithDraft } from "./radio-mesh";
 import { openDetails, openSettings } from "./workspace-controls";
 
-let authenticated: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
-test.beforeAll(async ({ request }) => {
-  authenticated = await signInFixture(request);
-});
-test.beforeEach(async ({ context }) => {
-  await context.addCookies(authenticated.cookies);
+test.beforeEach(async ({ context, request }) => {
+  await signIn(context, request);
 });
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: "wait" });

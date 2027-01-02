@@ -1,10 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  type APIRequestContext,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type {
   DirectSource,
   Enrollment,
@@ -14,7 +9,7 @@ import type {
   SourceMutation,
   Workspace,
 } from "../../contracts/foundation-client/types.gen";
-import { fixtureMetadata, signInFixture } from "./fixture-auth";
+import { fixtureMetadata, renewedSignIn } from "./fixture-auth";
 import {
   expectAccessible,
   expectNoViolations,
@@ -36,13 +31,10 @@ import {
 const MODULE = /\/assets\/Sources-[^/]+\.js$/;
 const DEMONSTRATION =
   "A real connection cannot run beside the fictional data of a demonstration.";
-let authenticated: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
-test.beforeAll(async ({ request }) => {
-  authenticated = await signInFixture(request);
-});
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(authenticated.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== fixtureMetadata.origin && url.protocol !== "blob:")

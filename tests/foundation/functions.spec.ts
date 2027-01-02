@@ -1,24 +1,15 @@
-import {
-  type APIRequestContext,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { mockCommands, mockKey } from "./commands-mock";
-import { fixtureMetadata, signInFixture } from "./fixture-auth";
+import { fixtureMetadata, renewedSignIn } from "./fixture-auth";
 import { CHANNEL, MessageService } from "./messages-mock";
 import { expectReflow, expectTidy, settled } from "./page-checks";
 import { at, node, PublicationMock, published } from "./publications-mock";
 import { backLink, legendButton, openDetails } from "./workspace-controls";
 
-let session: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
-test.beforeAll(async ({ request }) => {
-  session = await signInFixture(request);
-});
-
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(session.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin === fixtureMetadata.origin || url.protocol === "blob:")
