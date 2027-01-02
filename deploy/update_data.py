@@ -513,6 +513,7 @@ ALONE: dict[str, Allowed] = {
     "source_health_projection": allowed("the state of a connection", anything=True),
     "storage_pressure": allowed("the space is measured", anything=True),
     "storage_sample": allowed("the space is measured", anything=True),
+    "source_request": allowed("a press of a button is remembered", more=True),
     "ui_event": allowed("open pages are told about changes, for one hour", more=True, fewer=True),
 }
 # Traffic that waited for the worker is read after the start. It adds to these, and removes nothing.

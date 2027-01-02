@@ -108,6 +108,8 @@ change() { # VERSION KIND
         # These pass a check of the files, and fail when they start.
         bad-start) sed -i "/^command=/a [[ \$command != up ]] || exit 9" "$tree/deploy/compose.sh" ;;
         bad-compose) echo 'services: [' > "$tree/deploy/compose.install.yaml" ;;
+        # Git needs room for each of these twice: in its own store, and as a file.
+        big-files) for number in {1..20}; do head -c 100000 /dev/urandom > "$tree/deploy/fictional-$number"; done ;;
         # Compose makes the container of the database again.
         database-changes) sed -i '0,/^      POSTGRES_USER: bunnyui$/s//&\n      FICTIONAL: "1"/' "$tree/deploy/compose.yaml" ;;
         *) echo "Unknown kind $2" >&2; exit 2 ;;
