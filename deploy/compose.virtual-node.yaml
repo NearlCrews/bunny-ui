@@ -6,5 +6,30 @@ services:
     environment:
       # Inside the container, "Local network" in Sources means every container interface.
       BUNNY_UI_VIRTUAL_NODE_LAN_ADDRESS: 0.0.0.0
+      # The app shows this address and port to people, because phones use them.
+      BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS: "${BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS:-127.0.0.1}"
+      BUNNY_UI_VIRTUAL_NODE_PORT: "${BUNNY_UI_VIRTUAL_NODE_PORT:-4403}"
+
+  # Docker does not start a container whose published address is missing. So the port has a
+  # container of its own, and the connectors start without it. It has no data and no secrets.
+  phones:
+    image: "bunny-ui-fixture:${BUNNY_UI_PROJECT:?Use the fixture harness}"
+    user: "${BUNNY_UI_UID:?}:${BUNNY_UI_GID:?}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    cpus: 1
+    pids_limit: 32
+    restart: "no"
+    networks: [web]
+    entrypoint: [python, -m, bunnyui.runtime.phone_port]
+    command: []
+    environment:
+      BUNNY_UI_VIRTUAL_NODE_PORT: "${BUNNY_UI_VIRTUAL_NODE_PORT:-4403}"
     ports:
       - "${BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS:-127.0.0.1}:${BUNNY_UI_VIRTUAL_NODE_PORT:-4403}:${BUNNY_UI_VIRTUAL_NODE_PORT:-4403}"
+    logging:
+      driver: json-file
+      options: {max-size: 2m, max-file: "2"}

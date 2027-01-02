@@ -196,6 +196,20 @@ def interface_address(value: str) -> str | None:
     return str(address)
 
 
+def published_endpoint(values: Mapping[str, str]) -> tuple[str, int] | None:
+    """Return the host address and the one port where a container publishes virtual nodes.
+
+    Only loopback or every address says nothing about what an app can use, so that is none.
+    """
+    host = interface_address(values.get("BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS", ""))
+    if host is None:
+        return None
+    address = ipaddress.ip_address(host)
+    if address.is_loopback or address.is_unspecified:
+        return None
+    return host, _port(values.get("BUNNY_UI_VIRTUAL_NODE_PORT", "4403"))
+
+
 def validate_origin(value: str, allow_insecure_http: bool) -> tuple[str, bool]:
     try:
         parsed = urlsplit(value)
@@ -277,6 +291,7 @@ class Config:
     bluetooth_reserved_addresses: tuple[str, ...] = field(default=(), repr=False)
     database_volume_path: Path | None = None
     virtual_node_lan_address: str | None = None
+    virtual_node_published: tuple[str, int] | None = None
     virtual_node_tailnet_address: str | None = None
     # Tests supply fictional combinations. An installation uses the tested ones it shipped with.
     tested_radios: TestedRadios = field(default_factory=lambda: TESTED_RADIOS, repr=False)
@@ -381,6 +396,7 @@ class Config:
             virtual_node_lan_address=interface_address(
                 values.get("BUNNY_UI_VIRTUAL_NODE_LAN_ADDRESS", "")
             ),
+            virtual_node_published=published_endpoint(values),
             virtual_node_tailnet_address=interface_address(
                 values.get("BUNNY_UI_VIRTUAL_NODE_TAILNET_ADDRESS", "")
             ),

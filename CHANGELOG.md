@@ -28,6 +28,7 @@ What changed for people who run BunnyUI. Each version has container images on th
 - **Add a connection** searches at once. With `--usb`, this now includes your network, and a new radio on USB connects without the question **Is this your radio?**
 - The installer says what is missing before it downloads anything: Docker, its Compose plugin, the right to use Docker, or a free port.
 - The part that looks for radios no longer runs with your user ID, unless you use Bluetooth.
+- `up --phones ADDRESS` lets the Meshtastic app on phones in your home network share a radio through BunnyUI. **Settings → Phone app** shows the address to enter.
 - There are now images for 64-bit ARM, next to those for x86-64. BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory, but it has not been tested on one yet.
 - `backup` saves the database with one command.
 

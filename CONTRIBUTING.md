@@ -20,15 +20,16 @@ For frontend development against a local API, follow the [web development guide]
 
 ### Choose checks for your change
 
-| Check                      | Command                                                                          | Coverage                                                                                                                        |
-| -------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Ordinary verification      | `npm run verify`                                                                 | Format, lint, types, boundaries, tests, contracts, schemas, builds, and size budgets                                            |
-| Complete foundation gate   | `npm run verify:foundation`                                                      | Ordinary checks with owned PostgreSQL and MQTT fixtures, browser suites, image build, backup and restore, and dependency audits |
-| Application UI             | `npm run verify:foundation:browser`                                              | Compiled app and generated client with fictional data                                                                           |
-| Compatibility renderer     | `npm run verify:browser`                                                         | Chromium checks of the renderer sample                                                                                          |
-| Docker installation        | `./deploy/test_install.sh`, `./deploy/test_button.sh`, and `npm run test:deploy` | Compose configuration and deployment harness tests                                                                              |
-| Meshtastic session         | `npm run protocol:client`                                                        | Compatibility against a loopback fake                                                                                           |
-| MQTT transport and schemas | `npm run test:mqtt:broker` and `npm run mqtt:schemas:check`                      | Synthetic broker integration and generated schema drift                                                                         |
+| Check | Command | Coverage |
+| --- | --- | --- |
+| Ordinary verification | `npm run verify` | Format, lint, types, boundaries, tests, contracts, schemas, builds, and size budgets |
+| Complete foundation gate | `npm run verify:foundation` | Ordinary checks with owned PostgreSQL and MQTT fixtures, browser suites, image build, backup and restore, and dependency audits |
+| Application UI | `npm run verify:foundation:browser` | Compiled app and generated client with fictional data |
+| Compatibility renderer | `npm run verify:browser` | Chromium checks of the renderer sample |
+| Docker installation | `./deploy/test_install.sh`, `./deploy/test_button.sh`, and `npm run test:deploy` | Compose configuration and deployment harness tests |
+| Update, backup, and restore | `./deploy/test_restore.sh`, or with one or more of the parts `update`, `interrupt`, `return`, `kill`, `repair`, `restore`, `phones`, and `button` | A real installation with fictional releases. Needs Docker and free ports |
+| Meshtastic session | `npm run protocol:client` | Compatibility against a loopback fake |
+| MQTT transport and schemas | `npm run test:mqtt:broker` and `npm run mqtt:schemas:check` | Synthetic broker integration and generated schema drift |
 
 Ordinary verification reports integration tests it skipped because a fixture was unavailable. The complete gate provisions and removes its fixtures and requires each backend test marked `integration` to run. Mark tests that need the owned database or broker as integration tests. Optional platform tests can report their reason for skipping. The [Verify workflow](.github/workflows/verify.yml) runs the complete gate on pull requests and pushes to `main`.
 

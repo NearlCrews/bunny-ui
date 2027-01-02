@@ -75,6 +75,8 @@ export function problemText(node: VirtualNode): string {
       tailnet_address_not_configured:
         "Phones cannot connect through Tailscale yet, because BunnyUI does not know the Tailscale address of this computer. The deployment guide shows how to set it.",
       port_in_use: `Another program uses port ${port}. Stop that program, or choose a different port.`,
+      port_not_published:
+        "Phones on your network can only use the port that the installer opened, which is 4403 unless you chose another one. Choose that port here.",
       address_unavailable:
         "This computer does not have the configured network address now. Check its network connection.",
       session_service_unreported:
