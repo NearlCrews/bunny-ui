@@ -190,6 +190,7 @@ fails
 says 'The new version has started, but a part of it does not work'
 go_back
 holds "$version" restored
+data sign-in
 
 step 'A release whose radios start, and stop again and again'
 take

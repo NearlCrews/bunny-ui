@@ -2,6 +2,7 @@
 """Fill an installation with fictional data, and prove that an update kept it.
 
     update_data.py --state DIR --port PORT fill [--count N]     make an owner, settings, and traffic
+    update_data.py --state DIR --port PORT sign-in              sign in again after a restore
     update_data.py --state DIR --port PORT send                 leave messages that wait to be sent
     update_data.py --state DIR --port PORT receive [--count N]  leave traffic that waits to be read
     update_data.py --state DIR --port PORT check                sign in, and open the sealed secrets
@@ -326,10 +327,16 @@ def configure(here: Installation, network: str) -> None:
             )
         }
         here.call("PUT", f"/conversations/{conversation['id']}/read", read)
+    sign_in(here)
+
+
+def sign_in(here: Installation) -> None:
+    """Sign in on two devices, and make an API key. A restore has ended those from before."""
+    for name in ("cookie", "second_cookie"):
+        _me, headers = here.request("POST", "/auth/login", OWNER)
+        here.remember(**{name: signed_in(headers)})
     script = {"name": "Fictional script", "scopes": ["observe:read"]}
     here.remember(api_key=here.call("POST", "/auth/credentials", script)["token"])
-    _me, headers = here.request("POST", "/auth/login", OWNER)
-    here.remember(second_cookie=signed_in(headers))
 
 
 def receive(here: Installation, count: int, *, nodes: int = 20, days: float = 0.01) -> None:
@@ -719,6 +726,8 @@ def main() -> None:
     match options.command:
         case "fill":
             fill(here, options.count)
+        case "sign-in":
+            sign_in(here)
         case "send":
             send(here)
         case "receive":
