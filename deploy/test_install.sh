@@ -325,7 +325,12 @@ case "$*" in
         echo made-up_Token > "$BUNNY_UI_STATE_DIR/secrets/setup_token" ;;
     *'ps --quiet app') [[ $HAS != *running* ]] || echo 0123456789ab ;;
     'ps --all --quiet'*finder) [[ $HAS != *finder* ]] || echo ba9876543210 ;;
-    'ps --all --quiet'*service=connectors*) [[ $HAS != *older* ]] || echo c0c0c0c0c0c0 ;;
+    'ps --all --no-trunc'*service=connectors*) [[ $HAS != *older* ]] || echo c0c0c0c0c0c0 older-connectors-1 ;;
+    'ps --all --no-trunc'*'compose.service '*) [[ $HAS != *no-list* ]] || exit 1
+        echo "${LOST/0/d} bunny-ui-app-1"
+        # Docker 29 lists a container that it lost with its ID and an empty name.
+        [[ $HAS != *lost* ]] || echo "$LOST " ;;
+    'info '*DockerRootDir*) echo '/var/lib/docker here' ;;
     inspect*Config.Env*) printf '%s\n' "$OLDER" ;;
     inspect*State.Status*)
         echo '00000000000d database 0 2026-01-01T00:00:00Z running healthy'
@@ -359,6 +364,8 @@ calls="$state/calls"
 first() { # HAS OPTION...
     first_command "$1" up "${@:2}"
 }
+LOST=$(printf '0%.0s' {1..64})
+export LOST
 first_command() { # HAS COMMAND...
     local has=$1
     shift
@@ -385,6 +392,13 @@ for program in bash env dirname realpath sha256sum id cat stat sort mv; do
 done
 refused 'Docker is not installed. See https://docs.docker.com/' env PATH="$state/none" "$installer" up
 if [[ -e $new ]]; then exit 1; fi
+
+# Compose fails on a container that Docker lost in a power failure, so its rest has to go first.
+rest="/var/lib/docker\\ here/containers/$LOST"
+before_download "sudo systemctl stop docker.socket docker && sudo rm -r -- $rest && sudo systemctl start docker && " lost
+socket=/run/user/1000/docker.sock before_download \
+    "systemctl --user stop docker && rm -r -- $rest && systemctl --user start docker && " lost
+before_download 'Docker does not list its containers. Nothing has changed.' no-list
 
 # A port of another program is named before the download. The port of this installation is not.
 high=$(python3 -c '

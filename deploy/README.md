@@ -62,7 +62,7 @@ The update asks nothing. It changes the files of this folder to those of the new
 
 - **Your data.** If the new version changes the database, BunnyUI stops, and the update saves a backup in your home directory first.
 - **If the new version does not start,** the update returns to the version, the files, and the data from before. What somebody changed in the new version in these minutes is lost. After the radios have started, nothing returns by itself, and the update prints the command that does. To keep what was received since, wait for a newer release that repairs the problem, and run `update` again.
-- **If the update is interrupted,** such as by a power failure, run `./deploy/compose.sh up`. It finishes the update, or the return to the version from before.
+- **If the update is interrupted,** such as by a power failure, run `./deploy/compose.sh up`. It finishes the update, or the return to the version from before. In rare cases, a power failure leaves Docker with a broken container. Then BunnyUI changes nothing, and prints the command that repairs it.
 - **If the disk becomes full,** the message says so first, and names the place and the space that is needed. Make room, and then run the command that the message names.
 - **If you close the window,** the update goes on. Its messages are in `update.log` in the state directory.
 

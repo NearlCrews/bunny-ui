@@ -284,9 +284,15 @@ protect_origin() {
     fi
 }
 
+# The ID and the name of each container. One that Docker lost has no name.
+list_containers() { # [SERVICE]
+    docker ps --all --no-trunc --filter "label=com.docker.compose.project=$BUNNY_UI_PROJECT" \
+        --filter "label=com.docker.compose.service${1:+=$1}" --filter 'label=com.docker.compose.oneoff=False' \
+        --format '{{.ID}} {{.Names}}'
+}
+
 service_container() { # SERVICE
-    docker ps --all --quiet --filter "label=com.docker.compose.project=$BUNNY_UI_PROJECT" \
-        --filter "label=com.docker.compose.service=$1" --filter 'label=com.docker.compose.oneoff=False' | sed -n 1p
+    list_containers "$1" | sed -n 's/ ..*$//p' | sed -n 1p
 }
 
 # Older installers did not remember the settings, so take them from the containers that they made.
@@ -626,7 +632,7 @@ note_running() {
     for service in app publisher; do
         container=$(service_container "$service")
         [[ -n $container ]] || continue
-        details=$(docker inspect --format '{{.Config.Image}} {{.Image}}' "$container")
+        details=$(docker inspect --format '{{.Config.Image}} {{.Image}}' "$container") || continue
         read -r reference image <<< "$details"
         name=$(image_name "$reference" "$image" 2>/dev/null) || continue
         # Another download can take the digest from an image that is still in use.
@@ -1311,6 +1317,22 @@ reject_pending_restore() {
     fi
     printf -v again '%s restore %q' "$self" "${pending[source]:-BACKUP}"
     fail "A restore did not finish, and BunnyUI is stopped. To repeat it, run: $again"
+}
+
+# A power failure while Docker removes a container can leave a part of it. Docker then lists it, but
+# cannot start or remove it, also after a restart, and Compose fails on it. So its directory has to go.
+reject_lost_container() { # COMMAND
+    local lost id rest='' root_dir stop='sudo systemctl stop docker.socket docker' remove='sudo rm'
+    lost=$(list_containers) || fail 'Docker does not list its containers. Nothing has changed.'
+    lost=$(sed -nE 's/^([0-9a-f]{64}) *$/\1/p' <<< "$lost")
+    [[ -n $lost ]] || return 0
+    root_dir=$(docker info --format '{{.DockerRootDir}}')
+    for id in $lost; do printf -v rest '%s %q' "$rest" "$root_dir/containers/$id"; done
+    if [[ $endpoint == unix:///run/user/* ]]; then
+        stop='systemctl --user stop docker'
+        remove='rm'
+    fi
+    fail "Docker has lost a part of an old container, most likely in a power failure, and BunnyUI cannot start until the rest of it is gone. Your data is safe, and nothing has changed. This removes the rest, and stops all containers on this computer for a moment: $stop && $remove -r --$rest && ${stop/stop*/start docker} && $1"
 }
 
 # Read the state of an update that has not ended.
@@ -2058,6 +2080,7 @@ case "$command" in
         lock_installation
         check_fixture_mode
         reject_pending_restore
+        reject_lost_container "$self up"
         adopt_settings
         if [[ $phones == off ]]; then
             unset 'settings[phones]'
@@ -2140,6 +2163,7 @@ case "$command" in
         trap explain_end EXIT
         check_host
         check_fixture_mode
+        reject_lost_container "$self update"
         update
         ;;
     backup)
@@ -2159,6 +2183,7 @@ case "$command" in
         check_host
         lock_installation
         check_fixture_mode
+        reject_lost_container "$(printf '%s restore %q' "$self" "$1")"
         restore "$1"
         printf 'BunnyUI is ready at %s\n' "$(address)"
         ;;
