@@ -67,6 +67,9 @@ func startDevice(dir, label, key string, tags []string, options options, wake fu
 		server.Close()
 		return nil, err
 	}
+	if options.wrapClient != nil {
+		client = options.wrapClient(client)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	d := &device{
 		appsPath: options.appsPath, server: server, client: client, startedAt: time.Now(),

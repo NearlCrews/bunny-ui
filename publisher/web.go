@@ -100,6 +100,7 @@ func (w *webName) step() bool {
 	wanted, epoch := w.wanted, w.epoch
 	w.mu.Unlock()
 	var report webReport
+	w.running = nil
 	switch {
 	case wanted == nil:
 		w.stop()
@@ -197,7 +198,6 @@ func (w *webName) observe() webReport {
 	if err != nil {
 		return webReport{State: stateConnecting}
 	}
-	w.running = nil
 	switch status.BackendState {
 	case ipn.Running.String():
 		if status.Self == nil || status.Self.DNSName == "" {
