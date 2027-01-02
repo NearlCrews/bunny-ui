@@ -515,7 +515,10 @@ ALONE: dict[str, Allowed] = {
         "the limits follow the clock", "late_floor", "settled_floor", "seeded_through"
     ),
     "maintenance_task": allowed("the worker keeps the time", anything=True),
-    "publication_status": allowed("the publisher looks at the name", "tailnet", "tailnet_at"),
+    # Its first look makes the row, which can be after the first copy of the data.
+    "publication_status": allowed(
+        "the publisher looks at the name", "tailnet", "tailnet_at", more=True
+    ),
     "rollup_bucket": allowed("summaries are computed again", anything=True),
     "rollup_coverage": allowed("summaries are computed again", anything=True),
     "rule": allowed(
