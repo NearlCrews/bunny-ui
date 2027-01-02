@@ -18,7 +18,7 @@ from bunnyui.runtime import github_releases
 from bunnyui.runtime.github_releases import MOST_RELEASES, GitHubReleases
 from bunnyui.runtime.outbound_http import HttpAnswer
 
-from backend.tests.updates.test_release_notes import PUBLISHED
+from .support import PUBLISHED
 
 
 def entry(version: str, **changes: object) -> dict[str, object]:

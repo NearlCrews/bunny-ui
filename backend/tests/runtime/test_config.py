@@ -191,6 +191,8 @@ def test_the_release_and_the_update_command_come_from_the_installer(tmp_path: Pa
     button = {"BUNNY_UI_UPDATER_DIR": "/run/fictional", "BUNNY_UI_UPDATE_LOG": "/home/x/update.log"}
     config = Config.from_env({**values, **button})
     assert (config.updater_dir, config.update_log) == (Path("/run/fictional"), "/home/x/update.log")
+    config = Config.from_env({**values, "BUNNY_UI_UPDATE_COMMAND": "x" * 1000})
+    assert config.update_command == "x" * 1000
     # A folder can have such a name. The app starts, and shows no command.
     for hidden in ("", "a\u3000b", "a\u00a0b", "\u200d", "one\ntwo", "\x1b[31m", "x" * 1001):
         config = Config.from_env(
@@ -239,7 +241,10 @@ def test_observation_key_is_private_explicitly_identified_and_never_defaulted(
         (base64.b64encode(b"short").decode(), "fictional-v1"),
         (base64.b64encode(b"x" * 33).decode(), "fictional-v1"),
         (base64.b64encode(b"x" * 32).decode(), ""),
-        (base64.b64encode(b"x" * 32).decode(), "Invalid ID"),
+        *(
+            (base64.b64encode(b"x" * 32).decode(), key_id)
+            for key_id in ("Invalid ID", "Uppercase", "a:b", "-start", "end-", "x" * 65)
+        ),
     ],
 )
 def test_bad_observation_key_configuration_fails_without_exposing_contents(

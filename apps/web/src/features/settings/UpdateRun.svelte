@@ -18,13 +18,13 @@
   let silentSince = $state(0);
   let long = $state(false);
 
-  // The app sees only this much of the update: it answers as the old version, then not at
-  // all, and then as the new version.
   // A page that opened after the restart only sees that nothing newer is left.
   const isNew = $derived(
     (replaced !== "" && updates.installed !== replaced) ||
       (!updates.releases.length && !updates.problem),
   );
+  // The app sees only this much of the update: it answers as the old version, then not at
+  // all, and then as the new version.
   const step = $derived(silentSince ? 1 : isNew ? 2 : 0);
   const steps = [
     "Get the new version, and check that it fits",

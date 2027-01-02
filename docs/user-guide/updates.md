@@ -25,7 +25,7 @@ Before you select it, finish text that you have not sent, in every open tab. Bun
 - **If the update does not work,** BunnyUI goes back to the version from before by itself, with its data. The page says so.
 - **If BunnyUI could not go back by itself,** the page shows the reason and the command to run.
 - **If BunnyUI does not answer for 15 minutes,** the page shows the command that finishes the update, and where its messages are.
-- **If the power fails in the middle,** BunnyUI finishes the update after the computer starts again.
+- **If the power fails or something else stops the update in the middle,** BunnyUI finishes it. After a power failure, it does so when the computer starts again.
 
 Only an administrator who signed in with a browser can select **Update**. An API key cannot. The button can start this one update, and nothing else. The next one can start 10 minutes later at the earliest.
 

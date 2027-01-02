@@ -19,8 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from backend.tests.data.test_migrations import empty_schema, schema_tables
 from backend.tests.evidence.support import downgrade
 
-from .test_update_button import FakeUpdater
-from .test_updates import ADMIN, Source, listed
+from .support import ADMIN, FakeUpdater, Source, listed
 
 pytestmark = pytest.mark.integration
 BEFORE = "20270101_34"

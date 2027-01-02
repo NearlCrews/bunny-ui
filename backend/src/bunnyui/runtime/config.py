@@ -160,12 +160,12 @@ def database_volume_path(value: str) -> Path | None:
     return path
 
 
-def shown_line(value: str) -> str | None:
+def shown_line(value: str | None, limit: int = 1000) -> str | None:
     """Accept one line of text to show. This process never runs it.
 
     A folder can have a name that no page can show safely. That must not stop the app.
     """
-    return value if value and len(value) <= 1000 and value.isprintable() else None
+    return value if value and len(value) <= limit and value.isprintable() else None
 
 
 def device_root(value: str) -> Path | None:

@@ -208,10 +208,10 @@ touch "$work/images"
 echo "app=$image" > "$state/installed"
 mkdir -p "$state/updater"
 echo state=failed > "$state/updater/status"
-BUNNY_UI_BUTTON_RUN=true "$installer" update > "$work/output" 2>&1 || says nothing
+BUNNY_UI_BUTTON_RUN=true "$installer" update > "$work/output" 2>&1 || { cat "$work/output" >&2; exit 1; }
 says 'already has the newest version, v0.1.7'
 [[ -e $state/updater/status ]]
-"$installer" update > "$work/output" 2>&1 || says nothing
+"$installer" update > "$work/output" 2>&1 || { cat "$work/output" >&2; exit 1; }
 [[ ! -e $state/updater/status ]]
 rm "$work/images" "$state/installed"
 
@@ -296,7 +296,11 @@ echo 'echo working; sleep 2' > "$state/behavior"
 systemd-socket-activate --accept --inetd --listen="$state/updater/socket" \
     -E HOME -E PATH "$installer" update-helper 2> "$work/log" &
 listener=$!
-until [[ -S $state/updater/socket ]]; do sleep 0.1; done
+for _ in {1..100}; do
+    [[ ! -S $state/updater/socket ]] || break
+    sleep 0.1
+done
+[[ -S $state/updater/socket ]] || { cat "$work/log" >&2; exit 1; }
 talk() { # WORD [WAIT]
     python3 - "$state/updater/socket" "$1" "${2:-0}" <<'EOT'
 import socket, sys, time
@@ -459,6 +463,9 @@ for file in update:stage=0 update:stage=2 stopped:returned; do
     grep -Fxq state=running "$state/during"
     is "$(runs) $(value state) $(value returned)" '1 failed true'
 done
+# The press was long ago, but the finish works now, so the page waits for it.
+is "$(sed -n 's/^started=//p' "$state/during")" 1
+(( $(date +%s) - $(sed -n 's/^written=//p' "$state/during") < 60 ))
 # While the update is open, that word belongs to something older.
 echo stage=1 > "$state/update"
 rm "$state/updater.boot"
@@ -495,6 +502,26 @@ is "$(wc -l < "$work/calls/sleep")" 2
 fake ip <<< 'echo "1: lo inet 127.0.0.1/8 scope host lo"'
 finish
 is "$(wc -l < "$work/calls/sleep")" 30
+
+echo '== A backup that was cut off is no update, and Docker can be missing'
+echo 'exit 1' > "$state/behavior"
+finish
+# The update was cut off before it changed anything, so its end stays on the page.
+printf 'state=failed\nstarted=1\nboot=x\n' > "$state/updater/status"
+echo other-boot > "$state/updater.boot"
+"$installer" update-helper finish 2> "$work/output"
+is "$(value state)" failed
+rm "$state/updater/status"
+fake docker <<< 'exit 1'
+: > "$state/runs"
+: > "$work/calls/sleep"
+echo other-boot > "$state/updater.boot"
+"$installer" update-helper finish 2> "$work/output"
+says "so BunnyUI is not started again. Run: cd $work/checkout && ./x up"
+is "$(runs) $(wc -l < "$work/calls/sleep")" '0 120'
+# This counts as the one try of this start of the computer.
+"$installer" update-helper finish
+is "$(wc -l < "$work/calls/sleep")" 120
 rm "$work/bin/sleep"
 grep -Fq 'An administrator started an update from the page.' "$work/log"
 echo 'The update button works.'
