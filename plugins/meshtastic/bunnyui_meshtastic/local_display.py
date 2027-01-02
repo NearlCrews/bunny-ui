@@ -27,6 +27,8 @@ class LocalDisplayExchange(LocalSectionExchange[config_pb2.Config.DisplayConfig]
         section.screen_on_secs = value
 
     def _kept(self, section: config_pb2.Config.DisplayConfig) -> bool:
+        if self._value == section.screen_on_secs:
+            return super()._kept(section)
         if self._value is None or not same_display_timeout(self._value, section.screen_on_secs):
             return False
         # The radio shortens "always on" by itself. Every other field must still be the same.
