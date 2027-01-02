@@ -558,8 +558,10 @@ start_database() {
 }
 
 # Every session that the installer opens has this name, so a later command finds what a killed
-# one left. None of them waits long for a lock. The services do not use this name.
-own_session=(--env PGAPPNAME=bunny-ui-installer --env 'PGOPTIONS=-c lock_timeout=30s')
+# one left. The services do not use it. None of these sessions waits long for a lock. A job sets
+# that limit itself, and one of an older image can wait until its time in run_job ends.
+session_name=(--env PGAPPNAME=bunny-ui-installer)
+own_session=("${session_name[@]}" --env 'PGOPTIONS=-c lock_timeout=30s')
 
 query() {
     timeout --foreground 60 "${compose[@]}" exec "${own_session[@]}" -T database psql -U bunnyui -d bunnyui --no-psqlrc -Atc "$1"
@@ -706,7 +708,7 @@ remove_jobs() {
 
 # Run a one-off job of the migration account. A long migration is not a failed start.
 run_job() { # JOB
-    timeout --foreground 1800 "${compose[@]}" run "${own_session[@]}" --rm --no-deps -T migrate "$1" < /dev/null && return
+    timeout --foreground 1800 "${compose[@]}" run "${session_name[@]}" --rm --no-deps -T migrate "$1" < /dev/null && return
     remove_jobs
     return 1
 }
@@ -765,7 +767,7 @@ end_leftovers() {
         --filter label=com.docker.compose.service=database) || return 1
     [[ -n $database ]] || return 0
     if is_unfinished; then remove_jobs 2> /dev/null || { sleep 5 && remove_jobs; } || return 1; fi
-    if end_own_sessions; then return; fi
+    if end_own_sessions && { ! is_unfinished || (read_data_state) 2> /dev/null; }; then return; fi
     is_unfinished || return 1
     printf 'The database still works for a command that was cut off, so BunnyUI restarts the database.\n'
     docker restart "$database" > /dev/null || return 1
@@ -983,7 +985,7 @@ start() {
     [[ $finishing == true || ${journal[stage]:-0} == 0 ]] || drop_journal
     if ! run_job migrate; then
         mention_newest_data
-        [[ -n $saved ]] || fail 'BunnyUI could not prepare its database. The lines above say why.'
+        [[ -n $saved ]] || fail "BunnyUI could not prepare its database. The lines above say why. Try again with: $self up"
         reason='The change of the database failed, and BunnyUI is stopped.'
         if [[ -z ${version[app]:-} ]] || ! way_back; then
             fail "$reason Your data is saved in $saved. Try again with: $self up"

@@ -12,11 +12,12 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from alembic.config import Config
 from bunnyui.domain.direct_sources import DirectSettings
 from bunnyui.domain.identity import KeyTrust
 from bunnyui.domain.sources import mesh_node_id
 from bunnyui.storage.commands import PostgresCommandRepository
-from bunnyui.storage.database import SCHEMA_REVISION, Database
+from bunnyui.storage.database import SCHEMA_REVISION, Database, sqlstate
 from bunnyui.storage.evidence_tables import TRACEROUTE_RECEIPTS
 from bunnyui.storage.identities import PostgresIdentityRepository
 from bunnyui.storage.identity_keys import project_key_claim
@@ -28,7 +29,7 @@ from bunnyui.storage.owner_operations import GRANTS
 from bunnyui.storage.source_tables import NodeIdentityRow
 from bunnyui.storage.sources import PostgresSourceRepository
 from sqlalchemy import text
-from sqlalchemy.exc import DataError, ProgrammingError
+from sqlalchemy.exc import DataError, OperationalError, ProgrammingError
 
 from backend.tests.evidence.support import downgrade
 
@@ -47,6 +48,36 @@ def empty_schema(parent: Database) -> Generator[tuple[Database, str]]:
         isolated.dispose()
         with parent.session() as session:
             session.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+
+
+def test_a_job_does_not_wait_long_for_a_lock(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[str] = []
+
+    def upgrade(configuration: Config, _target: str) -> None:
+        connection = configuration.attributes["connection"]
+        seen.append(connection.exec_driver_sql("SHOW lock_timeout").scalar_one())
+
+    monkeypatch.setattr("bunnyui.storage.migrations.command.upgrade", upgrade)
+    migrate(database)
+    assert seen == ["30s"]
+    # The other jobs use ordinary sessions, in which no statement takes longer than this.
+    with database.session() as session:
+        assert session.execute(text("SHOW statement_timeout")).scalar_one() == "10s"
+
+
+def test_a_lock_of_another_session_ends_the_migration(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("bunnyui.storage.migrations.LOCK_TIMEOUT", "200ms")
+    with empty_schema(database) as (isolated, _schema):
+        migrate(isolated)
+        with isolated.session() as session:
+            session.execute(text("LOCK TABLE alembic_version"))
+            with pytest.raises(OperationalError) as caught:
+                migrate(isolated)
+    assert sqlstate(caught.value) == "55P03"
 
 
 def schema_tables(database: Database, schema: str) -> set[str]:

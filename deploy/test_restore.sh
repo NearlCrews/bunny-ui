@@ -141,9 +141,10 @@ kill_update() {
     local run
     for run in $(pgrep -f "$work/checkout/deploy/compose.sh update\$"); do
         if [[ $(ps -o sid= -p "$run" | tr -d ' ') == "$run" ]]; then
-            pkill -KILL --session "$run"
+            pkill -KILL --session "$run" || true
         else
-            kill -KILL "$run"
+            # The line above can have ended it already.
+            kill -KILL "$run" || true
         fi
     done
 } 2>/dev/null
@@ -217,10 +218,8 @@ case " \$* " in
         --format '{{.Label "com.docker.compose.service"}}' > "$work/during-backup"
         [[ ! -e $work/slow ]] || { touch "$work/now"; sleep 5; } ;;
     *' ps --no-trunc '*) [[ ! -e $work/no-list ]] || exit 1 ;;
-    # New data that stops in the middle, and sessions that do not end.
+    # New data that stops in the middle.
     *' psql '*' --file=- '*) [[ ! -e $work/hold ]] || { { head -n 200; touch "$work/now"; sleep 900; } | $(command -v docker) "\$@"; exit; } ;;
-    *pg_terminate_backend*bunny-ui-installer*) [[ ! -e $work/deaf ]] || { echo 1; exit; } ;;
-    'restart '*) rm -f "$work/deaf" ;;
 esac
 exec $(command -v docker) "\$@"
 EOT
@@ -753,8 +752,17 @@ part_kill() {
         pkill -KILL --session "$!" || true
         wait "$!" 2>/dev/null || true
         rm "$work/hold"
-        is "$(sql "SELECT count(*) FROM pg_stat_activity WHERE xact_start IS NOT NULL
-            AND backend_type = 'client backend' AND pid <> pg_backend_pid()")" 1
+    }
+    # A killed command leaves its session in the database only sometimes, so always make one.
+    leave_lock() { # NAME_OF_THE_SESSION
+        docker exec --detach --env "PGAPPNAME=$1" "$project-database-1" sh -c \
+            "(echo 'BEGIN; LOCK TABLE public.alembic_version;'; sleep 100000) | psql -U bunnyui -d bunnyui"
+        for _ in {1..30}; do
+            if [[ $(sql "SELECT count(*) FROM pg_locks WHERE relation = 'public.alembic_version'::regclass
+                AND mode = 'AccessExclusiveLock'") != 0 ]]; then return; fi
+            sleep 1
+        done
+        return 1
     }
     limited() { # COMMAND...
         local status=0
@@ -768,11 +776,12 @@ part_kill() {
         cut_off update
         at_stage 1
         if [[ $next == up ]]; then
+            leave_lock bunny-ui-installer
             if limited up; then exit 1; fi
             says 'The change of the database failed, and BunnyUI is stopped. To return'
         else
-            # Here, only a restart of the database ends what is left.
-            touch "$work/deaf"
+            # Only a restart of the database ends a session that does not have the name.
+            leave_lock psql
         fi
         limited restore "$(<"$BUNNY_UI_STATE_DIR/last-backup")"
         [[ $next == up ]] || says 'so BunnyUI restarts the database'
@@ -782,6 +791,7 @@ part_kill() {
     done
     for next in up restore; do
         cut_off restore "$first"
+        leave_lock bunny-ui-installer
         if [[ $next == up ]]; then
             if limited up; then exit 1; fi
             says 'A restore did not finish'
@@ -791,10 +801,8 @@ part_kill() {
         settled 1 "$(present)"
         is "$(days)" 41
     done
-    # The same before the restore has noted anything, and for a lock that is not its own.
-    docker exec --detach "$project-database-1" psql -U bunnyui -d bunnyui \
-        -c 'BEGIN; LOCK TABLE alembic_version; SELECT pg_sleep(600)'
-    sleep 2
+    # Without unfinished work, nothing of somebody else is ended, and the words name what to do.
+    leave_lock psql
     for command in up "restore $first"; do
         # shellcheck disable=SC2086 # A command and its argument.
         if limited $command; then exit 1; fi
