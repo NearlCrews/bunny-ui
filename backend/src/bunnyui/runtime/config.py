@@ -160,12 +160,11 @@ def database_volume_path(value: str) -> Path | None:
 
 
 def shown_line(value: str) -> str | None:
-    """Accept one line of text to show. This process never runs it. Empty is none."""
-    if not value:
-        return None
-    if len(value) > 1000 or not value.isprintable():
-        raise ConfigError("the update command and log must be one line of text")
-    return value
+    """Accept one line of text to show. This process never runs it.
+
+    A folder can have a name that no page can show safely. That must not stop the app.
+    """
+    return value if value and len(value) <= 1000 and value.isprintable() else None
 
 
 def device_root(value: str) -> Path | None:
@@ -194,6 +193,20 @@ def interface_address(value: str) -> str | None:
     if address.is_multicast or "%" in value or value == "255.255.255.255":
         raise ConfigError("virtual node addresses must belong to this host")
     return str(address)
+
+
+def published_endpoint(values: Mapping[str, str]) -> tuple[str, int] | None:
+    """Return the host address and the one port where a container publishes virtual nodes.
+
+    Only loopback or every address says nothing about what an app can use, so that is none.
+    """
+    host = interface_address(values.get("BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS", ""))
+    if host is None:
+        return None
+    address = ipaddress.ip_address(host)
+    if address.is_loopback or address.is_unspecified:
+        return None
+    return host, _port(values.get("BUNNY_UI_VIRTUAL_NODE_PORT", "4403"))
 
 
 def validate_origin(value: str, allow_insecure_http: bool) -> tuple[str, bool]:
@@ -275,6 +288,7 @@ class Config:
     bluetooth_reserved_addresses: tuple[str, ...] = field(default=(), repr=False)
     database_volume_path: Path | None = None
     virtual_node_lan_address: str | None = None
+    virtual_node_published: tuple[str, int] | None = None
     virtual_node_tailnet_address: str | None = None
     # Tests supply fictional combinations. An installation uses the tested ones it shipped with.
     tested_radios: TestedRadios = field(default_factory=lambda: TESTED_RADIOS, repr=False)
@@ -379,6 +393,7 @@ class Config:
             virtual_node_lan_address=interface_address(
                 values.get("BUNNY_UI_VIRTUAL_NODE_LAN_ADDRESS", "")
             ),
+            virtual_node_published=published_endpoint(values),
             virtual_node_tailnet_address=interface_address(
                 values.get("BUNNY_UI_VIRTUAL_NODE_TAILNET_ADDRESS", "")
             ),

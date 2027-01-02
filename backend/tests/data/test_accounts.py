@@ -243,6 +243,21 @@ def test_a_new_password_replaces_the_old_one_and_never_reaches_a_statement(
         new.dispose()
 
 
+def test_no_account_can_call_a_function(database: Database) -> None:
+    # A restored database gives this right to everyone, as PostgreSQL does for a new function.
+    with database.engine.begin() as connection:
+        connection.exec_driver_sql("GRANT EXECUTE ON FUNCTION remove_summary_copies() TO PUBLIC")
+        apply_accounts(connection)
+        allowed = connection.scalars(
+            text(
+                "SELECT name FROM unnest(CAST(:names AS text[])) AS name "
+                "WHERE has_function_privilege(name, 'remove_summary_copies()', 'EXECUTE')"
+            ),
+            {"names": [account.value for account in Account]},
+        ).all()
+    assert allowed == []
+
+
 def test_a_wrong_list_stops_the_migration(
     database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -25,12 +25,32 @@ fake() { # NAME, with its script on standard input
     { printf '#!/usr/bin/env bash\necho "$*" >> %q\n' "$work/calls/$1"; cat; } > "$work/bin/$1"
     chmod +x "$work/bin/$1"
 }
+image=ghcr.io/nearlcrews/bunny-ui@sha256:$(printf '%064d' 1)
 fake docker <<EOT
 case "\$1" in
     version) echo amd64 ;;
     context) echo unix:///run/fictional.sock ;;
-    compose) [[ " \$* " != *" config "* ]] || exec $docker "\$@" ;;
-    pull | run) exit 1 ;;
+    compose)
+        case " \$* " in
+            *' config '*) exec $docker "\$@" ;;
+            *' down '*) [[ ! -e $work/no-down ]] ;;
+            *pg_database_size*) echo 1 ;;
+            *to_regclass*) echo there ;;
+            *alembic_version*) echo 1 ;;
+            *evidence_state*) echo '1|t' ;;
+            *' df '*) printf 'Filesystem\n/dev/x 9 9 999999999 1%% /\n' ;;
+        esac
+        ;;
+    image)
+        case "\$*" in
+            *Architecture*) echo amd64 ;;
+            *.version*) echo v0.1.7 ;;
+            *.revision*) printf '%040d\n' 1 ;;
+            *) echo "sha256:1 $image" ;;
+        esac
+        ;;
+    pull) [[ -e $work/images ]] ;;
+    run) exit 1 ;;
     volume) exit 0 ;;
 esac
 EOT
@@ -39,6 +59,8 @@ fake systemctl <<EOT
 shift
 case "\$1" in
     show-environment) [[ ! -e $work/no-systemd ]] ;;
+    start) [[ ! -e $work/no-start ]] ;;
+    is-active) [[ ! -e $work/dead ]] ;;
     enable)
         [[ ! -e $work/no-enable ]] || exit 1
         mkdir -p $units/sockets.target.wants $units/default.target.wants
@@ -100,6 +122,18 @@ for unit in "bunny-ui-update-$id.socket" "bunny-ui-update-$id@.service" "bunny-u
 done
 grep -Fq "BUNNY_UI_STATE_DIR=$state $installer update-helper" "$units/bunny-ui-update-$id@.service"
 grep -Fq 'DOCKER_HOST=unix:///run/fictional.sock' "$units/bunny-ui-finish-$id.service"
+# One of the two files is enough.
+for file in update stopped; do
+    grep -Fxq "ConditionPathExists=|$state/$file" "$units/bunny-ui-finish-$id.service"
+done
+# Each unit that runs a command ends at some time, and then tells the page.
+for unit in "bunny-ui-update-$id@.service" "bunny-ui-finish-$id.service"; do
+    grep -Fxq RuntimeMaxSec=6h "$units/$unit"
+    # With this variable, a start would leave the return to an update that is not there.
+    grep -q '^ExecStart=.*env -i ' "$units/$unit"
+    if grep -q BUNNY_UI_UPDATE_RUN "$units/$unit"; then exit 1; fi
+    grep -q '^ExecStopPost=.* update-helper ended$' "$units/$unit"
+done
 if command -v systemd-analyze > /dev/null; then
     systemd-analyze --user verify "$units/bunny-ui-update-$id.socket" \
         "$units/bunny-ui-update-$id@.service" "$units/bunny-ui-finish-$id.service"
@@ -112,6 +146,13 @@ echo update_button=on > "$state/settings"
 : > "$work/calls/systemctl"
 up
 if grep -Eq 'reload|enable|start ' "$work/calls/systemctl"; then exit 1; fi
+# A socket that stopped for good is started again.
+touch "$work/dead"
+: > "$work/calls/systemctl"
+up
+rm "$work/dead"
+grep -Fqx -- "--user reset-failed bunny-ui-update-$id.socket" "$work/calls/systemctl"
+grep -Fqx -- "--user start bunny-ui-update-$id.socket" "$work/calls/systemctl"
 app() {
     "$installer" config --format json | python3 -c '
 import json, sys
@@ -147,17 +188,60 @@ BUNNY_UI_BUTTON_RUN=true up
 grep -Fq 'daemon-reload' "$work/calls/systemctl"
 if grep -Fq 'stop' "$work/calls/systemctl"; then exit 1; fi
 
+# The installer starts itself again with variables of its own, and the button stays.
+env BUNNY_UI_GIVEN_NAMES="BUNNY_UI_STATE_DIR " BUNNY_UI_AFTER_RETURN=1 "$installer" up > "$work/output" 2>&1 || true
+if grep -Fq 'The update button is left out' "$work/output"; then exit 1; fi
+BUNNY_UI_FICTIONAL=1 up
+says 'would not know BUNNY_UI_FICTIONAL'
+
+echo '== An update that finds nothing newer forgets the result of the last one'
+touch "$work/images"
+echo "app=$image" > "$state/installed"
+mkdir -p "$state/updater"
+echo state=failed > "$state/updater/status"
+BUNNY_UI_BUTTON_RUN=true "$installer" update > "$work/output" 2>&1 || says nothing
+says 'already has the newest version, v0.1.7'
+[[ -e $state/updater/status ]]
+"$installer" update > "$work/output" 2>&1 || says nothing
+[[ ! -e $state/updater/status ]]
+rm "$work/images" "$state/installed"
+
 echo '== Off and down leave nothing behind, and keep the units of another installation'
-touch "$units/bunny-ui-update-000000000000.socket"
-for command in 'down' 'up --update-button off'; do
-    [[ -d $state/updater ]] || up
-    touch "$state"/updater.{last,lock,report,boot}
-    # shellcheck disable=SC2086
-    "$installer" $command > "$work/output" 2>&1 || true
-    [[ $(find "$units" -name 'bunny-ui-*') == "$units/bunny-ui-update-000000000000.socket" ]]
-    [[ -z $(find "$state" -name 'updater*') ]]
+other=$units/bunny-ui-update-000000000000.socket
+touch "$other"
+gone() {
+    [[ $(find "$units" -name 'bunny-ui-*') == "$other" && -z $(find "$state" -name 'updater.*') ]]
     grep -Fq "disable --now bunny-ui-update-$id.socket bunny-ui-finish-$id.service" "$work/calls/systemctl"
-done
+}
+touch "$state"/updater.{last,lock,report,boot} "$state/updater/status"
+echo BUNNY_UI_APP_PORT=4199 >> "$state/settings"
+# This start fails. The choice stays, and so does the directory that an old container needs.
+BUNNY_UI_APP_PORT=4198 up --update-button off
+gone
+[[ $(<"$state/settings") == BUNNY_UI_APP_PORT=4199 && -d $state/updater && -z $(ls -A "$state/updater") ]]
+up
+gone
+BUNNY_UI_APP_PORT=4198 up --update-button
+[[ $(sort "$state/settings" | xargs) == 'BUNNY_UI_APP_PORT=4199 update_button=on' ]]
+: > "$work/calls/systemctl"
+touch "$state"/updater.{last,lock,report,boot}
+# A person who stops BunnyUI wants it to stay off, also in the middle of an interrupted change.
+# Without the unit and its link, nothing starts it with the computer.
+echo returned > "$state/stopped"
+echo stage=1 > "$state/update"
+"$installer" down > "$work/output" 2>&1
+gone
+[[ ! -e $state/updater && ! -e $state/stopped ]]
+rm "$state/update"
+# The next start installs it again.
+up
+[[ -f $units/bunny-ui-update-$id.socket && -d $state/updater ]]
+# Docker failed, so its containers stay, and the button too.
+touch "$work/no-down"
+if "$installer" down > "$work/output" 2>&1; then exit 1; fi
+rm "$work/no-down"
+[[ -f $units/bunny-ui-update-$id.socket && -d $state/updater ]]
+"$installer" down > /dev/null 2>&1
 rm "$state/settings"
 : > "$work/calls/systemctl"
 "$installer" down > /dev/null 2>&1
@@ -170,12 +254,15 @@ cat > "$installer" <<EOT
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-state=$state state_hash=$id deploy_dir=$work/checkout/deploy root=$work/checkout BUNNY_UI_UID=$(id -u)
+state=$state state_hash=$id deploy_dir=$work/checkout/deploy root=$work/checkout BUNNY_UI_UID=$(id -u) self=./x
+declare -A settings=()
+[[ ! -e $work/phones ]] || settings[phones]=192.168.9.9
+$(sed -n '/^has_address()/,/^}/p' "$source_dir/deploy/compose.sh")
 source "\$deploy_dir/update-button.sh"
 case "\$1 \${2:-}" in
     'update-helper ') answer_button ;;
     'update-helper ended') after_button ;;
-    'update-helper finish') finish_after_boot ;;
+    'update-helper finish') finish_update ;;
     *) echo "\$1" >> "\$state/runs"; source "\$state/behavior" ;;
 esac
 EOT
@@ -226,6 +313,9 @@ again 'printf "reason=It broke. The lines above say why. To return to the versio
 is "$(value state) $(value reason)" 'failed It broke. The messages say why.'
 is "$(value back)" "cd $work/checkout && ./x up"
 # shellcheck disable=SC2016
+again 'printf "reason=It broke. Run: ./x up\nback=./x up\n" >> "$BUNNY_UI_REPORT"; exit 1'
+is "$(value reason)" 'It broke.'
+# shellcheck disable=SC2016
 again 'printf "returned=true\nreason=It did not work.\n" >> "$BUNNY_UI_REPORT"; exit 1'
 is "$(value returned) $(value back)" 'true '
 # shellcheck disable=SC2016
@@ -233,24 +323,139 @@ again 'kill -9 $$'
 is "$(value state) $(value reason)" 'failed The update stopped before its end.'
 again true
 [[ ! -e $state/updater/status ]]
+# This update finished an older return first, and then it brought the new version.
+# shellcheck disable=SC2016
+again 'echo returned=true >> "$BUNNY_UI_REPORT"'
+[[ ! -e $state/updater/status ]]
+echo true > "$state/behavior"
+
+# Another command of the installer runs, so nothing starts, and the pause does not begin.
+rm "$state/updater.last"
+exec 9> "$state/install.lock"
+flock 9
+is "$(talk update 2> /dev/null)" busy
+[[ ! -e $state/updater.last ]]
+exec 9>&-
+# The disk is full at the end. The page must not say "running" for hours.
+# shellcheck disable=SC2016
+again 'mkdir "$state/updater/status.new"; exit 1'
+[[ ! -e $state/updater/status ]]
+printf 'state=running\nstarted=1\nboot=x\n' > "$state/updater/status"
+"$installer" update-helper ended
+[[ ! -e $state/updater/status ]]
+is "$(rm "$state/updater.last"; talk update)" nothing
+[[ ! -e $state/updater.last ]]
+rmdir "$state/updater/status.new"
+echo true > "$state/behavior"
+echo 1 > "$state/updater.last"
 
 echo '== A helper that was killed, and a start after a power failure'
 "$installer" update-helper ended
 [[ ! -e $state/updater/status ]]
-printf 'state=running\nstarted=1\nboot=x\n' > "$state/updater/status"
-"$installer" update-helper ended
-is "$(value state)" failed
+killed() {
+    printf 'state=running\nstarted=1\nboot=x\n' > "$state/updater/status"
+    : > "$work/calls/systemctl"
+    "$installer" update-helper ended 2> "$work/output"
+    is "$(value state)" failed
+    says "If BunnyUI does not start again, run: cd $work/checkout && ./x up"
+}
+starts() { grep -cFx -- "--user start --no-block bunny-ui-finish-$id.service" "$work/calls/systemctl" || true; }
+killed
+is "$(starts)" 0
 : > "$state/runs"
 "$installer" update-helper finish
 is "$(runs)" 0
-touch "$state/update"
-"$installer" update-helper finish
+echo stage=1 > "$state/update"
+# A normal end left no result, or its own, and starts nothing.
+: > "$work/calls/systemctl"
+rm "$state/updater/status"
+"$installer" update-helper ended
+for end in returned=true 'reason=It broke.'; do
+    printf 'state=failed\nstarted=1\nboot=x\n%s\n' "$end" > "$state/updater/status"
+    "$installer" update-helper ended
+    grep -Fxq "$end" "$state/updater/status"
+done
+is "$(starts)" 0
+# While the computer shuts down, systemd refuses, and the next start can still finish the update.
+touch "$work/no-start"
+killed
+rm "$work/no-start"
+is "$(starts)" 1
+[[ ! -e $state/updater.boot ]]
+killed
+is "$(starts)" 1
 "$installer" update-helper finish
 is "$(<"$state/runs")" up
 [[ ! -e $state/updater/status ]]
+# If this was killed too, it does not begin again, until the next press or the next start.
+killed
+is "$(starts)" 0
+"$installer" update-helper finish
+is "$(runs) $(value state)" '1 failed'
+# The new version was to start, but the start returned to the old one, and says so in its report.
+# If only a command helps, the page has it as soon as the app runs again.
+for code in 0 1; do
+    rm "$state/updater.boot"
+    # shellcheck disable=SC2016
+    echo "echo returned=true >> \"\$BUNNY_UI_REPORT\"; exit $code" > "$state/behavior"
+    "$installer" update-helper finish
+    is "$(value state) $(value returned) $(value back)" 'failed true '
+done
+rm "$state/updater.boot"
+cat > "$state/behavior" <<'EOT'
+printf '%s\n' 'reason=It broke.' 'back=./x restore y' >> "$BUNNY_UI_REPORT"
+exit 1
+EOT
+"$installer" update-helper finish
+is "$(value state) $(value returned) $(value back)" "failed  cd $work/checkout && ./x restore y"
+# From these stages, a start takes the version from before, and the page says so.
+# shellcheck disable=SC2016
+echo 'cp "$state/updater/status" "$state/during"' > "$state/behavior"
+for file in update:stage=0 update:stage=2 stopped:returned; do
+    rm -f "$state/update" "$state/stopped"
+    echo "${file#*:}" > "$state/${file%%:*}"
+    : > "$state/runs"
+    rm "$state/updater.boot"
+    "$installer" update-helper finish
+    grep -Fxq state=running "$state/during"
+    is "$(runs) $(value state) $(value returned)" '1 failed true'
+done
+# While the update is open, that word belongs to something older.
+echo stage=1 > "$state/update"
+rm "$state/updater.boot"
+"$installer" update-helper finish
+[[ ! -e $state/updater/status ]]
+rm "$state/stopped"
+: > "$state/runs"
 echo other-boot > "$state/updater.boot"
 echo 'exit 1' > "$state/behavior"
 "$installer" update-helper finish
-is "$(runs) $(value state)" '2 failed'
+is "$(runs) $(value state) $(value returned)" '1 failed '
+
+echo '== A start after a power failure waits for the address of the phones, but not for ever'
+echo true > "$state/behavior"
+rm "$state/update"
+touch "$state/stopped"
+touch "$work/phones"
+fake sleep < /dev/null
+fake ip <<EOT
+[[ \$(wc -l < "$work/calls/ip") -lt 3 ]] || echo '2: eth0 inet 192.168.9.9/24 scope global eth0'
+EOT
+finish() {
+    : > "$state/runs"
+    : > "$work/calls/sleep"
+    echo other-boot > "$state/updater.boot"
+    "$installer" update-helper finish 2> "$work/output"
+    says "If it does not start, run: cd $work/checkout && ./x up"
+    is "$(<"$state/runs")" up
+    # That was no update, so the page has nothing to say about one.
+    [[ ! -e $state/updater/status ]]
+}
+finish
+is "$(wc -l < "$work/calls/sleep")" 2
+fake ip <<< 'echo "1: lo inet 127.0.0.1/8 scope host lo"'
+finish
+is "$(wc -l < "$work/calls/sleep")" 30
+rm "$work/bin/sleep"
 grep -Fq 'An administrator started an update from the page.' "$work/log"
 echo 'The update button works.'

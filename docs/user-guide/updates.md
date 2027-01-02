@@ -8,7 +8,7 @@ Open **Settings → Updates** to see:
 - what changed in each version after yours
 - the command that updates this installation
 
-Run the command on the computer that runs BunnyUI. The [deployment guide](../../deploy/README.md#quick-installation) explains what it does, and how to go back. If you did not use the installer of BunnyUI, the page shows no command. Update it the way you installed it.
+Run the command on the computer that runs BunnyUI. The [deployment guide](../../deploy/README.md#quick-installation) explains what it does, and how to go back. If you did not use the installer of BunnyUI, update it the way you installed it.
 
 ## Update from the page
 

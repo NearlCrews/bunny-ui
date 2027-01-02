@@ -12,6 +12,8 @@ from sqlalchemy import text
 
 MIGRATION_LOCK = 478033288741
 LATEST = "head"
+# The installer stops everything else first, so a longer wait only hides what is in the way.
+LOCK_TIMEOUT = "30s"
 
 
 def migrate(
@@ -32,6 +34,7 @@ def migrate(
         # Interactive queries use a shorter limit. Migration and its lock use the
         # same time allowance as the fixture's maintenance process.
         connection.execute(text("SET LOCAL statement_timeout = '30min'"))
+        connection.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
         connection.execute(text("SELECT pg_advisory_xact_lock(:lock)"), {"lock": MIGRATION_LOCK})
         configuration.attributes["connection"] = connection
         command.upgrade(configuration, target)

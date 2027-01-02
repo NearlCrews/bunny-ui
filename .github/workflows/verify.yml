@@ -73,10 +73,6 @@ jobs:
           ./deploy/test_install.sh
           ./deploy/test_button.sh
 
-      # This makes its own registry, releases, and installation, and removes them.
-      - name: Update, interrupt, and restore a real installation
-        run: ./deploy/test_restore.sh
-
       - name: Install Chromium and its system libraries
         run: npx playwright install --with-deps chromium
 
@@ -84,7 +80,7 @@ jobs:
       - name: Run the complete foundation gate
         run: npm run verify:foundation
 
-  update:
+  update-release:
     name: Update from the present release
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -98,6 +94,24 @@ jobs:
       # This makes its own registry, releases, and installation, and removes them.
       - name: Update, fail, return, and compare all data
         run: ./deploy/test_update.sh
+
+  # Each part makes its own registry, releases, and installation, and removes them.
+  update:
+    name: Update and restore (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [update, interrupt, return, kill, repair, restore, phones, button]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Update, interrupt, and restore a real installation
+        run: ./deploy/test_restore.sh ${{ matrix.part }}
 
   arm64:
     name: Installation on ARM64

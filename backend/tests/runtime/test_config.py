@@ -191,9 +191,12 @@ def test_the_release_and_the_update_command_come_from_the_installer(tmp_path: Pa
     button = {"BUNNY_UI_UPDATER_DIR": "/run/fictional", "BUNNY_UI_UPDATE_LOG": "/home/x/update.log"}
     config = Config.from_env({**values, **button})
     assert (config.updater_dir, config.update_log) == (Path("/run/fictional"), "/home/x/update.log")
-    for wrong in ("one\ntwo", "\x1b[31m", "x" * 1001):
-        with pytest.raises(ConfigError, match="update command"):
-            Config.from_env({**values, "BUNNY_UI_UPDATE_COMMAND": wrong})
+    # A folder can have such a name. The app starts, and shows no command.
+    for hidden in ("", "a\u3000b", "a\u00a0b", "\u200d", "one\ntwo", "\x1b[31m", "x" * 1001):
+        config = Config.from_env(
+            {**values, "BUNNY_UI_UPDATE_COMMAND": hidden, "BUNNY_UI_UPDATE_LOG": hidden}
+        )
+        assert config.update_command is None and config.update_log is None
 
 
 def observation_values(tmp_path: Path, contents: str) -> dict[str, str]:
@@ -403,6 +406,18 @@ def test_virtual_nodes_listen_only_where_the_host_configuration_says(tmp_path: P
     assert opened.virtual_node_tailnet_address == "2001:db8::1"
     with pytest.raises(ConfigError, match="must be IP addresses"):
         Config.from_env({**values, lan: "bunny.example.test"})
+    # The installer names the address and the port outside the container.
+    host, port = "BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS", "BUNNY_UI_VIRTUAL_NODE_PORT"
+    for unknown in ("", "127.0.0.1", "0.0.0.0"):
+        assert Config.from_env({**values, host: unknown}).virtual_node_published is None
+    published = {**values, host: "192.0.2.10"}
+    assert Config.from_env(published).virtual_node_published == ("192.0.2.10", 4403)
+    assert Config.from_env({**published, port: "4405"}).virtual_node_published == (
+        "192.0.2.10",
+        4405,
+    )
+    with pytest.raises(ConfigError, match="port must be between"):
+        Config.from_env({**published, port: "phone"})
 
 
 @pytest.mark.parametrize("value", ["224.0.0.1", "ff02::1", "fe80::1%eth0", "255.255.255.255"])

@@ -25,8 +25,11 @@
   let working = $state(true);
   let error = $state("");
   let asking = $state(false);
-  /** The version that an update from this page replaces. */
+  /** The version that ran when this page first saw the update. */
   let replaced = $state("");
+  let seen = "";
+  /** A page that opened later cannot know whether the update changed the version. */
+  let pressed = $state(false);
 
   const newest = $derived(updates?.releases[0]);
   const run = $derived(updates?.run);
@@ -63,12 +66,15 @@
     if (!updates || !newest || working) return;
     const { version } = newest;
     await call(() => updatesApi.start(version));
+    pressed = !error;
     asking = false;
   }
 
   // The new version answers without a word about the update, so remember what ran before.
   $effect(() => {
-    if (running && newest && updates) replaced = updates.installed;
+    if (!updates || !run || !running || run.started_at === seen) return;
+    seen = run.started_at;
+    replaced = updates.installed;
   });
 
   onMount(load);
@@ -77,9 +83,9 @@
 <div class="page-column page-parts">
   <h1 id="page-heading" tabindex="-1">Updates</h1>
   {#if updates && running}
-    <UpdateRun bind:updates />
+    <UpdateRun bind:updates {replaced} />
   {:else if updates}
-    {#if replaced && !run}
+    {#if replaced && !run && (pressed || updates.installed !== replaced)}
       <Notice
         title={updates.installed === replaced
           ? `This is still BunnyUI ${replaced}`
@@ -193,8 +199,9 @@
               </p>{/if}
           {:else}
             <p>
-              This BunnyUI was not started with its installer. Update it the way
-              you installed it.
+              If you installed BunnyUI with its installer, run
+              <code>./deploy/compose.sh update</code> in the folder of BunnyUI. Otherwise,
+              update it the way you installed it.
             </p>
           {/if}
         </section>
