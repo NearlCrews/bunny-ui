@@ -24,6 +24,7 @@ from bunnyui.storage.auth_tables import AuditRow
 from bunnyui.storage.migrations import migrate
 from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.web_name import PostgresWebNameRepository
+from bunnyui.storage.web_name_tables import WebNameStatusRow
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
@@ -32,6 +33,7 @@ from backend.tests.commands.test_command_repository import Bench, bench
 from backend.tests.data.test_migrations import empty_schema, schema_tables
 from backend.tests.evidence.support import downgrade
 from backend.tests.publications.conftest import Names, names
+from backend.tests.sql_workspace.test_limits import recorded_statements
 
 __all__ = ["bench", "names"]
 pytestmark = pytest.mark.integration
@@ -135,16 +137,24 @@ def test_a_private_name_never_leaves_for_a_model(
     bench: Bench, repository: PostgresWebNameRepository
 ) -> None:
     def known() -> set[str]:
-        with bench.database.session() as session:
-            return {item.name for item in read_names(session)}
+        with (
+            recorded_statements(bench.database.engine) as queries,
+            bench.database.session() as session,
+        ):
+            found = {item.name for item in read_names(session)}
+        assert len([query for query in queries if "FROM web_name" in query]) == 1
+        return found
 
     save(repository)
     repository.report(
         1, replace(WAITING, full_name=FULL, account="owner@example.com"), bench.clock.now
     )
     # The usual label is the name of this program, and hides nothing.
-    assert known() >= {FULL, "owner@example.com"} and "bunnyui" not in known()
+    found = known()
+    assert found >= {FULL, "owner@example.com"} and "bunnyui" not in found
     save(repository, 1, "smith-house")
+    with bench.database.session() as session:
+        session.delete(session.get_one(WebNameStatusRow, 1))
     assert "smith-house" in known()
 
 
