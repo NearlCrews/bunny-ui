@@ -298,3 +298,70 @@ for (const viewport of [
     await expect(list).toBeFocused();
   });
 }
+
+test("keeps the button for the actions on the time line of a phone", async ({
+  page,
+}) => {
+  const service = new MessageService();
+  const answers = Array.from({ length: 12 }, (_, index) =>
+    message(index + 10, {
+      sender: valley,
+      answers_packet: true,
+      reply_to: "message-1",
+    }),
+  );
+  service.messages[CHANNEL] = [
+    message(1, { receptions: reception({ snr_db: -11.25, hops_away: 2 }) }),
+    message(2, { receptions: reception({ snr_db: -6 }) }),
+    message(3, {
+      sender: radio,
+      outgoing: true,
+      origin: "web",
+      receptions: [],
+      delivery: delivery({ state: "no_confirmation" }),
+    }),
+    message(4, {
+      sender: valley,
+      answers_packet: true,
+      reply_to: "message-2",
+    }),
+    ...answers,
+  ];
+  await open(page, service);
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    const lines = await page.locator(".message-meta").evaluateAll((items) =>
+      items.map((item) => {
+        const box = (selector: string) =>
+          (item.querySelector(selector) ?? item).getBoundingClientRect();
+        const text = box(".message-info");
+        const more = box(".message-more-trigger");
+        return {
+          beside: more.left >= text.right,
+          level: more.top < text.bottom && more.bottom > text.top,
+          inside: more.right <= document.documentElement.clientWidth,
+          size: Math.min(more.width, more.height) >= 44,
+          // Nothing wraps that has room.
+          whole:
+            !item.closest(".message-own") || box(".message-time").height < 30,
+        };
+      }),
+    );
+    expect(lines).toHaveLength(16);
+    for (const line of lines)
+      expect(line).toEqual({
+        beside: true,
+        level: true,
+        inside: true,
+        size: true,
+        whole: true,
+      });
+    const list = page.locator(".messages-scroll");
+    expect(
+      await list.evaluate((item) => item.scrollWidth - item.clientWidth),
+    ).toBe(0);
+  }
+  await expect(
+    page.getByRole("button", { name: "12 replies", exact: true }),
+  ).toBeVisible();
+});

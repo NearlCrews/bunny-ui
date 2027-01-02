@@ -40,6 +40,7 @@ What changed for people who run BunnyUI. Each version has container images on th
 - A conversation that opens at its newest message stays there when something else on the page takes room, so the message counts as read.
 - Deleted text no longer comes back in the search results when an older search answers late, and a late answer no longer undoes the match you selected.
 - **Mark all read** shows the right number afterward, also when a conversation had more than 100 unread messages.
+- After **Mark all read**, a new message counts as unread again, also when the newest one was your own.
 - A crowd of reactions to an old message no longer hides those to a new message with the same packet ID.
 - **Pause all sending** also stops what a phone app sends through BunnyUI.
 - A phone app no longer shows a message twice when it comes back over MQTT. A message from the app does not leave if its channel was renamed while it waited.

@@ -106,6 +106,53 @@ test("a reply that stays on the screen counts as reviewed, in order from the old
   expect(reviewed()).toEqual([20, 138, 139]);
 });
 
+test("a reply that another session reviewed does not count the next one as seen", async ({
+  page,
+}) => {
+  const { service, reviewed } = await open(page, [20, 60]);
+  await expect(button(page, "2 replies to you")).toBeVisible();
+  // This page still waits for the first reply.
+  service.reviewed[CHANNEL] = 20;
+  await button(page, "2 replies to you").click();
+  await expect(page.locator("#msg-message-20")).toBeFocused();
+  await expect(button(page, "1 reply to you")).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(reviewed()).not.toContain(60);
+  await button(page, "1 reply to you").click();
+  await expect(page.locator("#msg-message-60")).toBeFocused();
+});
+
+test("the end of an older part stays clear of the button to the newest message", async ({
+  page,
+}) => {
+  await open(page, [20]);
+  // The part around the reply has newer messages after it, also at its end.
+  await button(page, "1 reply to you").click();
+  await expect(page.locator("#msg-message-20")).toBeFocused();
+  await expect(page.getByRole("button", { name: /to you$/ })).toHaveCount(0);
+  await page.locator(".messages-scroll").evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  const last = await button(page, "Newer messages").boundingBox();
+  const newest = await button(page, "Go to newest").boundingBox();
+  if (!last || !newest) throw new Error("A button has no place on the page.");
+  expect(last.y + last.height).toBeLessThanOrEqual(newest.y);
+});
+
+test("replies of a read conversation can be marked as read together", async ({
+  page,
+}) => {
+  const { service } = await open(page, [20, 60]);
+  const markAll = button(page, "Mark all read");
+  await expect(markAll).toHaveCount(0);
+  await page.locator("[data-filter=foryou]").click();
+  await expect(button(page, "2 replies to you")).toBeVisible();
+  await markAll.click();
+  await expect(markAll).toHaveCount(0);
+  await expect(page.locator("[data-filter=foryou]")).toHaveText("For you");
+  expect(service.writes.at(-1)?.call).toBe("mark all read");
+});
+
 test("a reply that is gone gives its place to the next one", async ({
   page,
 }) => {

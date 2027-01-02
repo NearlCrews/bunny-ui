@@ -530,8 +530,10 @@ export function createThreadStore(
   }
 
   /** The oldest reply that waits for this person was on the screen, or is gone. */
-  async function reviewReply(): Promise<void> {
-    const { next_id, next_sequence } = conversation?.replies_to_you ?? {};
+  async function reviewReply(
+    target = conversation?.replies_to_you,
+  ): Promise<void> {
+    const { next_id, next_sequence } = target ?? {};
     if (!conversation || !next_sequence || next_sequence <= reviewing) return;
     reviewing = next_sequence;
     try {
@@ -553,14 +555,16 @@ export function createThreadStore(
   }
 
   async function showReply(): Promise<void> {
-    const id = conversation?.replies_to_you.next_id;
+    // An answer during the jump can name the next reply, which was not on the screen.
+    const target = conversation?.replies_to_you;
+    const id = target?.next_id;
     if (!id) return;
     const found = await jumpTo(id);
     if (!found) {
       if (lost !== id) return;
       error = "";
     }
-    await reviewReply();
+    await reviewReply(target);
     // The next one takes the place of a reply that is gone.
     if (!found && !error && !disposed) await showReply();
   }

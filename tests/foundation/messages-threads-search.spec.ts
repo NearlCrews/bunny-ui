@@ -478,7 +478,7 @@ test("searches via POST body privately, filters, pages, highlights safely, and s
   expect(search.requests.at(-1)?.body.until).toBeNull();
 
   await page.getByLabel("Date", { exact: true }).selectOption("1d");
-  const todayReq = search.requests.at(-1)?.body;
+  const since = () => search.requests.at(-1)?.body.since;
   const expectedMidnight = await page.evaluate(() => {
     const now = new Date();
     return new Date(
@@ -487,11 +487,12 @@ test("searches via POST body privately, filters, pages, highlights safely, and s
       now.getDate(),
     ).toISOString();
   });
-  expect(todayReq?.since).toBe(expectedMidnight);
-  expect(todayReq?.until).toBeTruthy();
+  await expect.poll(since).toBe(expectedMidnight);
+  expect(search.requests.at(-1)?.body.until).toBeTruthy();
 
   await page.getByLabel("Date", { exact: true }).selectOption("7d");
-  expect(search.requests.at(-1)?.body.since).toBeTruthy();
+  await expect.poll(since).not.toBe(expectedMidnight);
+  expect(since()).toBeTruthy();
   await page.getByLabel("Date", { exact: true }).selectOption("30d");
 
   // Narrow by Conversation filter.

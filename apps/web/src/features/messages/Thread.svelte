@@ -434,7 +434,7 @@
               void store.showReply();
             }}
           >
-            <MessageIcon name="reply" />{replies}<MessageIcon name="down" />
+            <MessageIcon name="reply" />{replies}
           </Button>
         {/if}
         {#if !afterMatch && (!store.atEnd || store.state.after)}

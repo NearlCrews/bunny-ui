@@ -6,7 +6,7 @@ Open **Messages** to see your Meshtastic channels and direct conversations. On w
 
 - Use **All**, **Unread**, and **For you** to filter the list. **For you** shows the conversations with replies to you, and the direct ones with something new from the other person.
 - Open an unread conversation to start at the **New messages** divider instead of jumping past unread text. If every unread message fits on screen, the conversation is marked read once the view settles while the **New messages** divider stays visible until you leave. Longer unread conversations stay unread until you scroll to the real end, send a message, or select **Mark read**.
-- Use **Next unread** in a conversation header to jump to the next unread conversation. On a phone, it says **Next**. To mark everything currently listed as read, select the **Unread** filter and then **Mark all read**.
+- Use **Next unread** in a conversation header to jump to the next unread conversation. On a phone, it says **Next**. To mark everything currently listed as read, select the **Unread** filter and then **Mark all read**. It is also under **For you** while replies wait.
 - On a wide screen, drag the edge between the messages and the map to change the width. Double-click it to go back to the normal width.
 
 ## Find replies to you

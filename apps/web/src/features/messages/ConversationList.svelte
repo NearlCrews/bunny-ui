@@ -103,7 +103,7 @@
     </button>
   {/each}
 </div>
-{#if filter === "unread" && unreadTotal}
+{#if filter === "unread" ? unreadTotal : filter === "foryou" && conversations.some((item) => item.replies_to_you.count)}
   <div>
     <Button pending={marking} onclick={onmarkall}>Mark all read</Button>
   </div>

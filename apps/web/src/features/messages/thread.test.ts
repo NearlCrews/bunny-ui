@@ -494,7 +494,7 @@ describe("a conversation's messages", () => {
           read_sequence: 38,
           unread: 2,
           peer_wrote_last: true,
-          replies_to_you: { count: 1 },
+          replies_to_you: { count: 1, next_id: "a", reviewed_sequence: 30 },
         },
         {
           id: "c2",
@@ -510,11 +510,20 @@ describe("a conversation's messages", () => {
     const partial = applyMarkAllRead(list, 50);
     expect(partial.unread_total).toBe(3);
     expect(partial.conversations[0]).toMatchObject({
-      read_sequence: 40,
       unread: 0,
       peer_wrote_last: false,
       replies_to_you: { count: 0, next_id: null },
     });
+    // The service stored the newest received message, which is before an own one at 40.
+    const later = {
+      ...partial.conversations[0],
+      latest_sequence: 42,
+      read_sequence: 39,
+      unread: 1,
+      peer_wrote_last: true,
+      replies_to_you: { count: 1, next_id: "b", reviewed_sequence: 39 },
+    } as Conversation;
+    expect(preserveRead(later, partial.conversations[0])).toEqual(later);
     expect(partial.conversations[1]).toMatchObject({
       read_sequence: 47,
       unread: 3,

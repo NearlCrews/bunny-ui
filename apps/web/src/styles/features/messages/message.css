@@ -116,7 +116,53 @@
   color: var(--color-text-link);
   font-weight: 600;
 }
+.message-meta,
+.message-info {
+  display: flex;
+  align-items: center;
+  gap: 0 var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+  font-variant-numeric: tabular-nums;
+}
+/* What is too long wraps here, so the button for the actions never stands alone. */
+.message-info {
+  flex-wrap: wrap;
+  min-inline-size: 0;
+}
+/* The bars stay beside their text. */
+.message-bars + .message-time {
+  max-inline-size: calc(100% - 18px - var(--space-2));
+}
+.message-time time {
+  white-space: nowrap;
+}
+.message-bars {
+  --bar: linear-gradient(var(--color-signal-3) 0 0);
+  --bar-off: linear-gradient(var(--color-border-subtle) 0 0);
+  flex: none;
+  inline-size: 18px;
+  block-size: 12px;
+  background:
+    var(--bar) 0 100% / 3px 4px,
+    var(--bar-2, var(--bar)) 5px 100% / 3px 6px,
+    var(--bar-3, var(--bar)) 10px 100% / 3px 9px,
+    var(--bar-4, var(--bar)) 15px 100% / 3px 12px;
+  background-repeat: no-repeat;
+}
+.message-bars:not([data-strength="strong"]) {
+  --bar-4: var(--bar-off);
+}
+.message-bars[data-strength="faint"] {
+  --bar-2: var(--bar-off);
+  --bar-3: var(--bar-off);
+}
 @media (forced-colors: active) {
+  .message-bars {
+    forced-color-adjust: none;
+    --bar: linear-gradient(CanvasText 0 0);
+    --bar-off: linear-gradient(transparent 0 0);
+  }
   .message-bubble,
   .message-mark,
   .message-tag {

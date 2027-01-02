@@ -245,20 +245,22 @@
     onclosetray={close}
   >
     <div class="message-meta">
-      {#if signal && signal.strength !== "unknown"}
-        <span
-          class="message-bars"
-          data-strength={signal.strength}
-          aria-hidden="true"
-        ></span>
-      {/if}
-      <span class="message-time">
-        {#if status}{status}{#if signal?.relayed}<span class="sr-only">
-              &nbsp;{RELAYED}
-            </span>{/if}&nbsp;·{/if}
-        <time datetime={message.at}>{clockTime(message.at)}</time>
-      </span>
-      <MessageChainChip {message} {store} />
+      <div class="message-info">
+        {#if signal && signal.strength !== "unknown"}
+          <span
+            class="message-bars"
+            data-strength={signal.strength}
+            aria-hidden="true"
+          ></span>
+        {/if}
+        <span class="message-time">
+          {#if status}{status}{#if signal?.relayed}<span class="sr-only">
+                &nbsp;{RELAYED}
+              </span>{/if}&nbsp;·{/if}
+          <time datetime={message.at}>{clockTime(message.at)}</time>
+        </span>
+        <MessageChainChip {message} {store} />
+      </div>
       <button
         type="button"
         class="message-more-trigger"

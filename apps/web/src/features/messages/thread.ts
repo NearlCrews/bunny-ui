@@ -319,6 +319,8 @@ export const MAX_UNREAD = 100;
 /**
  * Mark conversations up to `ceiling` as read. Only a newer message can be left:
  * the count of a conversation has a limit, so it cannot be taken from the total.
+ * The positions stay those of the service, which can be lower than `ceiling`. A higher one
+ * here would hide what arrives later.
  */
 export function applyMarkAllRead(
   list: ConversationList,
@@ -332,14 +334,13 @@ export function applyMarkAllRead(
     }
     return {
       ...item,
-      read_sequence: Math.max(item.read_sequence, item.latest_sequence),
       unread: 0,
       peer_wrote_last: false,
       replies_to_you: {
+        ...item.replies_to_you,
         count: 0,
         next_id: null,
         next_sequence: null,
-        reviewed_sequence: ceiling,
       },
     };
   });

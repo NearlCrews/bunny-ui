@@ -432,13 +432,15 @@ export class MessageService {
       const derived = this.derived(entry);
       const target = Math.min(derived.latest_sequence, ceiling);
       this.review(entry.id, target);
-      if (target <= entry.read_sequence) return entry;
+      if (target <= entry.read_sequence)
+        return { ...entry, replies_to_you: NO_REPLIES };
       updated += 1;
       readSequence = Math.max(readSequence, target);
       const unread = this.after(entry.id, target);
       return {
         ...entry,
         read_sequence: target,
+        replies_to_you: NO_REPLIES,
         unread,
         ...(unread === 0 ? { peer_wrote_last: false } : {}),
       };

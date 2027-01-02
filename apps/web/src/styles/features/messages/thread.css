@@ -144,11 +144,9 @@
   background: var(--color-background-raised);
   color: var(--color-text-primary);
 }
-/* At its end, the list keeps the last message clear of the replies button. */
-.messages-scroll:has(+ .messages-below .messages-replies) {
-  padding-block-end: calc(var(--size-controlTouch) + var(--space-5));
-}
+/* At its end, the list keeps the last message clear of these buttons. */
 .messages-scroll:has(+ .messages-below .messages-jumps > *) {
+  padding-block-end: calc(var(--size-controlTouch) + var(--space-5));
   scroll-padding-block-end: calc(var(--size-controlTouch) + var(--space-5));
 }
 /* On a phone or a very short window, or with open storage controls, the panel content can scroll. */

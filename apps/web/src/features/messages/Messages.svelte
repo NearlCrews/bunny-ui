@@ -241,7 +241,7 @@
   }
 
   async function markAllRead(): Promise<void> {
-    if (!canRead || !list || list.unread_total === 0 || markingAll) return;
+    if (!canRead || !list || markingAll) return;
     markingAll = true;
     error = "";
     listStatus = "";
