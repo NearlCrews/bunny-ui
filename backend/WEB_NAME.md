@@ -1,6 +1,6 @@
 # The name of the web page in Tailscale
 
-BunnyUI can have a name of its own in a private Tailscale network, `bunnyui` by default. A phone or a computer in that network then opens `https://bunnyui.TAILNET.ts.net`. The names of [virtual nodes](PUBLICATIONS.md) are separate, and work in another way.
+BunnyUI can have a name of its own in a private Tailscale network, `bunnyui` by default. A phone or a computer in that network then opens `https://bunnyui.TAILNET.ts.net`. One radio can use the same name [for the Meshtastic app](#the-port-for-the-meshtastic-app). Other [names of virtual nodes](PUBLICATIONS.md) are separate, and work in another way.
 
 ## How a name starts
 
@@ -26,12 +26,24 @@ If nobody approves the link within 30 minutes, the publisher deletes the new ide
 
 The publisher ends the encryption, and passes each request to the app through the private socket `web.sock`. See the [two ways into the app](../docs/architecture/access-model.md#transport).
 
-- It listens only on the tailnet. Nothing opens on the home network or on the public internet, also if the access rules allow Tailscale Funnel. Port 80 stays closed.
+- It listens only on the tailnet, on port 443 and, if a person asks for it, on port 4403. Nothing opens on the home network or on the public internet, also if the access rules allow Tailscale Funnel. Port 80 stays closed.
 - It answers only to the full name that Tailscale assigned. It removes every header that claims an address or an identity, and adds the address of the connection.
 - It accepts 128 connections at once, and headers of 32 KB within 10 seconds. An answer has no time limit, because the page keeps its event stream open.
 - It asks for the certificate before the name counts as ready. After a failure, it tries again after 1, 5, 15, and then every 60 minutes, because Let's Encrypt limits the number of requests. The certificate puts the whole name into the [public list of certificates](https://certificate.transparency.dev).
 
 Tailscale adds a number when another device has the name. The page works under that name too, and shows the address that Tailscale assigned.
+
+## The port for the Meshtastic app
+
+Port 4403 of the name can lead to one radio. It is off until an administrator chooses **Use bunnyui** for a connection under **Settings → Phone app**. It needs no token and no tag. The connection is a normal [publication](PUBLICATIONS.md) whose `web_account` is set, so its review, its states, and **Turn off name** work as usual.
+
+The port has no password, and the rules for `tag:bunnyui` do not apply to a device of a person. So the publisher asks Tailscale who is calling:
+
+- Only devices of the account that approved BunnyUI get through, and only if an administrator confirmed that account for this port. Other people in the tailnet reach the sign-in page, and not the radio.
+- The port stays closed if Tailscale does not answer, if the caller has a tag, or if BunnyUI itself has one. All devices with a tag count as one user.
+- After another account approves BunnyUI, the port is closed until an administrator reviews it.
+
+The keeper makes no key for such a publication, records no device, and deletes none. Deleting it closes only port 4403. Removing the name of the web page also deletes the publication. A second radio needs a name of its own, with the token and the tag.
 
 ## API
 
@@ -73,4 +85,4 @@ The identity is in `names/web` of the [publisher's state](PUBLICATIONS.md#state-
 
 ## Tests
 
-`publisher/web_test.go` tests the publisher against a fictional tailnet, with its own authority for certificates. `backend/tests/web_name` tests the decisions, the storage, and the whole path from a phone to the app. No test contacts Tailscale or Let's Encrypt.
+`publisher/web_test.go` tests the publisher against a fictional tailnet, with its own authority for certificates. `publisher/phone_test.go` does the same for port 4403, with two accounts. `backend/tests/web_name` tests the decisions, the storage, and both whole paths from a phone. No test contacts Tailscale or Let's Encrypt.

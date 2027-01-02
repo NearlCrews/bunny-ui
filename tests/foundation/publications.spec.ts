@@ -211,6 +211,72 @@ test("adds a first name after it says who can connect", async ({ page }) => {
   await expect(shown(page, "ht-ridge")).toContainText("No app has used it yet");
 });
 
+test("lets one connection use the name of the web page after it says for whom", async ({
+  page,
+}) => {
+  const account = "owner@example.com";
+  await page.route("**/api/v1/web-name", (route) =>
+    route.fulfill({
+      json: {
+        step: "ready",
+        title: "BunnyUI is ready for your other devices",
+        revision: 3,
+        label: "bunnyui",
+        paragraphs: [],
+        web_account: account,
+      },
+    }),
+  );
+  const mock = new PublicationMock([], {
+    stored: false,
+    revision: 0,
+    state: "missing",
+  });
+  await open(page, mock);
+  const use = section(page).getByRole("button", { name: "Use bunnyui" });
+  await use.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Use bunnyui for Fictional gateway?");
+  await expect(dialog).toContainText(
+    "Devices of owner@example.com can connect to port 4403 without a password. They can read the messages of Fictional gateway, send as it, and receive the channel passwords.",
+  );
+  await accessible(page);
+  await capture(dialog, "use-web-name-dialog");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(mock.requests).toEqual([]);
+  await use.click();
+  await dialog.getByRole("button", { name: "Use name" }).click();
+  await expect
+    .poll(() => mock.requests)
+    .toEqual([
+      {
+        method: "POST",
+        url: "/publications",
+        body: { virtual_node_id: node.id, web_account: account },
+      },
+    ]);
+
+  mock.names = [
+    published({ label: "bunnyui", device_id: null, web_account: account }),
+  ];
+  await page.reload();
+  const name = shown(page, "bunnyui");
+  await expect(name).toContainText("bunnyui.fictional.ts.net");
+  await expect(use).toHaveCount(0);
+  await expect(name.getByRole("link", { name: "Change name" })).toHaveAttribute(
+    "href",
+    "/settings/devices",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await accessible(page);
+  await noSidewaysScroll(page);
+  await capture(name, "web-name-390");
+  await name.getByRole("button", { name: "Delete name" }).click();
+  // The device belongs to the page, so nothing at Tailscale goes.
+  await expect(dialog).toContainText("can no longer connect");
+  await expect(dialog).not.toContainText("device");
+});
+
 test("changes a name in steps, and warns before it deletes the only proven name", async ({
   page,
 }) => {

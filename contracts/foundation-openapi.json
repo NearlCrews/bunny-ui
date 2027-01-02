@@ -9409,6 +9409,17 @@
           "wanted": {
             "title": "Wanted",
             "type": "boolean"
+          },
+          "web_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Account"
           }
         },
         "required": [
@@ -9426,10 +9437,17 @@
         "additionalProperties": false,
         "properties": {
           "label": {
-            "maxLength": 40,
-            "minLength": 1,
-            "title": "Label",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
           },
           "replaces_id": {
             "anyOf": [
@@ -9449,11 +9467,23 @@
             "minLength": 1,
             "title": "Virtual Node Id",
             "type": "string"
+          },
+          "web_account": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Account"
           }
         },
         "required": [
-          "virtual_node_id",
-          "label"
+          "virtual_node_id"
         ],
         "title": "PublicationInput",
         "type": "object"
@@ -16230,6 +16260,17 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "web_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Account"
           }
         },
         "required": [

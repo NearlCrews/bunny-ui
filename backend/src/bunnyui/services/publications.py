@@ -51,7 +51,11 @@ class PublicationService:
             )
         if "admin" not in principal.permissions:
             item = replace(
-                item, label="", device_id=None, status=replace(item.status, full_name=None)
+                item,
+                label="",
+                device_id=None,
+                web_account=None,
+                status=replace(item.status, full_name=None),
             )
         return replace(item, state=state)
 
@@ -63,22 +67,27 @@ class PublicationService:
         self,
         principal: Principal,
         virtual_node_id: str,
-        label: str,
+        label: str | None,
         replaces_id: str | None,
         request_key: str,
+        web_account: str | None = None,
     ) -> Publication:
+        """Add a name, or use the one of the web page for the account that a person confirmed."""
         require_permissions(principal, *CHANGE_PERMISSIONS, *ENABLE_PERMISSIONS)
         identifier(virtual_node_id)
         if replaces_id is not None:
             identifier(replaces_id)
+        if (label is None) == (web_account is None):
+            raise PublicationError("invalid_publication_label")
         return self._view(
             principal,
             self._repository.create(
                 virtual_node_id,
-                publication_label(label),
+                publication_label(label) if label is not None else None,
                 replaces_id,
                 actor_id(principal),
                 request_key,
+                web_account,
             ),
         )
 

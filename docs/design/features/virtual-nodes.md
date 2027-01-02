@@ -62,6 +62,7 @@ The page of a connection has one row for its name in Tailscale. The page behind 
 - **Add Tailscale name** opens a short form on its own page. A notice says who can connect, that no password protects the name, and that BunnyUI cannot read the tailnet rules. Without a working token, the form says that the name waits, and links to the page of the token.
 - **Turn off name** closes it at once and keeps the name for later, so it needs no review.
 - **Try again** appears only when a new attempt can help and a person has to decide, because it adds a device.
+- **Use bunnyui** stands beside it while the web page has a name in Tailscale that no connection uses. It asks first, and names the account whose devices can connect. For such a connection, **Change name** opens `Settings > Other devices`, because the name belongs to the page.
 - **Add a Tailscale token**, or **Replace the Tailscale token**, is the first action of a name that waits for one.
 - **Change name** adds the new name beside the old one. The page then labels them `New name` and `Old name`, and offers `Undo name change` and `Delete old name`. The review of a deletion says when no app has used the new name yet.
 - **Review radio** appears after the connection was changed to another radio. The name stays closed until then.

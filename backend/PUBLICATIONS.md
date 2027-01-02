@@ -2,7 +2,7 @@
 
 Status: M5c behavior. This guide describes implemented behavior, not a deployed service. The [Tailscale integration](../docs/architecture/tailscale-integration.md) owns the publication contract, and the M5c brief records the engineering choices and the acceptance matrix.
 
-A publication gives one [virtual node](VIRTUAL_NODES.md) a name of its own in a Tailscale network, such as `ht-ridge`. A Meshtastic app connects to the full name on port 4403 from every network that Tailscale reaches. The [name of the web page](WEB_NAME.md) is a separate one.
+A publication gives one [virtual node](VIRTUAL_NODES.md) a name of its own in a Tailscale network, such as `ht-ridge`. A Meshtastic app connects to the full name on port 4403 from every network that Tailscale reaches. One virtual node can use the [name of the web page](WEB_NAME.md#the-port-for-the-meshtastic-app) instead, without a token. The rest of this guide is about names with a device of their own.
 
 ## Processes
 
@@ -24,8 +24,8 @@ A stopped publisher changes nothing for local ports, collection, rules, or messa
 | Request | Permission | Effect |
 | --- | --- | --- |
 | `GET /api/v1/publications` | `observe:read` | The states. Names, addresses, and device IDs are empty without `admin` |
-| `POST /api/v1/publications` | `admin`, `radio:command`, `messages:read`, and `messages:send` | Adds a name to a virtual node that is on. With `replaces_id`, it is the second name of a name change |
-| `PUT /api/v1/publications/{id}` | `admin` and `radio:command`, and to turn on also `messages:read` and `messages:send` | Turns the name on or off, tries again, or accepts the present radio with `accept_binding` |
+| `POST /api/v1/publications` | `admin`, `radio:command`, `messages:read`, and `messages:send` | Adds a name to a virtual node that is on. With `replaces_id`, it is the second name of a name change. With `web_account` and no `label`, it uses the name of the web page for that account |
+| `PUT /api/v1/publications/{id}` | `admin` and `radio:command`, and to turn on also `messages:read` and `messages:send` | Turns the name on or off, tries again, or accepts the present radio and account with `accept_binding` |
 | `DELETE /api/v1/publications/{id}?revision=` | `admin` and `radio:command` | Starts the deletion. The list shows the name until its apps and its device are gone |
 | `GET`, `PUT`, and `DELETE /api/v1/integrations/tailscale` | `admin` | Whether a token is stored, its state, and its expiry date. The token itself is never returned |
 
@@ -41,7 +41,7 @@ Every change has an idempotency key, a revision, and an audit record.
 | `connecting` | The device connects, or waits for an approval in Tailscale | It ends by itself, or with the approval |
 | `name_conflict` | Another device has the name, so Tailscale added a number | Another name, or a new name for the device in Tailscale. The port stays closed until then |
 | `port_closed` | The virtual node is off, or the session service does not listen | The virtual node turns on |
-| `binding_changed` | The virtual node now leads to another radio or remote node | An administrator reviews the radio |
+| `binding_changed` | The virtual node now leads to another radio or remote node, or another account approved the name of the web page | An administrator reviews it |
 | `expired`, `removed` | Tailscale ended the device | A person tries again. BunnyUI then deletes what is left of the old device and adds a new one, with a new address and the same name |
 | `tag_refused` | The access rules do not define `tag:bunnyui` | A change of the rules, and then a person who tries again |
 | `unavailable` | The publisher does not run, or does not answer | The publisher starts |

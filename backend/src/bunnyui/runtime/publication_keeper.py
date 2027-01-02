@@ -45,6 +45,8 @@ RESTART_SECONDS = 5.0
 SILENCE_SECONDS = 20.0
 CHECK_PERIOD = timedelta(hours=6)
 RECHECK_PERIOD = timedelta(minutes=1)
+# Why the port is closed while the publication uses the name of the web page.
+WEB_NAME_CODES = frozenset({"web_name_not_connected", "other_account", "tagged"})
 # What the publisher can say about one name. Anything else is a version that differs.
 STATES = frozenset({"off", "waiting_for_key", "connecting", "connected", "expired", "removed"})
 
@@ -104,6 +106,8 @@ class Keeper:
         self._reports: dict[str, NameReport] = {}
         self._told: object = None
         self._plan: PublicationPlan = PublicationPlan("", ())
+        # Whether the name of the web page is there, which one of the publications can use.
+        self._web_open = False
         self._access: SealedAccessKey = SealedAccessKey(0, "missing")
         # The revision for which the publisher handled a key or Tailscale refused an attempt.
         self._keyed: dict[str, int] = {}
@@ -180,6 +184,7 @@ class Keeper:
             self._tag_refused.clear()
         self._plan, self._access = plan, access
         web = await self._web.plan(plan.epoch) if self._web is not None else None
+        self._web_open = web is not None and web["state"] == "open"
         self._tell(web)
         await self._record_devices()
         if idle:
@@ -192,12 +197,21 @@ class Keeper:
         names: list[dict[str, object]] = [
             {"id": item.id, "revision": item.revision, "label": item.label, "state": _wanted(item)}
             for item in self._plan.publications
+            if item.web_account is None
         ]
         message: dict[str, object] = {"epoch": self._plan.epoch, "names": names}
         if web is not None:
-            message["web"] = web
+            message["web"] = web | self._phone_port()
         if message != self._told and self._send({"plan": message}):
             self._told = message
+
+    def _phone_port(self) -> dict[str, object]:
+        """Say which radio apps reach through the name of the web page. It needs no key."""
+        items = [item for item in self._plan.publications if item.web_account is not None]
+        for item in sorted(items, key=lambda item: item.retiring_since is not None):
+            port = {"id": item.id, "revision": item.revision, "account": item.web_account}
+            return {"phone": port | {"state": _wanted(item)}}
+        return {}
 
     async def _record_devices(self) -> None:
         for item in self._plan.publications:
@@ -292,7 +306,8 @@ class Keeper:
         """
         report = self._reports.get(item.id)
         return (
-            _wanted(item) == "open"
+            item.web_account is None
+            and _wanted(item) == "open"
             and report is not None
             and report.needs_key
             and report.revision == item.revision
@@ -330,12 +345,20 @@ class Keeper:
 
     def _drained(self, item: Publication) -> bool:
         assert item.retiring_since is not None
+        if item.web_account is not None and not self._web_open:
+            return True
         report = self._reports.get(item.id)
         if report is not None and report.revision == item.revision and report.drained:
             return True
         return self._clock() - item.retiring_since >= DRAIN_PERIOD
 
     async def _finish(self, item: Publication) -> None:
+        if item.web_account is not None:
+            # Its device belongs to the web page and to a person, so nothing at Tailscale goes.
+            await asyncio.to_thread(
+                self._runtime.finish, item.id, "port_closed", self._plan.epoch, None
+            )
+            return
         # A device can have joined, and been recorded, since the step read its plan.
         plan = await asyncio.to_thread(self._runtime.plan)
         device_id = next((one.device_id for one in plan.publications if one.id == item.id), None)
@@ -379,6 +402,9 @@ class Keeper:
         report = self._reports.get(item.id)
         if report is None or report.revision != item.revision:
             return TailnetReport("connecting")
+        if report.code in WEB_NAME_CODES:
+            # The page of the web name says why, and the other states say the rest.
+            return TailnetReport("connecting", full_name=report.full_name)
         described = TailnetReport(report.state, report.code, report.full_name, report.listening)
         if not report.needs_key or _wanted(item) != "open":
             return described

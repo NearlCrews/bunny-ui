@@ -18,7 +18,12 @@ This is for the Meshtastic app itself. To open BunnyUI in the browser of your ph
 
 In **Settings → Phone app**, choose a connected Meshtastic radio and review where the phone can connect from. The connection settings show whether apps can send and how many can connect. Confirm **Turn on for my phone** when you're ready. Enter the address shown for that connection in the Meshtastic app as a TCP connection.
 
-The Docker installation opens no port for phones on your network, so connect them over Tailscale. First, prepare [Tailscale access](../../deploy/README.md#names-in-tailscale). New Docker installations include the publisher. Older installations can enable it during an upgrade. In **Add Tailscale name**, enter a short device name such as `roof`. After the name says **Published**, copy the full MagicDNS address into the Meshtastic app and use port 4403. The **Connected apps** section on a connection's page shows whether the phone reached BunnyUI.
+The Docker installation opens no port for phones on your network, so connect them over Tailscale. There are two ways:
+
+- **For your own devices.** First give BunnyUI [its address in Tailscale](quick-start.md#open-bunnyui-on-your-phone). Then open **Tailscale name** on the page of the connection, and choose **Use bunnyui**. Only devices of the Tailscale account that approved BunnyUI can connect, and only one radio can use this name.
+- **For several radios or other people.** Each radio gets a name of its own, which needs a Tailscale token. First, prepare [Tailscale access](../../deploy/README.md#names-in-tailscale). In **Add Tailscale name**, enter a short device name such as `roof`.
+
+After the name says **Published**, copy the full address into the Meshtastic app and use port 4403. The **Connected apps** section on a connection's page shows whether the phone reached BunnyUI.
 
 ## When a connection goes quiet
 

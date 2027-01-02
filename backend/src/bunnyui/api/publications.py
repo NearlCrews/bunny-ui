@@ -15,7 +15,9 @@ from pydantic import Field, SecretStr
 
 class PublicationInput(Input):
     virtual_node_id: Annotated[str, Field(min_length=1, max_length=80)]
-    label: Annotated[str, Field(min_length=1, max_length=MAX_LABEL)]
+    label: Annotated[str | None, Field(min_length=1, max_length=MAX_LABEL)] = None
+    # Instead of a label: use the name of the web page, for the devices of this account.
+    web_account: Annotated[str | None, Field(min_length=1, max_length=255)] = None
     replaces_id: Annotated[str | None, Field(min_length=1, max_length=36)] = None
 
 
@@ -77,6 +79,7 @@ def router(context: Context) -> APIRouter:
             value.label,
             value.replaces_id,
             idempotency_key(request),
+            value.web_account,
         )
 
     @routes.put(

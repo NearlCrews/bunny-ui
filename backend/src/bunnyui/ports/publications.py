@@ -19,10 +19,11 @@ class PublicationRepository(Protocol):
     def create(
         self,
         virtual_node_id: str,
-        label: str,
+        label: str | None,
         replaces_id: str | None,
         actor: str,
         request_key: str,
+        web_account: str | None = None,
     ) -> Publication: ...
 
     def save(

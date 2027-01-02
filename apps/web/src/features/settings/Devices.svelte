@@ -145,7 +145,7 @@
 <ConfirmDialog
   open={asking}
   title={`Remove ${stored} from Tailscale?`}
-  description="The address stops working on every device. BunnyUI still opens on its own computer. Then delete the old entry under Machines at Tailscale."
+  description="Your devices and the Meshtastic app lose the address. BunnyUI still opens on its own computer. Also delete the old entry under Machines at Tailscale."
   action="Remove"
   pending={working}
   onconfirm={remove}

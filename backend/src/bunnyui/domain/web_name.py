@@ -115,6 +115,8 @@ class WebName:
     command: str | None = None
     # The whole address, which also works when it has another name than the one asked for.
     address: str | None = None
+    # The Tailscale account whose devices can also use a radio through a name that works.
+    web_account: str | None = None
     # The sign-in has ended or ends soon, which the person should see on other pages too.
     notice: bool = False
     # Tailscale has no device of this name yet, so the person can cancel without a question.
@@ -239,6 +241,7 @@ def describe(stored: StoredWebName | None, now: datetime, command: str | None) -
         shown(Step.READY, title, ON_YOUR_PHONE, *_facts(name, label, report)),
         link=WebNameLink("Open machines at Tailscale", MACHINES) if expires is not None else None,
         address=f"https://{name}",
+        web_account=report.account,
         notice=soon,
     )
 

@@ -12,18 +12,26 @@
     publicationsApi,
   } from "../../shared/publications-api";
   import type { VirtualNode } from "../../shared/virtual-nodes-api";
+  import type { WebName } from "../../shared/web-name-api";
   import Advanced from "../../ui/Advanced.svelte";
+  import Button from "../../ui/Button.svelte";
   import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
   import FactGrid from "../../ui/FactGrid.svelte";
   import LinkButton from "../../ui/LinkButton.svelte";
   import PublishedName, { type NameAction } from "./PublishedName.svelte";
-  import { nameChange, nameFacts, tokenUsable } from "./publications";
+  import {
+    nameChange,
+    nameFacts,
+    nameReach,
+    tokenUsable,
+  } from "./publications";
   import { PHONE_HOME } from "./virtual-nodes";
 
   const TOKEN = `${PHONE_HOME}/token`;
 
   let {
     node,
+    webName,
     names,
     token,
     radio,
@@ -36,6 +44,7 @@
     onnavigate,
   }: {
     node: VirtualNode;
+    webName: WebName | null;
     names: readonly Publication[];
     /** Null without the permission to know about it. */
     token: AccessKey | null;
@@ -69,9 +78,9 @@
   let error = $state("");
   let status = $state("");
   let working = $state(false);
-  let asked = $state.raw<{ action: NameAction; name: Publication } | null>(
-    null,
-  );
+  /** A name, or the one of the web page that no connection uses yet. */
+  type Named = Pick<Publication, "web_account"> & Partial<Publication>;
+  let asked = $state.raw<{ action: NameAction; name: Named } | null>(null);
 
   /** Run one change, and say what became of it. */
   async function run(
@@ -97,7 +106,7 @@
     }
   }
 
-  function choose(name: Publication, action: NameAction): void {
+  function choose(name: Named, action: NameAction): void {
     error = status = "";
     asked = { action, name };
     if (!dialog) void act();
@@ -106,19 +115,24 @@
   async function act(): Promise<void> {
     if (!asked) return;
     const { action, name } = asked;
-    const { id, revision, label: text } = name;
+    const { id, revision, label: text, web_account } = name as Publication;
     const removing = action === "delete" || action === "undo";
     const wanted = action !== "off";
     const accepted = await run(
-      [action, id, revision],
+      [action, id, revision, web_account],
       (key) =>
         removing
           ? publicationsApi.remove(id, revision, unproven, key)
-          : publicationsApi.save(
-              id,
-              { revision, wanted, accept_binding: action === "review" },
-              key,
-            ),
+          : action === "add"
+            ? publicationsApi.create(
+                { virtual_node_id: node.id, web_account },
+                key,
+              )
+            : publicationsApi.save(
+                id,
+                { revision, wanted, accept_binding: action === "review" },
+                key,
+              ),
       removing
         ? `BunnyUI is deleting ${text}.`
         : wanted
@@ -139,9 +153,12 @@
   const dialog = $derived.by(() => {
     if (!asked) return null;
     const { action, name } = asked;
-    const device = tokenUsable(token)
-      ? "BunnyUI also deletes its device in Tailscale."
-      : "BunnyUI has no working Tailscale token, so the device stays in Tailscale. Delete it there too.";
+    const account = name.web_account;
+    const device = account
+      ? ""
+      : tokenUsable(token)
+        ? "BunnyUI also deletes its device in Tailscale."
+        : "BunnyUI has no working Tailscale token, so the device stays in Tailscale. Delete it there too.";
     if (action === "delete")
       return {
         title: `Delete ${name.label}?`,
@@ -160,14 +177,15 @@
         action: "Undo name change",
         variant: "danger" as const,
       };
-    if (action === "review")
+    if (action === "review" || action === "add")
       return {
         title: `Use ${name.label} for ${radio}?`,
-        description: `Apps that use this name then reach ${
+        description: `${account ? `Devices of ${account}` : "Apps that use this name"} ${nameReach(
           node.settings.target_node_id
             ? `${node.settings.target_node_id} through ${radio}`
-            : radio
-        }, not the radio that it led to before. They can read its messages${sends ? " and send as it" : ""}.`,
+            : radio,
+          sends,
+        )}`,
         action: "Use name",
         variant: "primary" as const,
       };
@@ -217,6 +235,11 @@
       >
         Add Tailscale name
       </LinkButton>
+      {#if webName?.web_account && !names.some((name) => name.web_account)}
+        <Button disabled={!canEnable} onclick={() => choose(webName, "add")}>
+          Use {webName.label}
+        </Button>
+      {/if}
     </div>{/if}
 {/if}
 {#if shownNames.length}

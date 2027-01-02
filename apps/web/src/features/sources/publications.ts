@@ -49,7 +49,7 @@ export function nameProblem(name: Publication, virtualNodeOn: boolean): string {
     case "name_conflict":
       return `Tailscale gave this device the name ${fullName ?? "of its choice"}, because another device already has ${name.label}. Apps cannot connect. Delete this name and choose another, or free the name in Tailscale and rename this device there.`;
     case "binding_changed":
-      return "This connection now leads to another radio, so apps cannot connect. Review the radio before you use this name for it.";
+      return "This name now leads to another radio or Tailscale account, so apps cannot connect. Review it.";
     case "port_closed":
       return virtualNodeOn
         ? "Tailscale is connected, but the port does not accept apps yet. Check that the connectors service is running."
@@ -150,6 +150,10 @@ export function nameFacts(name: Publication): Fact[] {
     facts.push(["Last report", dateTime(seen)]);
   return facts;
 }
+
+/** What a name opens to everybody who can use it. */
+export const nameReach = (radio: string, sends: boolean): string =>
+  `can connect to port ${NAME_PORT} without a password. They can read the messages of ${radio}${sends ? ", send as it," : ""} and receive the channel passwords.`;
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 export const labelError = (value: string): string =>

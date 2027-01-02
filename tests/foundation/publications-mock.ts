@@ -136,7 +136,8 @@ export class PublicationMock {
     if (method === "POST") {
       const added = published({
         id: "second",
-        label: body?.label as string,
+        label: (body?.label as string | undefined) ?? "bunnyui",
+        web_account: body?.web_account as string | undefined,
         replaces_id: body?.replaces_id as string | null,
         ...starting,
       });

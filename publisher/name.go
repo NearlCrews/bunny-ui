@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -192,7 +193,7 @@ func (n *name) begin(wanted wantedName, key string) (nameReport, bool) {
 	case time.Now().Before(n.startAfter):
 		return nameReport{State: stateConnecting, Code: "start_failed"}, true
 	}
-	device, err := startDevice(n.id, n.deviceDir(), wanted.Label, key, []string{appTag}, n.options, n.poke)
+	device, err := startDevice(n.deviceDir(), wanted.Label, key, []string{appTag}, n.options, n.poke)
 	if err != nil {
 		if key != "" {
 			return n.failed(wanted, "start_failed"), true
@@ -268,7 +269,7 @@ func (n *name) serve(wanted wantedName, online bool) nameReport {
 	label, _, _ := strings.Cut(report.FullName, ".")
 	if label != wanted.Label || wanted.State != wantOpen {
 		n.device.unlisten()
-	} else if err := n.device.listen(n.poke); err != nil {
+	} else if err := n.device.listen(n.poke, func(net.Conn) string { return n.id }); err != nil {
 		report.Code = "listen_failed"
 	}
 	report.Listening = n.device.listener != nil

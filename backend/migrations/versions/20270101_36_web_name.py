@@ -1,4 +1,4 @@
-"""Keep the name of the web page on the tailnet, and what is reported about it."""
+"""Keep the name of the web page on the tailnet, and the radio that apps reach through it."""
 
 import sqlalchemy as sa
 from alembic import op
@@ -34,8 +34,12 @@ def upgrade() -> None:
         sa.Column("report", JSONB(), nullable=False),
         sa.Column("reported_at", sa.DateTime(timezone=True), nullable=False),
     )
+    op.add_column("publication", sa.Column("web_account", sa.String(255)))
 
 
 def downgrade() -> None:
+    # Without the column, such a row would ask for a device of its own.
+    op.execute("DELETE FROM publication WHERE web_account IS NOT NULL")
+    op.drop_column("publication", "web_account")
     op.drop_table("web_name_status")
     op.drop_table("web_name")

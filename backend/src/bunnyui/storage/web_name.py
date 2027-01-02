@@ -13,12 +13,14 @@ from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.publication_tables import PublicationRow
 from bunnyui.storage.publications import KEEPER, PUBLICATION_LOCK
 from bunnyui.storage.web_name_tables import WebNameRow, WebNameStatusRow
-from sqlalchemy import select
+from sqlalchemy import and_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 TARGET = "web"
 _MOMENTS = ("expires_at", "retry_at")
+# The publication that leads apps to a radio through this name.
+_PHONE_PORT = (PublicationRow.web_account.is_not(None), PublicationRow.retiring_since.is_(None))
 
 
 def _stored(report: WebNameReport) -> dict[str, Any]:
@@ -86,6 +88,11 @@ class PostgresWebNameRepository:
                 row.sign_in_revision, row.sign_in_at = row.revision, now
                 row.sign_in_epoch = str(state.epoch)
             session.flush()
+            session.execute(
+                update(PublicationRow)
+                .where(*_PHONE_PORT, PublicationRow.label != label)
+                .values(label=label, revision=PublicationRow.revision + 1)
+            )
             _forget(session, "waiting_for_approval" if sign_in else "connecting", now)
             return TARGET, "sign_in" if sign_in else "renamed" if renamed else "saved"
 
@@ -100,6 +107,12 @@ class PostgresWebNameRepository:
             if row is None:
                 raise WebNameError("revision_conflict")
             row.removing_since, row.revision = now, row.revision + 1
+            # The port of the apps goes with the name.
+            session.execute(
+                update(PublicationRow)
+                .where(*_PHONE_PORT)
+                .values(retiring_since=now, revision=PublicationRow.revision + 1, updated_at=now)
+            )
             _forget(session, "connecting", now)
             return TARGET, "removing"
 
@@ -179,5 +192,5 @@ def _locked(session: Session, revision: int) -> WebNameRow | None:
 
 
 def _label_used(session: Session, label: str) -> bool:
-    used = select(PublicationRow.id).where(PublicationRow.label == label)
+    used = select(PublicationRow.id).where(PublicationRow.label == label, ~and_(*_PHONE_PORT))
     return session.scalar(used) is not None

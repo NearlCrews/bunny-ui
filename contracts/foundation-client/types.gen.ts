@@ -5195,6 +5195,10 @@ export type Publication = {
      * Wanted
      */
     wanted: boolean;
+    /**
+     * Web Account
+     */
+    web_account?: string | null;
 };
 
 /**
@@ -5204,7 +5208,7 @@ export type PublicationInput = {
     /**
      * Label
      */
-    label: string;
+    label?: string | null;
     /**
      * Replaces Id
      */
@@ -5213,6 +5217,10 @@ export type PublicationInput = {
      * Virtual Node Id
      */
     virtual_node_id: string;
+    /**
+     * Web Account
+     */
+    web_account?: string | null;
 };
 
 /**
@@ -8905,6 +8913,10 @@ export type WebName = {
      * Title
      */
     title: string;
+    /**
+     * Web Account
+     */
+    web_account?: string | null;
 };
 
 /**

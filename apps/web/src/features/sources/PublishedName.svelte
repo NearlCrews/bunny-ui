@@ -13,7 +13,7 @@
   } from "./publications";
 
   export type NameAction =
-    "on" | "off" | "retry" | "review" | "delete" | "undo";
+    "on" | "off" | "retry" | "review" | "delete" | "undo" | "add";
 
   let {
     name,
@@ -128,7 +128,7 @@
         </Button>
       {/if}
       {#if role === "only"}<LinkButton
-          href={changeHref}
+          href={name.web_account ? "/settings/devices" : changeHref}
           disabled={disabled || !canEnable}
           describedby={permissionHintId}
           {onnavigate}

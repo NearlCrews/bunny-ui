@@ -19,6 +19,7 @@
   import { createAdminAccess } from "./admin-access.svelte";
   import { createPhoneData } from "./phone-data.svelte";
   import PublicationForm from "./PublicationForm.svelte";
+  import type { WebName } from "../../shared/web-name-api";
   import PublicationSection from "./PublicationSection.svelte";
   import { tokenAction, tokenProblem, tokenStateLabel } from "./publications";
   import TailscaleToken from "./TailscaleToken.svelte";
@@ -50,6 +51,7 @@
 
   let {
     page,
+    webName,
     title,
     snapshot,
     permissions,
@@ -61,6 +63,8 @@
   }: {
     /** What follows the address of the phone app: a page, or the ID of a connection and its page. */
     page: string;
+    /** The name of the web page, which one connection can use. */
+    webName: WebName | null;
     title: string;
     snapshot: Snapshot | null;
     permissions: readonly string[];
@@ -470,6 +474,7 @@
     {@render permissionHint()}
     <PublicationSection
       {node}
+      {webName}
       names={data.names}
       token={data.token}
       {radio}

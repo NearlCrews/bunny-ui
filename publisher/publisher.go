@@ -166,6 +166,9 @@ func (p *publisher) reports() reports {
 			all.Names = append(all.Names, report)
 		}
 	}
+	if report, known := p.web.phone.current(); known {
+		all.Names = append(all.Names, report)
+	}
 	return all
 }
 

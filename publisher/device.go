@@ -28,7 +28,6 @@ const (
 
 // device is one running Tailscale device, and the connections that apps made to it.
 type device struct {
-	id        string
 	appsPath  string
 	server    *tsnet.Server
 	client    *local.Client
@@ -48,7 +47,7 @@ type device struct {
 	running  sync.WaitGroup
 }
 
-func startDevice(id, dir, label, key string, tags []string, options options, wake func()) (*device, error) {
+func startDevice(dir, label, key string, tags []string, options options, wake func()) (*device, error) {
 	quiet := func(string, ...any) {}
 	server := &tsnet.Server{
 		Dir:           dir,
@@ -70,7 +69,7 @@ func startDevice(id, dir, label, key string, tags []string, options options, wak
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	d := &device{
-		id: id, appsPath: options.appsPath, server: server, client: client, startedAt: time.Now(),
+		appsPath: options.appsPath, server: server, client: client, startedAt: time.Now(),
 		withKey: key != "", ctx: ctx, cancel: cancel, relays: map[net.Conn]bool{},
 	}
 	d.running.Go(func() { d.watch(ctx, wake) })
@@ -109,7 +108,9 @@ func expired(status *ipnstate.Status) bool {
 	return status.Self != nil && status.Self.KeyExpiry != nil && status.Self.KeyExpiry.Before(time.Now())
 }
 
-func (d *device) listen(wake func()) error {
+// listen takes connections of apps. admit names the publication that one belongs to, or nothing
+// to refuse it.
+func (d *device) listen(wake func(), admit func(app net.Conn) string) error {
 	if d.listener != nil {
 		return nil
 	}
@@ -129,7 +130,10 @@ func (d *device) listen(wake func()) error {
 				continue
 			}
 			d.running.Go(func() {
-				d.relay(app)
+				if id := admit(app); id != "" {
+					d.relay(id, app)
+				}
+				app.Close()
 				d.remove(app)
 				wake()
 			})
@@ -169,9 +173,8 @@ func (d *device) connected() int {
 }
 
 // relay passes one app to the session service, which alone reads what the app sends.
-func (d *device) relay(app net.Conn) {
-	defer app.Close()
-	header, err := proxyHeader(d.id, app.RemoteAddr(), app.LocalAddr())
+func (d *device) relay(id string, app net.Conn) {
+	header, err := proxyHeader(id, app.RemoteAddr(), app.LocalAddr())
 	if err != nil {
 		return
 	}
@@ -205,16 +208,22 @@ func (d *device) signOut() {
 	d.client.Logout(ctx)
 }
 
+// drop ends the connections of apps.
+func (d *device) drop() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for app := range d.relays {
+		app.Close()
+	}
+	return len(d.relays) > 0
+}
+
 func (d *device) close() {
 	d.unlisten()
 	d.mu.Lock()
 	d.closed = true
-	some := len(d.relays) > 0
-	for app := range d.relays {
-		app.Close()
-	}
 	d.mu.Unlock()
-	if some {
+	if d.drop() {
 		time.Sleep(farewell)
 	}
 	d.cancel()

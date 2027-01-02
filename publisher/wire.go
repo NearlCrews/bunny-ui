@@ -29,6 +29,13 @@ const (
 	stateRemoved    = "removed"
 )
 
+// Why the port of the apps stays closed on the name of the web page.
+const (
+	phoneNotConnected = "web_name_not_connected"
+	phoneOther        = "other_account"
+	phoneTagged       = "tagged"
+)
+
 // What this program observes about the name of the web page, besides off and connecting.
 const (
 	stateSignIn        = "sign_in"
@@ -60,6 +67,16 @@ type wantedWeb struct {
 	Label    string `json:"label"`
 	State    string `json:"state"`
 	SignIn   int64  `json:"sign_in"`
+	// Phone is the one radio that apps reach through this name.
+	Phone *wantedPhone `json:"phone,omitempty"`
+}
+
+// wantedPhone opens the port of the apps for one account, which a person confirmed.
+type wantedPhone struct {
+	ID       string `json:"id"`
+	Revision int64  `json:"revision"`
+	State    string `json:"state"`
+	Account  string `json:"account"`
 }
 
 type plan struct {
@@ -137,16 +154,23 @@ func readMessage(line []byte) (message, error) {
 			return message{}, errMessage
 		}
 		seen := map[string]bool{}
+		follows := func(id, state string, revision int64) bool {
+			known := state == wantOpen || state == wantClosed || state == wantRetire
+			good := known && id != webID && validID.MatchString(id) && revision >= 1 && !seen[id]
+			seen[id] = true
+			return good
+		}
 		for _, name := range got.Plan.Names {
-			known := name.State == wantOpen || name.State == wantClosed || name.State == wantRetire
-			if name.ID == webID || !validID.MatchString(name.ID) || !validLabel.MatchString(name.Label) || name.Revision < 1 || !known || seen[name.ID] {
+			if !follows(name.ID, name.State, name.Revision) || !validLabel.MatchString(name.Label) {
 				return message{}, errMessage
 			}
-			seen[name.ID] = true
 		}
 		if web := got.Plan.Web; web != nil {
 			known := web.State == wantOpen || web.State == wantRetire
 			if !validLabel.MatchString(web.Label) || web.Revision < 1 || web.SignIn < 0 || !known {
+				return message{}, errMessage
+			}
+			if phone := web.Phone; phone != nil && (!follows(phone.ID, phone.State, phone.Revision) || phone.Account == "") {
 				return message{}, errMessage
 			}
 		}

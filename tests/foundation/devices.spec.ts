@@ -242,7 +242,9 @@ test("the removal says what ends, and asks first", async ({ page }) => {
   await remove.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Remove bunnyui from Tailscale?");
-  await expect(dialog).toContainText("stops working on every device");
+  await expect(dialog).toContainText(
+    "Your devices and the Meshtastic app lose the address.",
+  );
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(remove).toBeFocused();
   expect(writes).toEqual([]);

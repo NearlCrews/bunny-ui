@@ -52,6 +52,7 @@ Every operation in the OpenAPI document declares its permission. A test fails on
 - There are two ways into the app, and the app tells them apart by the socket that a request arrives on. Neither way accepts the host or origin of the other one.
   - The TCP port accepts only the configured public origin.
   - The private socket `web.sock` accepts only a name of a tailnet, `NAME.TAILNET.ts.net`, over HTTPS. Only the publisher can connect to it. The publisher ends the encryption, refuses every other name, and replaces forwarded addresses with the one that Tailscale reports. The socket is optional, and the TCP port works without it.
+  - Port 4403 of the same name can lead to one radio. It has no password, so it accepts only devices of the [one Tailscale account](../../backend/WEB_NAME.md#the-port-for-the-meshtastic-app) that an administrator confirmed.
 - The app rejects a request whose `Host` is not allowed, which blocks DNS rebinding.
   Forwarded headers are disabled by default. `BUNNY_UI_TRUSTED_PROXY_IPS` accepts
   a bounded explicit IP/CIDR allowlist for a configured proxy; wildcard trust and

@@ -43,6 +43,9 @@ const (
 	linkStart = "https://login.tailscale.com/a/"
 	// A sign-in of a person lasts this long, unless the person turns that off.
 	signInPeriod = 180 * 24 * time.Hour
+	// Every device belongs to this person, except a phone with the name of the other one.
+	owner    = "owner"
+	Stranger = "stranger"
 )
 
 // Tailnet is one fictional tailnet. Every method may be called from any goroutine.
@@ -61,9 +64,13 @@ type Tailnet struct {
 	made     int
 	refusals map[string]bool           // what Refuse lists
 	links    map[string]chan struct{}  // closed once a person approved it
+	strange  map[string]bool           // a link that the other person approved
 	owned    map[key.NodePublic]string // a device of a person, and the name that it asked for
 	fresh    map[key.NodePublic]bool   // approved, and not seen since
 	machines map[key.NodePublic]bool   // waits for an administrator
+	person   map[key.NodePublic]string // whose device it is, if not the owner's
+	settled  map[key.NodePublic]bool   // has the user of its person
+	users    map[string]tailcfg.UserID
 	issuer   *issuer
 	phones   map[string]*tsnet.Server
 	dir      string
@@ -121,20 +128,21 @@ func Start(address string) (*Tailnet, error) {
 		cleanup: &noTest{}, keys: map[string]bool{}, labels: map[key.NodePublic]string{},
 		removed: map[key.NodePublic]bool{}, reserved: map[string]bool{},
 		refusals: map[string]bool{}, phones: map[string]*tsnet.Server{}, dir: dir,
-		links: map[string]chan struct{}{}, owned: map[key.NodePublic]string{},
+		links: map[string]chan struct{}{}, strange: map[string]bool{}, owned: map[key.NodePublic]string{},
 		fresh: map[key.NodePublic]bool{}, machines: map[key.NodePublic]bool{},
+		person: map[key.NodePublic]string{}, settled: map[key.NodePublic]bool{},
+		users: map[string]tailcfg.UserID{},
 	}
 	if t.issuer, err = newIssuer(); err != nil {
 		return nil, err
 	}
 	t.control = &testcontrol.Server{
-		Logf:             quiet,
-		DERPMap:          integration.RunDERPAndSTUN(t.cleanup, quiet, host),
-		DNSConfig:        &tailcfg.DNSConfig{Proxied: true},
-		MagicDNSDomain:   Domain,
-		AllNodesSameUser: true,
-		TagOwners:        map[string][]string{Tag: {Tag}},
-		ExplicitBaseURL:  "http://" + listener.Addr().String(),
+		Logf:            quiet,
+		DERPMap:         integration.RunDERPAndSTUN(t.cleanup, quiet, host),
+		DNSConfig:       &tailcfg.DNSConfig{Proxied: true},
+		MagicDNSDomain:  Domain,
+		TagOwners:       map[string][]string{Tag: {Tag}},
+		ExplicitBaseURL: "http://" + listener.Addr().String(),
 	}
 	t.control.MaybeRejectRequest = t.inspect
 	mux := http.NewServeMux()
@@ -191,6 +199,7 @@ func (t *Tailnet) inspect(r *http.Request) (int, string, string) {
 			// A device that was removed learns it from this status.
 			return http.StatusNotFound, "", "node not found"
 		}
+		t.settleLocked(request.NodeKey)
 		if _, owned := t.owned[request.NodeKey]; owned && request.Hostinfo != nil {
 			t.seenLocked(r, &request)
 		}
@@ -202,6 +211,23 @@ func (t *Tailnet) inspect(r *http.Request) (int, string, string) {
 		return t.registerLocked(r, &request)
 	}
 	return 0, "", ""
+}
+
+// settleLocked gives a new device to its person. The control server makes a user for each
+// device, and the first one of a person stands for that person.
+func (t *Tailnet) settleLocked(device key.NodePublic) {
+	node := t.control.Node(device)
+	if node == nil || t.settled[device] {
+		return
+	}
+	t.settled[device] = true
+	person := cmp.Or(t.person[device], owner)
+	if user, known := t.users[person]; known {
+		node.User = user
+		t.control.UpdateNode(node)
+	} else {
+		t.users[person] = node.User
+	}
 }
 
 func (t *Tailnet) registerLocked(r *http.Request, request *tailcfg.RegisterRequest) (int, string, string) {
@@ -239,6 +265,9 @@ func (t *Tailnet) registerLocked(r *http.Request, request *tailcfg.RegisterReque
 	t.keys[request.Auth.AuthKey] = false
 	label := t.freeLocked(request.Hostinfo.Hostname)
 	t.labels[request.NodeKey] = label
+	if label == Stranger {
+		t.person[request.NodeKey] = Stranger
+	}
 	delete(t.removed, request.NodeKey)
 	request.Hostinfo.Hostname = label
 	pass(r, request)
@@ -267,6 +296,9 @@ func (t *Tailnet) approvedLocked(r *http.Request, request *tailcfg.RegisterReque
 	}
 	t.labels[request.NodeKey], t.owned[request.NodeKey] = label, wanted
 	t.fresh[request.NodeKey] = true
+	if t.strange[request.Followup] {
+		t.person[request.NodeKey] = Stranger
+	}
 	delete(t.removed, request.NodeKey)
 	t.machines[request.NodeKey] = t.refusals["approval"] && !again
 	if again {
@@ -323,6 +355,28 @@ func (t *Tailnet) Approve(link string) bool {
 		close(approved)
 		return true
 	}
+}
+
+// ApproveAsStranger is the other person who does the same. That person needs a phone first.
+func (t *Tailnet) ApproveAsStranger(link string) bool {
+	t.mu.Lock()
+	t.strange[link] = true
+	t.mu.Unlock()
+	return t.Approve(link)
+}
+
+// Retag gives a device or a phone a tag, or takes it away, as an administrator can.
+func (t *Tailnet) Retag(label string, tags ...string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, node := range t.control.AllNodes() {
+		if t.labels[node.Key] == label && !t.removed[node.Key] {
+			node.Tags = tags
+			t.control.UpdateNode(node)
+			return true
+		}
+	}
+	return false
 }
 
 // Accept is an administrator who approves the device itself.

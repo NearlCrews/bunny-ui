@@ -31,7 +31,7 @@ from bunnyui.storage.publication_tables import (
 )
 from bunnyui.storage.source_tables import SourceConfigurationRow
 from bunnyui.storage.virtual_node_tables import VirtualNodeRow
-from bunnyui.storage.web_name_tables import WebNameRow
+from bunnyui.storage.web_name_tables import WebNameRow, WebNameStatusRow
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, undefer
@@ -68,6 +68,16 @@ def _bind(row: PublicationRow, binding: Binding) -> None:
     row.target_node_id = binding.target_node_id
 
 
+def _web_account(session: Session) -> str | None:
+    """Return who approved the name of the web page, as far as the publisher knows at present."""
+    status = session.get(WebNameStatusRow, 1)
+    return status.report.get("account") if status is not None else None
+
+
+def _account_changed(row: PublicationRow, account: str | None) -> bool:
+    return row.web_account is not None and account not in {None, row.web_account}
+
+
 def _status(row: PublicationStatusRow | None, served: bool) -> PublicationStatus:
     if row is None or row.tailnet is None or row.tailnet_at is None:
         return PublicationStatus()
@@ -87,8 +97,13 @@ def _status(row: PublicationStatusRow | None, served: bool) -> PublicationStatus
 
 
 def _view(
-    row: PublicationRow, status: PublicationStatusRow | None, present: Binding, served: bool
+    row: PublicationRow,
+    status: PublicationStatusRow | None,
+    present: Binding,
+    served: bool,
+    account: str | None,
 ) -> Publication:
+    other = _account_changed(row, account)
     binding = Binding(row.source_id, row.radio_node_id, row.target_node_id)
     return Publication(
         row.id,
@@ -101,7 +116,8 @@ def _view(
         _utc(row.retiring_since),
         row.device_id,
         _utc(row.last_app_at),
-        binding != present,
+        binding != present or other,
+        account if other else row.web_account,
         status=_status(status, served),
     )
 
@@ -113,8 +129,10 @@ def read_publications(session: Session) -> tuple[Publication, ...]:
         .outerjoin(PublicationStatusRow, PublicationStatusRow.id == PublicationRow.id)
         .order_by(PublicationRow.label)
     )
+    account = _web_account(session)
     return tuple(
-        _view(row, status, _binding(session, node), node.enabled) for row, status, node in rows
+        _view(row, status, _binding(session, node), node.enabled, account)
+        for row, status, node in rows
     )
 
 
@@ -186,10 +204,11 @@ class PostgresPublicationRepository:
     def create(
         self,
         virtual_node_id: str,
-        label: str,
+        label: str | None,
         replaces_id: str | None,
         actor: str,
         request_key: str,
+        web_account: str | None = None,
     ) -> Publication:
         def change(session: Session, now: datetime) -> tuple[str, str]:
             if _state(session).fixture_mode:
@@ -198,8 +217,18 @@ class PostgresPublicationRepository:
             count = session.scalar(select(func.count()).select_from(PublicationRow)) or 0
             if count >= MAX_PUBLICATIONS:
                 raise PublicationError("publication_limit", 409)
-            names = select(PublicationRow.label).union_all(select(WebNameRow.label))
-            if label in session.scalars(names).all():
+            web = session.get(WebNameRow, 1)
+            used = set(session.scalars(select(PublicationRow.label)))
+            if web_account is None:
+                name = label
+                used |= {web.label} if web is not None else set()
+            elif web is None or web.removing_since or _web_account(session) != web_account:
+                raise PublicationError("web_name_changed", 409)
+            else:
+                name = web.label
+            if name is None:
+                raise PublicationError("invalid_publication_label")
+            if name in used:
                 raise PublicationError("publication_label_used", 409)
             present = list(
                 session.scalars(
@@ -219,7 +248,8 @@ class PostgresPublicationRepository:
                 id=str(uuid7()),
                 revision=1,
                 virtual_node_id=virtual_node_id,
-                label=label,
+                label=name,
+                web_account=web_account,
                 wanted=True,
                 replaces_id=replaces_id,
                 created_at=now,
@@ -229,7 +259,7 @@ class PostgresPublicationRepository:
             session.add(row)
             return row.id, "replacing" if replaces_id is not None else "created"
 
-        request = [virtual_node_id, label, replaces_id]
+        request = [virtual_node_id, label, replaces_id, web_account]
         return self.publication(
             self._change("publication.create", actor, request_key, request, change)
         )
@@ -248,11 +278,15 @@ class PostgresPublicationRepository:
         def change(session: Session, now: datetime) -> tuple[str, str]:
             row = self._locked(session, publication_id, revision)
             present = _binding(session, self._node(session, row.virtual_node_id))
-            changed = present != Binding(row.source_id, row.radio_node_id, row.target_node_id)
+            account = _web_account(session)
+            other = _account_changed(row, account)
+            bound = Binding(row.source_id, row.radio_node_id, row.target_node_id)
+            changed = other or present != bound
             if wanted and changed and not accept_binding:
                 raise PublicationError("binding_review_required", 409)
             if accept_binding:
                 _bind(row, present)
+                row.web_account = account if other else row.web_account
             row.wanted, row.revision, row.updated_at = wanted, row.revision + 1, now
             result = "on" if wanted else "off"
             return row.id, f"{result}_rebound" if accept_binding and changed else result
@@ -424,7 +458,9 @@ class PostgresPublicationRepository:
         """Remember that a one-time key exists, before anyone can use it."""
         with self._database.session() as session:
             row = session.get(PublicationRow, publication_id, with_for_update=True)
-            if row is None or row.revision != revision or row.retiring_since is not None:
+            gone = row is None or row.revision != revision or row.retiring_since is not None
+            # The name of the web page belongs to a person, and no key may ever replace it.
+            if row is None or gone or row.web_account is not None:
                 raise PublicationError("revision_conflict", 409)
             row.key_revision = revision
 

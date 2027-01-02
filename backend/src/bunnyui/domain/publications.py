@@ -86,8 +86,12 @@ class Publication:
     device_id: str | None = None
     # When an app last completed its handshake through this name.
     last_app_at: datetime | None = None
-    # The virtual node now leads to another radio than the one that was reviewed.
+    # The virtual node now leads to another radio than the one that was reviewed, or another
+    # Tailscale account approved the name of the web page.
     binding_changed: bool = False
+    # Set if apps use the name of the web page: the account whose devices can connect, or the
+    # one to review after a change.
+    web_account: str | None = None
     # The one word for a list, which `publication_state` derives from everything else.
     state: str = "starting"
     status: PublicationStatus = field(default_factory=PublicationStatus)
@@ -106,7 +110,12 @@ class AccessKey:
 
 
 def name_conflict(publication: Publication) -> bool:
-    """Tailscale silently adds a number when another device has the name."""
+    """Tailscale silently adds a number when another device has the name.
+
+    The page shows the whole address of its own name, so a number does no harm there.
+    """
+    if publication.web_account is not None:
+        return False
     name = publication.status.full_name
     return name is not None and name.split(".", 1)[0] != publication.label
 

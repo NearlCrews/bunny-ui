@@ -20,6 +20,9 @@ class PublicationRow(Base):
         ForeignKey("virtual_node.id"), nullable=False, index=True
     )
     label: Mapped[str] = mapped_column(String(63), nullable=False)
+    # Set for the one row that uses the name of the web page and has no device of its own. Only
+    # devices of this Tailscale account, which a person confirmed, can connect.
+    web_account: Mapped[str | None] = mapped_column(String(255))
     wanted: Mapped[bool] = mapped_column(Boolean, nullable=False)
     # The radio identity that the administrator reviewed for this name.
     source_id: Mapped[str] = mapped_column(String(120), nullable=False)

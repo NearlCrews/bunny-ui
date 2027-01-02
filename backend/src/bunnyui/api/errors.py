@@ -412,6 +412,10 @@ DETAILS = {
     "publication_label_used": (
         "Another phone app connection uses this name. Choose a different name."
     ),
+    "web_name_changed": (
+        "BunnyUI is not connected to Tailscale, or another account approved it. Look at Other "
+        "devices in the settings, then try again."
+    ),
     "publication_retiring": "This name is already being deleted.",
     "other_name_retiring": (
         "The other name of this phone app connection is being deleted. Wait until it is gone."
@@ -421,8 +425,8 @@ DETAILS = {
     ),
     "name_change_in_progress": "Finish or undo the current name change first.",
     "binding_review_required": (
-        "This phone app connection now leads to another radio. Review that radio before you turn "
-        "the name on."
+        "This name now leads to another radio or belongs to another Tailscale account. Review it "
+        "before you turn the name on."
     ),
     "replacement_unproven": (
         "No app has connected through the new name yet. Connect one first, or confirm that you "

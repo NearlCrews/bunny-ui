@@ -148,7 +148,7 @@ def test_a_private_name_never_leaves_for_a_model(
     assert "smith-house" in known()
 
 
-def test_the_migration_adds_two_tables_and_goes_back(bench: Bench) -> None:
+def test_the_migration_adds_its_tables_and_goes_back(bench: Bench) -> None:
     with empty_schema(bench.database) as (candidate, schema):
         migrate(candidate, "20270101_35")
         earlier = schema_tables(candidate, schema)

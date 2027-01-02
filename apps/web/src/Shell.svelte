@@ -949,6 +949,7 @@
       <LazyFeature id="core.phone" load={loadPhone} title={page.title} heading>
         {#snippet children({ default: PhoneApp })}<PhoneApp
             page={path.slice(PAGES.phone.path.length + 1)}
+            {webName}
             title={page.title}
             {snapshot}
             {permissions}

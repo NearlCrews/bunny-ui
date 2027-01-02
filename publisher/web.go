@@ -36,6 +36,9 @@ type webName struct {
 	epoch  string
 	report webReport
 
+	// phone is the port of the apps, which has a report of its own.
+	phone phonePort
+
 	// Owned by the goroutine.
 	memory     webMemory
 	saved      webMemory
@@ -48,6 +51,8 @@ type webName struct {
 	wasRunning bool
 	// linked says that the person got a link, so a missing one means that somebody used it.
 	linked bool
+	// running is what Tailscale said last about a device that is connected.
+	running *ipnstate.Status
 }
 
 // webMemory is what must survive a restart, apart from the device itself.
@@ -110,6 +115,7 @@ func (w *webName) step() bool {
 			w.options.log("name_not_saved", "publication", webID)
 		}
 	}
+	w.phone.follow(w, wanted)
 	if wanted != nil {
 		report.Revision = wanted.Revision
 	}
@@ -172,7 +178,7 @@ func (w *webName) late() {
 
 func (w *webName) start(label string) error {
 	// The identity of a lost device stays, so that the same one comes back after the sign-in.
-	device, err := startDevice(webID, w.deviceDir(), label, "", nil, w.options, w.poke)
+	device, err := startDevice(w.deviceDir(), label, "", nil, w.options, w.poke)
 	if err != nil {
 		w.startAfter = time.Now().Add(startAgain)
 		return err
@@ -191,12 +197,13 @@ func (w *webName) observe() webReport {
 	if err != nil {
 		return webReport{State: stateConnecting}
 	}
+	w.running = nil
 	switch status.BackendState {
 	case ipn.Running.String():
 		if status.Self == nil || status.Self.DNSName == "" {
 			break
 		}
-		w.wasRunning = true
+		w.wasRunning, w.running = true, status
 		w.joined(status)
 		return w.serve(status)
 	case ipn.NeedsMachineAuth.String():
@@ -253,8 +260,9 @@ func (w *webName) joined(status *ipnstate.Status) {
 	}
 }
 
+// account names who approved the device. One with a tag belongs to nobody.
 func account(status *ipnstate.Status) string {
-	if status.Self == nil {
+	if status.Self == nil || status.Self.IsTagged() {
 		return ""
 	}
 	return status.User[status.Self.UserID].LoginName
@@ -309,6 +317,10 @@ func (w *webName) remove(wanted wantedWeb) webReport {
 		}
 	}
 	if w.device != nil {
+		if w.phone.close(w.device) {
+			// The apps learn of the end only while the device is still connected.
+			time.Sleep(farewell)
+		}
 		status, err := w.device.status()
 		running := err == nil && status.BackendState == ipn.Running.String()
 		if w.memory.Joined && !running && time.Since(w.device.startedAt) < signOutTime {
@@ -327,9 +339,10 @@ func (w *webName) remove(wanted wantedWeb) webReport {
 
 func (w *webName) stop() {
 	if w.device != nil {
+		w.phone.close(w.device)
 		w.site.close()
 		w.device.close()
-		w.device, w.site = nil, nil
+		w.device, w.site, w.running = nil, nil, nil
 	}
 }
 

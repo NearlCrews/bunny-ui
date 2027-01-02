@@ -14,6 +14,9 @@ import (
 
 func TestOnlyAKnownMessageIsAccepted(t *testing.T) {
 	good := `{"id":"a-1","revision":1,"label":"ht-ridge","state":"open"}`
+	web := func(id, account string) string {
+		return `{"revision":1,"label":"a","state":"open","phone":{"id":"` + id + `","revision":1,"state":"open","account":"` + account + `"}}`
+	}
 	for line, want := range map[string]bool{
 		`{"plan":{"epoch":"db"}}`:                                                                 false,
 		`{"plan":{"epoch":"db","names":null}}`:                                                    false,
@@ -34,6 +37,10 @@ func TestOnlyAKnownMessageIsAccepted(t *testing.T) {
 		`{"plan":{"epoch":"db","names":[],"web":{"revision":1,"label":"a.b","state":"open"}}}`:    false,
 		`{"plan":{"epoch":"db","names":[],"web":{"revision":1,"label":"a","state":"closed"}}}`:    false,
 		`{"plan":{"epoch":"db","names":[],"web":{"label":"a","state":"open"}}}`:                   false,
+		`{"plan":{"epoch":"db","names":[],"web":` + web(`a-1`, `a@b.c`) + `}}`:                    true,
+		`{"plan":{"epoch":"db","names":[],"web":` + web(`a-1`, ``) + `}}`:                         false,
+		`{"plan":{"epoch":"db","names":[],"web":` + web(`web`, `a@b.c`) + `}}`:                    false,
+		`{"plan":{"epoch":"db","names":[` + good + `],"web":` + web(`a-1`, `a@b.c`) + `}}`:        false,
 		`{"key":{"id":"a-1","revision":1}}`:                                                       false,
 		`{"forget":{"id":""}}`:                                                                    false,
 		`{}`:                                                                                      false,

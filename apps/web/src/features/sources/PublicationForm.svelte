@@ -17,7 +17,12 @@
   import Button from "../../ui/Button.svelte";
   import Field from "../../ui/Field.svelte";
   import Notice from "../../ui/Notice.svelte";
-  import { labelError, nameChange, tokenUsable } from "./publications";
+  import {
+    labelError,
+    nameChange,
+    nameReach,
+    tokenUsable,
+  } from "./publications";
   import { PHONE_HOME } from "./virtual-nodes";
 
   let {
@@ -115,10 +120,10 @@
           : "No app is connected now."}
       </p>{/if}
     <Notice title="No password protects it">
-      Every person and device that your Tailscale rules allow can connect to
-      port 4403. They can read the messages of {radio}{sends
-        ? ", send as it,"
-        : ""} and receive the channel passwords. BunnyUI cannot read those rules.
+      Every person and device that your Tailscale rules allow {nameReach(
+        radio,
+        sends,
+      )} BunnyUI cannot read those rules.
     </Notice>
     {#if !tokenUsable(token)}
       {const href = `${PHONE_HOME}/token`}
