@@ -82,6 +82,30 @@ kill_update() {
 fails() { # an update that must not work
     if ui update; then echo 'This update must not succeed' >&2; exit 1; fi
 }
+is_changing() { # the migration of the update runs
+    grep -q '^stage=1$' "$BUNNY_UI_STATE_DIR/update" 2>/dev/null &&
+        grep -q migrate <<< "$(docker ps --no-trunc --filter "label=com.docker.compose.project=$project" \
+            --filter label=com.docker.compose.oneoff=True --format '{{.Command}}')"
+}
+is_returning() { # the old data goes back into the database
+    grep -q '^stage=2$' "$BUNNY_UI_STATE_DIR/update" 2>/dev/null && pgrep -f 'psql .*--file=-$' > /dev/null
+}
+# Kill an update with everything that it started, as soon as this is true.
+cut_update() { # CONDITION
+    local _ cut=false
+    "$checkout/deploy/compose.sh" update > "$work/output" 2>&1 < /dev/null &
+    for _ in {1..6000}; do
+        if "$1"; then
+            cut=true
+            break
+        fi
+        kill -0 "$!" 2>/dev/null || break
+        sleep 0.05
+    done
+    kill_update
+    wait "$!" 2>/dev/null || true
+    [[ $cut == true ]] || { echo "The update ended before it could be cut: $1" >&2; exit 1; }
+}
 # Some texts wait to be sent, and some arrived and are not read yet.
 take() {
     local _
@@ -183,9 +207,17 @@ fails
 says 'BunnyUI runs the version from before, with all its data'
 holds "$version" returned
 
+step 'A return that is killed while the old data goes back, and the next start'
+take
+release v999.0.3 evidence-fails
+cut_update is_returning
+ui up
+says 'BunnyUI runs the version from before, with all its data'
+holds "$version" returned
+
 step 'A release whose radios do not start, and the way back'
 take
-release v999.0.3 connectors-crash
+release v999.0.4 connectors-crash
 fails
 says 'The new version has started, but a part of it does not work'
 go_back
@@ -194,30 +226,22 @@ data sign-in
 
 step 'A release whose radios start, and stop again and again'
 take
-SECONDS_OF_WORK=10 release v999.0.4 plain-connectors-late
+SECONDS_OF_WORK=10 release v999.0.5 plain-connectors-late
 fails
 says 'The new version has started, but a part of it does not work'
 ui up && { echo 'This start must not succeed' >&2; exit 1; }
 
 step 'The release after it repairs that'
-release v999.0.5 good
+release v999.0.6 good
 ui update
-says 'BunnyUI now has version v999.0.5.'
-holds v999.0.5 updated
+says 'BunnyUI now has version v999.0.6.'
+holds v999.0.6 updated
 
 step 'An update that is killed in its migration, and the next start'
 take
-SECONDS_OF_WORK=20 release v999.0.6 slow-good
-"$checkout/deploy/compose.sh" update > "$work/output" 2>&1 < /dev/null &
-for _ in {1..6000}; do
-    if grep -q migrate <<< "$(docker ps --no-trunc --filter "label=com.docker.compose.project=$project" \
-        --filter label=com.docker.compose.oneoff=True --format '{{.Command}}')"; then break; fi
-    sleep 0.05
-done
-grep -q '^stage=1$' "$BUNNY_UI_STATE_DIR/update"
-kill_update
-wait "$!" 2>/dev/null || true
+SECONDS_OF_WORK=20 release v999.0.7 slow-good
+cut_update is_changing
 ui up
-holds v999.0.6 updated
+holds v999.0.7 updated
 
 step 'All updates kept the data'

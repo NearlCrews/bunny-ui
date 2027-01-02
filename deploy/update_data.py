@@ -354,10 +354,10 @@ def send(here: Installation) -> None:
     here.docker("start", here.container("worker"))
     here.records(action="connect", source_id=source)
     settle(here)
-    epoch = here.value("SELECT epoch FROM runtime_state")
-    # A new installation does not send before a person allows it.
-    revision = int(here.value("SELECT coalesce(max(revision), 0) FROM command_control"))
-    here.call("PUT", "/commands/control", {"paused": False, "revision": revision, "epoch": epoch})
+    # A new installation, and a restored one, does not send before a person allows it.
+    control = here.call("GET", "/commands/control")
+    epoch = control["epoch"]
+    here.call("PUT", "/commands/control", control | {"paused": False})
     channel = here.value("SELECT id FROM conversation WHERE channel = 'Fictional'")
     for number in range(2):
         text = f"Fictional message {number} that waits"
