@@ -4,7 +4,17 @@ set -euo pipefail
 
 installer=$(dirname -- "$0")/compose.sh
 state=$(mktemp -d)
-trap 'rm -rf -- "$state"' EXIT
+# Most checks fail without a word, so a failure prints the last steps.
+exec {steps}> "$state/steps"
+BASH_XTRACEFD=$steps
+ended() {
+    local status=$?
+    set +x
+    (( status == 0 )) || tail -n 25 "$state/steps" >&2
+    rm -rf -- "$state"
+}
+trap ended EXIT
+set -x
 export BUNNY_UI_STATE_DIR=$state
 unset BUNNY_UI_ENABLE_PUBLISHER BUNNY_UI_PUBLISHER_IMAGE
 export BUNNY_UI_IMAGE=registry.example:5000/mesh/app:candidate
