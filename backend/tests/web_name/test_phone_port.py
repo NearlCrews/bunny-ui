@@ -19,13 +19,12 @@ from backend.tests.publications.conftest import Names, names
 from backend.tests.publications.test_publisher import SECONDS, Programs, World, play, programs
 from backend.tests.virtual_node.test_session_service import free_port
 
+from .support import ACTOR, FULL
 from .test_web_publisher import page
 
 __all__ = ["bench", "names", "programs"]
 pytestmark = pytest.mark.integration
-ACTOR = "session:fictional-owner"
 OWNER, OTHER = "owner@example.com", "other@example.com"
-FULL = "bunnyui.fictional.ts.net"
 
 
 @pytest.fixture

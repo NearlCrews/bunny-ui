@@ -35,11 +35,10 @@ from backend.tests.evidence.support import downgrade
 from backend.tests.publications.conftest import Names, names
 from backend.tests.sql_workspace.test_limits import recorded_statements
 
+from .support import ACTOR, FULL, LINK
+
 __all__ = ["bench", "names"]
 pytestmark = pytest.mark.integration
-ACTOR = "session:fictional-owner"
-LINK = "https://login.tailscale.com/a/fictional1"
-FULL = "bunnyui.fictional.ts.net"
 WAITING = WebNameReport("waiting_for_approval", sign_in_url=LINK)
 
 

@@ -29,10 +29,10 @@ from backend.tests.commands.test_command_repository import bench
 from backend.tests.publications.conftest import Names, names
 from backend.tests.publications.test_publisher import SECONDS, Programs, World, play, programs
 
+from .support import ACTOR, FULL
+
 __all__ = ["bench", "names", "programs"]
 pytestmark = pytest.mark.integration
-ACTOR = "session:fictional-owner"
-FULL = "bunnyui.fictional.ts.net"
 LOCAL = "http://127.0.0.1:4180"
 
 

@@ -15,8 +15,9 @@ from bunnyui.runtime.qr_code import draw_qr_code
 from bunnyui.runtime.web_name_command import join_tailnet
 from bunnyui.services.web_name import WebNameService
 
+from .support import LINK
+
 NOW = datetime(2027, 1, 10, 12, tzinfo=UTC)
-LINK = "https://login.tailscale.com/a/fictional1"
 ASKING = WebNameReport("waiting_for_approval", fresh=True)
 WAITING = replace(ASKING, sign_in_url=LINK)
 READY = WebNameReport("ready", full_name="bunnyui.fictional.ts.net", account="owner@example.com")

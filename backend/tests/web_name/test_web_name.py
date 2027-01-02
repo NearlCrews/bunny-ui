@@ -21,9 +21,9 @@ from bunnyui.domain.web_name import (
 from bunnyui.runtime.qr_code import draw_qr_code
 from bunnyui.services.web_name import WebNameService
 
+from .support import FULL, LINK
+
 NOW = datetime(2027, 1, 10, 12, tzinfo=UTC)
-LINK = "https://login.tailscale.com/a/fictional1"
-FULL = "bunnyui.fictional.ts.net"
 STORED = StoredWebName(3, "bunnyui", observed_at=NOW)
 READY = WebNameReport("ready", None, FULL, expires_at=NOW + timedelta(days=180), account="owner")
 ADMIN = Principal("one", "session", "owner", frozenset({"admin"}))
