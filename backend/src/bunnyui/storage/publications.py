@@ -259,7 +259,9 @@ class PostgresPublicationRepository:
             session.add(row)
             return row.id, "replacing" if replaces_id is not None else "created"
 
-        request = [virtual_node_id, label, replaces_id, web_account]
+        request = [virtual_node_id, label, replaces_id]
+        if web_account is not None:
+            request.append(web_account)
         return self.publication(
             self._change("publication.create", actor, request_key, request, change)
         )
