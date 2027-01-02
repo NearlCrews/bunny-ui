@@ -46,10 +46,7 @@ def connect() -> Database:
 
 
 def packet(number: int, nodes: int, radio: int) -> dict[str, Any]:
-    """Describe one packet. Every eighth one is a message."""
-    sender = FIRST_NODE + 1 + (number * 7) % nodes
-    other = FIRST_NODE + 1 + (number * 11 + 3) % nodes
-    kind = number % 8
+    """Describe one packet. The first ones name the nodes, and then two of eight are messages."""
     if number < nodes:
         sender = FIRST_NODE + 1 + number
         return {
@@ -60,6 +57,8 @@ def packet(number: int, nodes: int, radio: int) -> dict[str, Any]:
                 sender, f"Fictional station {number}", f"F{number:03d}"[-4:], sender.to_bytes(32)
             ),
         }
+    sender = FIRST_NODE + 1 + (number * 7) % nodes
+    kind = number % 8
     if kind in (0, 1):
         direct = number % 40 == 0
         return {
@@ -67,9 +66,9 @@ def packet(number: int, nodes: int, radio: int) -> dict[str, Any]:
             "port": 1,
             "packet_type": "text",
             "destination": radio if direct else EVERYONE,
-            "channel_index": number % 2 if not direct else 0,
+            "channel_index": number % 2,
             "message": ReceivedMessage(
-                number % 2 if not direct else 0,
+                number % 2,
                 "👍" if number % 64 == 9 else f"Fictional message {number}, with ünïcode",
                 direct=direct,
                 reply_to=number - 8 if number % 64 == 9 else None,
@@ -98,6 +97,7 @@ def packet(number: int, nodes: int, radio: int) -> dict[str, Any]:
             "neighbors": report,
         }
     if kind == 4:
+        other = FIRST_NODE + 1 + (number * 11 + 3) % nodes
         route = RouteReport((other,), (4.5, 2.25), (other,), (3.5, -1.0), number)
         return {
             "sender": sender,
@@ -120,9 +120,8 @@ def admit(database: Database, source_id: str, count: int, nodes: int, days: floa
         assert source is not None
         generation, network = source.generation, source.network_id
         radio = int(str(source.settings["expected_node_id"])[1:], 16)
-        for channel in BROADCAST_CHANNELS[:1]:
-            key = ConversationKey.for_channel(network, channel)
-            lock_conversation(session, key, utc_now()).store_text = True
+        key = ConversationKey.for_channel(network, BROADCAST_CHANNELS[0])
+        lock_conversation(session, key, utc_now()).store_text = True
         start = session.scalar(text("SELECT count(*) FROM ingestion_receipt")) or 0
     repository = PostgresIngestionRepository(database)
     now = utc_now() - timedelta(seconds=30)

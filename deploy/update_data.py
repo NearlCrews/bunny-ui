@@ -343,8 +343,11 @@ def receive(here: Installation, count: int, *, nodes: int = 20, days: float = 0.
     """Leave received traffic that the worker has not seen. Both processes stay stopped."""
     here.docker("stop", here.container("worker"), here.container("connectors"))
     source = here.note()["source"]
-    here.records(action="connect", source_id=source)
-    here.records(action="admit", source_id=source, count=count, nodes=nodes, days=days)
+    before = here.records(action="connect", source_id=source)
+    after = here.records(action="admit", source_id=source, count=count, nodes=nodes, days=days)
+    received = after["receipts"] - before["receipts"]
+    if received != count:
+        raise Failure(f"{received} of {count} packets were received")
 
 
 def send(here: Installation) -> None:
@@ -600,6 +603,7 @@ RESTORED: dict[str, Allowed] = {
         "runtime_state",
         "ui_event",
         "virtual_node_status",
+        "web_name_status",
     )
 }
 # What is compared, and whether the form of the database must be the same too.
@@ -611,24 +615,23 @@ MODES: dict[str, tuple[dict[str, Allowed], bool]] = {
 }
 
 
-def load(directory: Path, name: str, columns: list[str], key: list[str]) -> dict[Any, list[str]]:
-    """Read one table, by its key. Without a key, the whole row is the key."""
-    table = json.loads((directory / "summary.json").read_text())[name]
-    places = [table["columns"].index(column) for column in columns]
-    keys = [table["columns"].index(column) for column in key or columns]
+def load(
+    directory: Path, name: str, has: list[str], columns: list[str], key: list[str]
+) -> dict[Any, list[str]]:
+    """Read these columns of the ones a table has, by its key. Without one, the row is the key."""
+    places = [has.index(column) for column in columns]
+    keys = [has.index(column) for column in key or columns]
     found: dict[Any, list[str]] = {}
     for row in rows((directory / f"{name}.csv").read_bytes()):
         found[tuple(row[place] for place in keys)] = [row[place] for place in places]
     return found
 
 
-def texts(directory: Path, names: tuple[str, ...]) -> Counter[str]:
+def texts(directory: Path, summary: dict[str, Any], names: tuple[str, ...]) -> Counter[str]:
     """Count every text of a message in these tables."""
     found: Counter[str] = Counter()
-    column = "body"
     for name in names:
-        table = json.loads((directory / "summary.json").read_text())[name]
-        place = table["columns"].index(column)
+        place = summary[name]["columns"].index("body")
         for row in rows((directory / f"{name}.csv").read_bytes()):
             if row[place] != "\\N":
                 found[row[place]] += 1
@@ -669,8 +672,8 @@ def compare(
         if table["sha256"] == new[name]["sha256"]:
             continue
         columns = [column for column in table["columns"] if column not in gone]
-        first = load(before, name, columns, table["key"])
-        second = load(after, name, columns, table["key"])
+        first = load(before, name, table["columns"], columns, table["key"])
+        second = load(after, name, new[name]["columns"], columns, table["key"])
         missing, added = first.keys() - second.keys(), second.keys() - first.keys()
         changed: Counter[str] = Counter()
         wrong: Counter[str] = Counter()
@@ -695,7 +698,8 @@ def compare(
             explained.append(f"{text} ({rule.why})")
     # A text on its way may have arrived. A backup holds only those that had.
     both = ("message_text", "message_input")
-    missing_texts = texts(before, both[:1] if restored else both) - texts(after, both)
+    sent = both[:1] if restored else both
+    missing_texts = texts(before, old, sent) - texts(after, new, both)
     if missing_texts:
         lost.append(f"{missing_texts.total()} texts of messages are gone")
     if (before / "secrets.txt").read_text() != (after / "secrets.txt").read_text():
