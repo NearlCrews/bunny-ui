@@ -113,6 +113,7 @@ Type=exec
 ExecStart=$run finish
 ExecStopPost=$run ended
 IgnoreSIGPIPE=no
+RuntimeMaxSec=6h
 
 [Install]
 WantedBy=default.target

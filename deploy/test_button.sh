@@ -122,6 +122,11 @@ for unit in "bunny-ui-update-$id.socket" "bunny-ui-update-$id@.service" "bunny-u
 done
 grep -Fq "BUNNY_UI_STATE_DIR=$state $installer update-helper" "$units/bunny-ui-update-$id@.service"
 grep -Fq 'DOCKER_HOST=unix:///run/fictional.sock' "$units/bunny-ui-finish-$id.service"
+# Each unit that runs a command ends at some time, and then tells the page.
+for unit in "bunny-ui-update-$id@.service" "bunny-ui-finish-$id.service"; do
+    grep -Fxq RuntimeMaxSec=6h "$units/$unit"
+    grep -q '^ExecStopPost=.* update-helper ended$' "$units/$unit"
+done
 if command -v systemd-analyze > /dev/null; then
     systemd-analyze --user verify "$units/bunny-ui-update-$id.socket" \
         "$units/bunny-ui-update-$id@.service" "$units/bunny-ui-finish-$id.service"
