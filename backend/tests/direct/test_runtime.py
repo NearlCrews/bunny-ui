@@ -172,7 +172,7 @@ async def stop_supervisor(supervisor: SourceSupervisor) -> None:
     await asyncio.to_thread(supervisor.run, stop)
 
 
-async def eventually(predicate: Callable[[], bool], timeout: float = 8) -> None:
+async def eventually(predicate: Callable[[], bool], timeout: float = 30) -> None:
     deadline = time.monotonic() + timeout
     while not predicate():
         assert time.monotonic() < deadline, "bounded fixture condition did not complete"

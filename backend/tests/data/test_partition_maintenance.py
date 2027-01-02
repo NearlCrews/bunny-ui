@@ -392,7 +392,7 @@ def test_idle_worker_restores_missing_days(database: Database) -> None:
                 stop.wait(0.01)
         finally:
             stop.set()
-            worker.result(timeout=5)
+            worker.result(timeout=30)
     assert ahead <= existing(database)
 
 

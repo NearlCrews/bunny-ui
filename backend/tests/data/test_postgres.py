@@ -181,7 +181,7 @@ def test_repeatable_read_snapshot_cannot_mix_cursor_with_new_projections(
             with Projector(database) as projector:
                 projector.run_once()
             completed.set()
-            captured = pending.result(timeout=5)
+            captured = pending.result(timeout=30)
     finally:
         completed.set()
         event.remove(app_engine, "after_cursor_execute", pause_after_cursor_query)

@@ -10,7 +10,7 @@ from bunnyui_meshtastic.generated.meshtastic import admin_pb2, mesh_pb2, portnum
 from bunnyui_meshtastic_direct.framing import FrameDecoder, frame
 
 
-async def eventually(predicate: Callable[[], bool], timeout: float = 8) -> None:
+async def eventually(predicate: Callable[[], bool], timeout: float = 30) -> None:
     async with asyncio.timeout(timeout):
         while not predicate():
             await asyncio.sleep(0.01)

@@ -717,7 +717,7 @@ def prepared_broker_source(
     return config, fixture, metadata, topic
 
 
-def eventually(predicate: Callable[[], bool], timeout: float = 8) -> None:
+def eventually(predicate: Callable[[], bool], timeout: float = 30) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():

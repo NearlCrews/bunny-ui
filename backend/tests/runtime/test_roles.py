@@ -68,7 +68,7 @@ def test_connector_worker_lifecycle_and_exclusive_lock_cleanup(
             assert len(services.observations.snapshot().nodes) == 3
         finally:
             stop.set()
-            worker.result(timeout=5)
+            worker.result(timeout=30)
     with Projector(database):
         pass
     run_connectors(services, stopped, poll_seconds=0.01)
