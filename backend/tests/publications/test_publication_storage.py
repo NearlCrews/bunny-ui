@@ -24,7 +24,7 @@ from bunnyui.storage.migrations import migrate
 from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.source_tables import RequestRow, SourceConfigurationRow
 from process_accounts import Accounts
-from sqlalchemy import select, text
+from sqlalchemy import Engine, select, text
 from sqlalchemy.exc import ProgrammingError
 
 from backend.tests.commands.test_command_repository import (
@@ -34,6 +34,7 @@ from backend.tests.commands.test_command_repository import (
     START,
 )
 from backend.tests.evidence.support import downgrade
+from backend.tests.sql_workspace.test_limits import recorded_statements
 
 from .conftest import ACTOR, Names
 from .support import TOKEN
@@ -98,6 +99,16 @@ def test_an_exact_retry_creates_one_name(names: Names) -> None:
         assert session.scalars(created).all() == [first.id]
     assert names.repository.publications() == (first,)
     assert first.binding == Binding(SOURCE, RADIO_NODE) and first.device_id is None
+
+
+@pytest.mark.integration
+def test_ordinary_names_skip_the_web_account(names: Names, app_engine: Engine) -> None:
+    item = names.add(names.node())
+    with recorded_statements(app_engine) as queries:
+        assert names.repository.publications() == (item,)
+        assert len(queries) == 2  # The publication and its present binding.
+        names.save(item)
+    assert not any("web_name_status" in query for query in queries)
 
 
 @pytest.mark.integration

@@ -70,8 +70,7 @@ def _bind(row: PublicationRow, binding: Binding) -> None:
 
 def _web_account(session: Session) -> str | None:
     """Return who approved the name of the web page, as far as the publisher knows at present."""
-    status = session.get(WebNameStatusRow, 1)
-    return status.report.get("account") if status is not None else None
+    return session.scalar(select(WebNameStatusRow.report["account"].astext))
 
 
 def _account_changed(row: PublicationRow, account: str | None) -> bool:
@@ -128,8 +127,10 @@ def read_publications(session: Session) -> tuple[Publication, ...]:
         .join(VirtualNodeRow, VirtualNodeRow.id == PublicationRow.virtual_node_id)
         .outerjoin(PublicationStatusRow, PublicationStatusRow.id == PublicationRow.id)
         .order_by(PublicationRow.label)
+    ).all()
+    account = (
+        _web_account(session) if any(row.web_account is not None for row, _, _ in rows) else None
     )
-    account = _web_account(session)
     return tuple(
         _view(row, status, _binding(session, node), node.enabled, account)
         for row, status, node in rows
@@ -280,7 +281,7 @@ class PostgresPublicationRepository:
         def change(session: Session, now: datetime) -> tuple[str, str]:
             row = self._locked(session, publication_id, revision)
             present = _binding(session, self._node(session, row.virtual_node_id))
-            account = _web_account(session)
+            account = _web_account(session) if row.web_account is not None else None
             other = _account_changed(row, account)
             bound = Binding(row.source_id, row.radio_node_id, row.target_node_id)
             changed = other or present != bound
