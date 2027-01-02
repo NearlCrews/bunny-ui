@@ -200,7 +200,9 @@ def test_the_page_gets_the_link_and_a_program_does_not(
     saved = api.call("PUT", "/web-name", pressed)
     assert saved.status_code == 200 and saved.json()["step"] == "wait"
     repository.report(1, WAITING, bench.clock.now)
-    assert api.call("GET", "/web-name").json()["link"]["url"] == LINK
+    link = api.call("GET", "/web-name")
+    assert link.json()["link"]["url"] == LINK
+    assert link.headers["cache-control"] == "no-store"
 
     program = api.credential("admin")
     for method, path, value in (
@@ -217,6 +219,7 @@ def test_the_page_gets_the_link_and_a_program_does_not(
     repository.report(1, WebNameReport("ready", None, FULL), bench.clock.now)
     code = api.call("GET", "/web-name/qr")
     assert code.status_code == 200 and code.headers["content-type"] == "image/svg+xml"
+    assert code.headers["cache-control"] == "no-store"
     assert api.call("GET", "/web-name").json()["address"] == f"https://{FULL}"
     assert api.call("PUT", "/web-name", pressed).json()["code"] == "revision_conflict"
     left = api.call("DELETE", "/web-name?revision=1").json()
