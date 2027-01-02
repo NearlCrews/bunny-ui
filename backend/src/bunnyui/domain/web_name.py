@@ -171,6 +171,7 @@ _CONNECTING = {
     "certificate": "Tailscale is getting a certificate for the address. This can take a minute.",
     "tailscale_unreachable": "BunnyUI cannot reach Tailscale. It tries again by itself.",
     "start_failed": "The Tailscale part of BunnyUI did not start. It tries again by itself.",
+    "rename_failed": "BunnyUI could not change the name in Tailscale. It tries again by itself.",
     "listen_failed": "The address cannot open. BunnyUI tries again by itself.",
     "page_not_ready": "The address is waiting for the BunnyUI page to start.",
 }

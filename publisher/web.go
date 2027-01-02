@@ -45,6 +45,7 @@ type webName struct {
 	device     *device
 	site       *site
 	label      string
+	oldName    string
 	askedAt    time.Time
 	startAfter time.Time
 	outage     outage
@@ -156,9 +157,22 @@ func (w *webName) open(wanted wantedWeb, epoch string) webReport {
 		}
 	}
 	if w.label != wanted.Label && w.device.rename(wanted.Label) == nil {
-		w.label = wanted.Label
+		w.label, w.oldName = wanted.Label, w.report.FullName
 	}
-	return w.observe()
+	report := w.observe()
+	if report.State != stateReady {
+		return report
+	}
+	switch {
+	case w.label != wanted.Label:
+		report.State, report.Code = stateConnecting, "rename_failed"
+	case report.FullName == w.oldName && !strings.HasPrefix(report.FullName, w.label+"."):
+		// The new preference can reach the device before the DNS name changes.
+		report.State = stateConnecting
+	default:
+		w.oldName = ""
+	}
+	return report
 }
 
 func (w *webName) signInTime() time.Duration {
@@ -188,6 +202,7 @@ func (w *webName) start(label string) error {
 		return err
 	}
 	w.device, w.label, w.askedAt = device, label, time.Now()
+	w.oldName = ""
 	w.wasRunning, w.linked, w.outage = false, false, outage{}
 	w.site = &site{pagePath: w.options.pagePath, certificates: certificates{source: w.options.certificate}}
 	if w.site.certificates.source == nil {

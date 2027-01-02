@@ -282,9 +282,17 @@ func TestATakenNameWorksUnderAnotherAndCanChange(t *testing.T) {
 		t.Fatalf("unexpected name: %+v", got)
 	}
 	device := b.tailnet.Devices()[0].ID
+	b.failPath.Store("/localapi/v0/prefs")
 	b.askWeb("db", "ridge", 2, 1)
+	pending := b.seesWeb("tried the new name", func(r webReport) bool { return r.Revision == 2 })
+	if pending.State != stateConnecting || pending.Code != "rename_failed" || pending.Account == "" {
+		t.Fatalf("unexpected rename report: %+v", pending)
+	}
+	b.failPath.Store("")
 	renamed := "ridge." + tailnet.Domain
-	b.seesWeb("has the other name", func(r webReport) bool { return r.State == stateReady && r.FullName == renamed })
+	if got := b.webIs(stateReady, ""); got.FullName != renamed || got.Revision != 2 {
+		t.Fatalf("unexpected address after retry: %+v", got)
+	}
 	if b.tailnet.Devices()[0].ID != device {
 		t.Fatal("the name moved to another device")
 	}
