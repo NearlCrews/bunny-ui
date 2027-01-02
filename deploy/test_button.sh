@@ -52,7 +52,13 @@ case "\$1" in
             *) echo "sha256:1 $image" ;;
         esac
         ;;
-    pull) [[ -e $work/images ]] ;;
+    pull)
+        echo "\${BUNNY_UI_APP_PORT:-} \${BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS:-}" > "$work/calls/start"
+        [[ -e $work/images ]]
+        ;;
+    # An installation from before the settings file.
+    ps) [[ ! -e $work/older ]] || echo older ;;
+    inspect) [[ "\$*" != *PortBindings* ]] || echo 4199 ;;
     run) exit 1 ;;
     volume) exit 0 ;;
 esac
@@ -250,6 +256,21 @@ rm "$state/settings"
 "$installer" down > /dev/null 2>&1
 [[ ! -s $work/calls/systemctl ]]
 
+echo '== A first start that fails keeps the button, and nothing else that it was to change'
+touch "$work/older"
+fake ip <<< 'echo "2: eth0 inet 192.168.9.9/24 scope global eth0"'
+BUNNY_UI_APP_PORT=4198 up --phones 192.168.9.9 --update-button
+[[ $(<"$work/calls/start") == '4198 192.168.9.9' ]]
+: > "$work/calls/docker"
+(unset BUNNY_UI_APP_PORT; up)
+[[ $(<"$work/calls/start") == '4199 ' && -f $units/bunny-ui-update-$id.socket ]]
+if grep -Fq 'left out' "$work/output"; then exit 1; fi
+grep -Fq compose.updater.yaml "$work/calls/docker"
+up --update-button off
+up
+[[ $(find "$units" -name 'bunny-ui-*') == "$other" ]]
+rm "$work/older" "$work/bin/ip" "$work/calls/ip"
+
 command -v systemd-socket-activate > /dev/null || { echo 'No systemd here: the helper was not tried.'; exit; }
 echo '== The helper: one word starts one command, and its end is kept'
 # A stand-in for the installer runs the real helper, and a command that the test chooses.
@@ -269,7 +290,7 @@ case "\$1 \${2:-}" in
     *) echo "\$1" >> "\$state/runs"; source "\$state/behavior" ;;
 esac
 EOT
-mkdir "$state/updater"
+mkdir -p "$state/updater"
 : > "$state/runs"
 echo 'echo working; sleep 2' > "$state/behavior"
 systemd-socket-activate --accept --inetd --listen="$state/updater/socket" \
@@ -301,6 +322,21 @@ ended() { # Wait until no update runs.
 is "$(talk 'rm -rf /')" nothing
 is "$(talk 'update now')" nothing
 is "$(talk update 6)" nothing
+# The connection ends, or waits too long, in the middle of the word.
+for wait in 0 6; do
+    python3 - "$state/updater/socket" "$wait" <<'EOT'
+import socket, sys, time
+with socket.socket(socket.AF_UNIX) as connection:
+    connection.settimeout(15)
+    connection.connect(sys.argv[1])
+    assert connection.recv(6) == b"ready\n"
+    connection.sendall(b"update")
+    time.sleep(float(sys.argv[2]))
+    connection.shutdown(socket.SHUT_WR)
+    assert connection.recv(16) == b""
+EOT
+done
+[[ ! -e $state/updater.last ]]
 is "$(runs)" 0
 is "$(talk update)" started
 is "$(value state)" running

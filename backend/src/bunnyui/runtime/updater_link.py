@@ -52,11 +52,11 @@ class HostUpdater:
             return None
         reason, back = _text(values.get("reason")), _text(values.get("back"))
         if state == "running":
-            if boot == self._this_boot() and self._clock() < started + LONGEST_RUN:
+            if boot == self._this_boot() and abs(self._clock() - started) < LONGEST_RUN:
                 return UpdateRun("running", started, None, None, False)
             # Nothing was left to write the end, such as after a power failure.
             reason, back = STOPPED, None
-        return UpdateRun("failed", started, reason, back, "returned" in values)
+        return UpdateRun("failed", started, reason, back, values.get("returned") == "true")
 
     def _this_boot(self) -> str | None:
         try:

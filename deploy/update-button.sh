@@ -163,16 +163,11 @@ remove_button() {
 }
 
 # Keep only this choice, now that the units match it. The other settings of this start count after
-# it has worked. Without a file, those of an older container would be lost, so they go with it.
+# it has worked. Without a file, the next start reads them from the older containers, so make none.
 save_button() { # ON_OR_OFF
     local -A kept=()
-    if [[ -e $state/settings ]]; then
-        read_values "$state/settings" kept
-    elif [[ $1 == on ]]; then
-        copy_values settings kept
-    else
-        return 0
-    fi
+    [[ -e $state/settings ]] || return 0
+    read_values "$state/settings" kept
     unset 'kept[update_button]'
     # shellcheck disable=SC2034 # write_values reads it by its name.
     [[ $1 == off ]] || kept[update_button]=on
@@ -202,7 +197,11 @@ choose_button() { # ON_OR_OFF_OR_EMPTY
             return
             ;;
         on) ;;
-        *) [[ ${settings[update_button]:-} == on ]] || return 0 ;;
+        *)
+            # Without a file, an earlier start that failed has left only the units.
+            if [[ ! -e $state/settings && -e $units/$button_unit.socket ]]; then settings[update_button]=on; fi
+            [[ ${settings[update_button]:-} == on ]] || return 0
+            ;;
     esac
     if problem=$(button_problem); then
         [[ $1 != on ]] || fail "The update button cannot work here. $problem"
@@ -285,7 +284,8 @@ answer_button() {
     exec >&2
     trap '' PIPE
     printf 'ready\n' >&0
-    IFS= read -r -t 5 -n 16 word || true
+    # A word without its end counts as nothing.
+    IFS= read -r -t 5 -n 16 word || word=''
     if [[ $word != update ]]; then
         note 'A connection asked for nothing that the button knows.'
         return

@@ -82,8 +82,9 @@ class Repository:
         assert revision == self.stored.revision
         self.stored = UpdateSettings(revision + 1, check_enabled, skipped_version)
 
-    def record_start(self, version: str, actor: str, request_key: str) -> None:
+    def record_start(self, version: str, actor: str, request_key: str) -> bool:
         self.started.append(version)
+        return True
 
 
 def service(

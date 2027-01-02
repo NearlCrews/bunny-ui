@@ -207,6 +207,8 @@ def test_the_page_learns_how_an_update_ended(
     )
     status(tmp_path, reason="It did not work.", returned="true")
     assert updater.run() == UpdateRun("failed", started, "It did not work.", None, True)
+    status(tmp_path, reason="It did not work.", returned="false")
+    assert updater.run() == UpdateRun("failed", started, "It did not work.", None, False)
 
 
 def test_an_update_that_nobody_ended_counts_as_failed(
@@ -218,6 +220,10 @@ def test_an_update_that_nobody_ended_counts_as_failed(
     assert run is not None and (run.state, run.reason) == ("failed", STOPPED)
     old = int((NOW - LONGEST_RUN).timestamp())
     status(tmp_path, state="running", started=old)
+    run = updater.run()
+    assert run is not None and run.state == "failed"
+    # A damaged time must not stop the page, and must not run for ever.
+    status(tmp_path, state="running", started=int(datetime(9999, 12, 31, tzinfo=UTC).timestamp()))
     run = updater.run()
     assert run is not None and run.state == "failed"
     status(tmp_path, state="running")

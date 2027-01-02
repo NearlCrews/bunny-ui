@@ -151,6 +151,6 @@ class UpdateService:
         newer = newer_releases(self._watch.found, self._installed)
         if not newer or newer[0].version != version:
             raise UpdateError("update_changed", 409)
-        self._repository.record_start(version, actor_id(principal), request_key)
-        self._updater.start()
+        if self._repository.record_start(version, actor_id(principal), request_key):
+            self._updater.start()
         return self._state(self._watch)
