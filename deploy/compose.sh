@@ -203,13 +203,15 @@ update_format=1
 
 # The form that a value must have. An unknown name has none.
 value_pattern() {
+    local octet='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
     case "$1" in
-        BUNNY_UI_APP_PORT | BUNNY_UI_VIRTUAL_NODE_PORT) printf '^[1-9][0-9]{0,4}$' ;;
+        BUNNY_UI_APP_PORT | BUNNY_UI_VIRTUAL_NODE_PORT)
+            printf '^([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$' ;;
         BUNNY_UI_PUBLIC_ORIGIN) printf '^https?://[][A-Za-z0-9.:-]+/?$' ;;
         BUNNY_UI_TRUSTED_PROXY_IPS) printf '^(host|[0-9A-Fa-f.:/, ]+)$' ;;
-        BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID) printf '^[A-Za-z0-9._:-]{1,128}$' ;;
+        BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID) printf '^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$' ;;
         # An address that only a home network has.
-        phones) printf '^(10\.[0-9]{1,3}|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]{1,3}\.[0-9]{1,3}$' ;;
+        phones) printf '^(10\.%s|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.%s\.%s$' "$octet" "$octet" "$octet" ;;
         commit | from) printf '^[0-9a-f]{40,64}$' ;;
         format) printf '^[0-9]{1,4}$' ;;
         update_button) printf '^on$' ;;
@@ -303,7 +305,10 @@ adopt_settings() {
         value=$(sed -n "/^$name=/{s///p;q}" <<< "$variables")
         [[ $name != BUNNY_UI_APP_PORT ]] || value=$port
         # What a start without settings uses needs no line.
-        case "$value" in '' | 4180 | observation-v1 | "http://127.0.0.1:$port") continue ;; esac
+        case "$name=$value" in
+            *= | BUNNY_UI_APP_PORT=4180 | BUNNY_UI_PUBLIC_ORIGIN="http://127.0.0.1:$port" | \
+                BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID=observation-v1) continue ;;
+        esac
         pattern=$(value_pattern "$name")
         if [[ ! -v $name && $value =~ $pattern ]]; then
             settings[$name]=$value
@@ -703,13 +708,13 @@ transient_tables=(
 # Save the database, and read the whole file again. A list of its contents would not show that
 # the end is missing.
 dump_database() { # FILE SCHEMA [OPTION OF PG_DUMP...]
-    local file=$1 schema=$2
+    local file=$1 schema=$2 found
     shift 2
     "${compose[@]}" exec "${own_session[@]}" -T database pg_dump -U bunnyui -d bunnyui --lock-wait-timeout=30s \
         --schema=public --format=custom --no-owner --no-acl "$@" > "$file.partial" &&
         sync -- "$file.partial" &&
         "${compose[@]}" exec -T database pg_restore --file=/dev/null < "$file.partial" &&
-        [[ $(archive_schema "$file.partial") == "$schema" ]] &&
+        found=$(archive_schema "$file.partial") && [[ $found == "$schema" ]] &&
         mv -- "$file.partial" "$file" && sync -- "$(dirname -- "$file")"
 }
 
@@ -913,9 +918,12 @@ container_states() {
 steady_seconds=20
 keeps_running() {
     local before after line id service restarts started status health now age wait=0
+    local -A seen=()
     before=$(container_states) || return 1
     now=$(date +%s)
     while read -r id service restarts started status health; do
+        [[ -n $status ]] || continue
+        seen[$id]="$service $restarts $started $status${health:+ $health}"
         [[ $status == running ]] || continue
         age=$((now - $(date --date "$started" +%s)))
         if (( steady_seconds - age > wait )); then wait=$((steady_seconds - age)); fi
@@ -923,15 +931,18 @@ keeps_running() {
     # The clock of the computer can have changed.
     sleep "$(( wait < steady_seconds ? wait : steady_seconds ))"
     after=$(container_states) || return 1
-    while read -r line; do
-        read -r id service restarts started status health <<< "$line"
+    while read -r id line; do
+        read -r service restarts started status health <<< "$line"
         case "$status $health" in
-            'running ' | 'running healthy') grep -Fq "$id $service $restarts $started " <<< "$before" && continue ;;
+            'running ' | 'running healthy') [[ ${seen[$id]:-} == "$service $restarts $started "* ]] || return 1 ;;
             # A service that is not part of this start.
-            exited\ * | created\ *) grep -Fxq "$line" <<< "$before" && continue ;;
+            exited\ * | created\ *) [[ ${seen[$id]:-} == "$line" ]] || return 1 ;;
+            *) return 1 ;;
         esac
-        return 1
+        unset "seen[$id]"
     done <<< "$after"
+    # A container that ran and is gone does not run on.
+    for line in "${seen[@]}"; do [[ ! $line =~ \ running(\ |$) ]] || return 1; done
 }
 
 # Say which services did not work in this start, with the end of their logs.
@@ -1174,16 +1185,23 @@ check_docker() {
 
 # The app listens only on this computer. Its own port is taken while it runs.
 check_port() {
-    local port=${BUNNY_UI_APP_PORT:-4180}
+    local port=${BUNNY_UI_APP_PORT:-4180} other
     [[ -z $("${compose[@]}" ps --quiet app) ]] || return 0
     if (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then
-        fail "Port $port is taken. Run: BUNNY_UI_APP_PORT=$((port + 10)) $self up"
+        other=$((port > 65525 ? port - 10 : port + 10))
+        fail "Port $port is taken. Run: BUNNY_UI_APP_PORT=$other $self up"
     fi
 }
 
 # The part after # stays in the browser, and the page takes the token from it.
 invite_owner() {
     local token link
+    # An update and the update button write to a log, and the token has no place there.
+    if [[ -v BUNNY_UI_UPDATE_RUN || -n ${BUNNY_UI_BUTTON_RUN:-} ]]; then
+        printf 'BunnyUI is ready at %s\n' "$(address)"
+        printf 'To see the token that creates your owner account, run: %s setup-token\n' "$self"
+        return
+    fi
     token=$(<"$BUNNY_UI_SECRET_DIR/setup_token")
     if [[ $BUNNY_UI_FIXTURE_MODE == true ]]; then
         printf 'BunnyUI is ready at %s\n' "$(address)"
@@ -1281,18 +1299,22 @@ is_backup() { # DIRECTORY
 
 # The command that goes on without the damaged notes of an update.
 leave_journal() {
-    local backup='' directory
+    local backup='' directory what='the version and the data'
     if [[ -s $state/last-backup ]]; then backup=$(tr -d '\0' < "$state/last-backup"); fi
-    if ! is_backup "$backup"; then
-        backup=
-        for directory in "$HOME"/bunny-ui-backup.*; do
-            if is_backup "$directory" && [[ -z $backup || $directory/database.dump -nt $backup/database.dump ]]; then
-                backup=$directory
-            fi
-        done
-    fi
-    if [[ -n $backup ]]; then
+    if is_backup "$backup"; then
         printf 'To return to the version and the data of the last backup, run: %s' "$(restore_command "$backup")"
+        return
+    fi
+    backup=
+    for directory in "$HOME"/bunny-ui-backup.*; do
+        if is_backup "$directory" && [[ -z $backup || $directory/database.dump -nt $backup/database.dump ]]; then
+            backup=$directory
+        fi
+    done
+    if [[ -n $backup ]]; then
+        grep -sq '^app=' "$backup/version" || what='the data'
+        printf 'The last backup of this installation is not known. The newest one in %s can be from another installation, and would replace your data. Only if you know that it is from this one, and to return to %s in it, run: %s' \
+            "$HOME" "$what" "$(restore_command "$backup")"
     else
         printf 'There is no backup in %s. If you have one in another place, run restore with it. If not, start the installed version: mv %q %q && %s up' \
             "$HOME" "$state/update" "$state/update.damaged" "$self"
@@ -1711,7 +1733,8 @@ update() {
         explained=true
         if [[ ${journal[stage]} != 0 ]]; then
             # This ends with the new version, or with the one from before.
-            env -u BUNNY_UI_UPDATE_RUN "${again[@]}" up || exit 1
+            # Without a value, the variable only says that the output goes to a log.
+            BUNNY_UI_UPDATE_RUN='' "${again[@]}" up || exit 1
             read_values "$state/installed" found
             [[ ${found[app]:-} != "${journal[app]}" ]] || exit 0
             fail "$returned"
@@ -2067,9 +2090,9 @@ case "$command" in
         reject_pending_restore
         configure
         note_running
-        if ! end_leftovers || ! read_data_state || ! make_backup "${1:-$HOME}" "$schema"; then
-            fail 'The backup failed. Is BunnyUI running?'
-        fi
+        if ! end_leftovers || ! read_data_state; then fail 'The backup failed. Is BunnyUI running?'; fi
+        [[ -n $schema ]] || fail "The database is empty, so there is nothing to save. First run: $self up"
+        make_backup "${1:-$HOME}" "$schema" || fail 'The backup failed. Is BunnyUI running?'
         ;;
     restore)
         (( $# == 1 )) || fail "Name one backup, such as: $self restore ~/bunny-ui-backup.Ab12Cd34"

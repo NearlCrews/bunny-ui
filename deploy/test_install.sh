@@ -112,7 +112,15 @@ for line in 'BUNNY_UI_APP_PORT=$(touch executed)' 'BUNNY_UI_APP_PORT=4190; touch
     refused "Line 2 of $state/settings" "$installer" config --quiet
 done
 rm "$state/settings"
-BUNNY_UI_APP_PORT=zero refused 'The value of BUNNY_UI_APP_PORT' "$installer" config --quiet
+for value in zero 65536 99999; do
+    BUNNY_UI_APP_PORT=$value refused 'The value of BUNNY_UI_APP_PORT' "$installer" config --quiet
+done
+[[ $(BUNNY_UI_APP_PORT=65535 setting NONE) == 'None 127.0.0.1 65535' ]]
+# The connectors accept no other form, and they start after the point from which nothing returns.
+for value in Key a:b -a a- "$(printf 'a%.0s' {1..65})"; do
+    BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID=$value refused 'The value of BUNNY_UI_OBSERVATION' "$installer" config --quiet
+done
+BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID=$(printf 'a%.0s' {1..64}) "$installer" config --quiet
 if [[ -e executed || -e $state/executed ]]; then exit 1; fi
 
 # The installed version stays until another one is asked for.
@@ -169,7 +177,7 @@ echo 'phones=192.168.1.20' > "$state/settings"
 [[ $(BUNNY_UI_VIRTUAL_NODE_HOST_ADDRESS=0.0.0.0 phone_port) == '192.168.1.20 4403' ]]
 [[ $(BUNNY_UI_VIRTUAL_NODE_PORT=4405 phone_port) == '192.168.1.20 4405' ]]
 rm "$state/settings"
-for address in 0.0.0.0 127.0.0.1 203.0.113.7 172.32.0.1 192.168.1 phone; do
+for address in 0.0.0.0 127.0.0.1 203.0.113.7 172.32.0.1 192.168.1 192.168.1.999 192.168.01.20 10.256.0.1 phone; do
     refused "$address is not an address of a home network" "$installer" up --phones "$address"
 done
 refused 'for example: up --phones ' "$installer" up --phones
@@ -272,6 +280,13 @@ case "$*" in
         echo made-up_Token > "$BUNNY_UI_STATE_DIR/secrets/setup_token" ;;
     *'ps --quiet app') [[ $HAS != *running* ]] || echo 0123456789ab ;;
     'ps --all --quiet'*finder) [[ $HAS != *finder* ]] || echo ba9876543210 ;;
+    'ps --all --quiet'*service=connectors*) [[ $HAS != *older* ]] || echo c0c0c0c0c0c0 ;;
+    inspect*Config.Env*) printf '%s\n' "$OLDER" ;;
+    inspect*State.Status*)
+        echo '00000000000d database 0 2026-01-01T00:00:00Z running healthy'
+        # The app is there at every first look, and gone at the second one.
+        [[ $HAS == *vanishes* ]] && (( $(grep -c '^inspect.*State.Status' "$CALLS") % 2 == 0 )) ||
+            echo '0123456789ab app 0 2026-01-01T00:00:00Z running healthy' ;;
     inspect*) echo '0123456789ab app 0 2026-01-01T00:00:00Z running healthy' ;;
     *' web-name'*)
         # The installer holds no lock while it waits, and the input of the command stays open.
@@ -281,6 +296,11 @@ case "$*" in
         [[ $HAS != *changed-on-page* ]] || exit 3
         [[ $HAS != *no-approval* ]] && echo https://bunnyui.fictional.ts.net ;;
     compose*'FROM auth_owner'*) if [[ $HAS == *owner* ]]; then echo 1; else echo 0; fi ;;
+    *'pg_restore --schema=public --data-only'*)
+        printf 'COPY public.alembic_version (version_num) FROM stdin;\n20270101_36\n'
+        [[ $HAS != *broken-dump* ]] ;;
+    compose*'SELECT to_regclass'*alembic*) [[ $HAS != *data* ]] || echo alembic_version ;;
+    compose*'SELECT version_num'*) echo 20270101_36 ;;
     compose*' up '*database) ;;
     compose*' up '*) [[ $HAS != *no-start* ]] ;;
 esac
@@ -292,11 +312,14 @@ EOT
 chmod +x "$state/first"/*
 calls="$state/calls"
 first() { # HAS OPTION...
+    first_command "$1" up "${@:2}"
+}
+first_command() { # HAS COMMAND...
     local has=$1
     shift
     : > "$calls"
     HAS=$has CALLS="$calls" SOCKET=${socket:-/nonexistent} PATH="$state/first:$PATH" \
-        DOCKER_CONTEXT='' DOCKER_HOST='' BUNNY_UI_STATE_DIR="$new" BUNNY_UI_IMAGE=${image-$app} "$installer" up "$@"
+        DOCKER_CONTEXT='' DOCKER_HOST='' BUNNY_UI_STATE_DIR="$new" BUNNY_UI_IMAGE=${image-$app} "$installer" "$@"
 }
 new="$state/new"
 before_download() { # MESSAGE HAS OPTION...
@@ -319,15 +342,24 @@ refused 'Docker is not installed. See https://docs.docker.com/' env PATH="$state
 if [[ -e $new ]]; then exit 1; fi
 
 # A port of another program is named before the download. The port of this installation is not.
-python3 - "$port" "$state/listens" <<'EOT' &
+high=$(python3 -c '
+import socket
+for port in range(65535, 65525, -1):
+    try: socket.create_server(("127.0.0.1", port)).close()
+    except OSError: continue
+    print(port)
+    break
+')
+python3 - "$state/listens" "$port" "$high" <<'EOT' &
 import pathlib, socket, sys, time
-server = socket.create_server(("127.0.0.1", int(sys.argv[1])))
-pathlib.Path(sys.argv[2]).touch()
+servers = [socket.create_server(("127.0.0.1", int(port))) for port in sys.argv[2:]]
+pathlib.Path(sys.argv[1]).touch()
 time.sleep(60)
 EOT
 listener=$!
 until [[ -e $state/listens ]]; do sleep 0.1; done
 before_download "Port $port is taken. Run: BUNNY_UI_APP_PORT=$((port + 10)) " ''
+BUNNY_UI_APP_PORT=$high before_download "Port $high is taken. Run: BUNNY_UI_APP_PORT=$((high - 10)) " ''
 refused 'not get' first 'running no-download'
 kill "$listener"
 wait "$listener" || true
@@ -362,6 +394,13 @@ if [[ -S /run/dbus/system_bus_socket && -n $(ls -A /sys/class/bluetooth 2>/dev/n
 elif grep -Fq "$bluetooth_line" "$state/said"; then
     exit 1
 fi
+# The output of an update, of the start inside it, and of the update button goes to a log.
+for log in BUNNY_UI_UPDATE_RUN=1 BUNNY_UI_UPDATE_RUN= BUNNY_UI_BUTTON_RUN=true; do
+    (export "${log?}"; first '' > "$state/said" 2>&1)
+    grep -Fxq 'BunnyUI is ready at https://mesh.example.net/' "$state/said"
+    grep -Fq './deploy/compose.sh setup-token' "$state/said"
+    if grep -Fq made-up_Token "$state/said"; then exit 1; fi
+done
 rm -rf -- "$new"
 # An earlier installation gets no new right without a request, and no hint.
 mkdir -m 700 "$new"
@@ -371,6 +410,33 @@ first owner > "$state/said"
 if [[ -e $new/finder ]] || grep -Eq 'group|Bluetooth' "$state/said"; then exit 1; fi
 rm -rf -- "$new"
 refused 'up --no-usb' first no-start
+# An app that is gone at the second look does not keep running, even if all others do.
+refused 'BunnyUI did not start' first vanishes
+rm -rf -- "$new"
+
+# A backup that a restore refuses is none.
+first '' > /dev/null 2>&1
+mkdir "$state/saved"
+HOME=$state/saved refused 'The database is empty, so there is nothing to save. First run: ' first_command '' backup
+HOME=$state/saved refused 'The backup failed.' first_command 'data broken-dump' backup
+[[ -z $(ls "$state/saved") ]]
+HOME=$state/saved first_command data backup > /dev/null
+[[ -n $(ls "$state/saved") ]]
+rm -rf -- "$new"
+
+# An earlier installer saved no settings. Only a value that is the default of its own name is left out.
+for key in 4180 observation-v1; do
+    mkdir -m 700 "$new"
+    mkdir "$new/secrets"
+    echo false > "$new/secrets/fixture_mode"
+    OLDER=BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID=$key first 'owner older' > /dev/null
+    if [[ $key == 4180 ]]; then
+        grep -Fxq "BUNNY_UI_OBSERVATION_FINGERPRINT_KEY_ID=$key" "$new/settings"
+    elif grep -q KEY_ID "$new/settings"; then
+        exit 1
+    fi
+    rm -rf -- "$new"
+done
 
 # The option gives the page an address in Tailscale, and an earlier installation its publisher.
 first '' --tailscale --no-usb > "$state/said" 2>"$state/error"
@@ -530,8 +596,13 @@ grep -Fq "run: $way $phone/elsewhere" "$state/error"
 # Without the note of the last backup, the newest complete one counts.
 for last in "$phone/missing" "$HOME/bunny-ui-backup.cut" ''; do
     printf %s "$last" > "$phone/state/last-backup"
-    refused_notes "run: $way $HOME/bunny-ui-backup.newer"
+    refused_notes "can be from another installation, and would replace your data. Only if you know that it is from this one, and to return to the version and the data in it, run: $way $HOME/bunny-ui-backup.newer"
+    if grep -Fq 'of the last backup' "$state/error"; then exit 1; fi
 done
+# This one does not say which version made it.
+: > "$HOME/bunny-ui-backup.newer/version"
+refused_notes "to return to the data in it, run: $way $HOME/bunny-ui-backup.newer/database.dump"
+make_dump "$HOME/bunny-ui-backup.newer" 2026-01-02
 # A restore goes on, and names the files that are not as in the release.
 echo '# Changed' >> "$phone/checkout/deploy/compose.yaml"
 with_addresses '127.0.0.1 192.168.1.20' restore "$HOME/bunny-ui-backup.newer"
