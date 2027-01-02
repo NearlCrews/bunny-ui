@@ -723,6 +723,19 @@ part_kill() {
     sign_in
     is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
 
+    step 'Damaged notes of an update do not keep BunnyUI off'
+    killed_when at_stage 1
+    sed -i '$d' "$BUNNY_UI_STATE_DIR/update"
+    cp "$BUNNY_UI_STATE_DIR/update" "$work/cut-journal"
+    for command in up update; do refused 'are damaged. To return to the version and the data of the last backup, run: ' "$command"; done
+    run_named "$(sed -n 's/^.*of the last backup, run: //p' "$work/output" | tail -n 1)"
+    cmp "$work/cut-journal" "$BUNNY_UI_STATE_DIR/update.damaged"
+    rm "$BUNNY_UI_STATE_DIR/update.damaged"
+    sign_in
+    settled 1 "$(present)"
+    is "$(schema)" "$head"
+    is "$(days)" 41
+
     step 'The first contract between an old installer and this one'
     # This is what an old installer does. Never change it, because installed copies cannot change.
     contract() { # FORMAT

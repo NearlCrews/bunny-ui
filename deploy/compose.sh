@@ -102,6 +102,8 @@ phones_wait=false
 save_first=true
 # Whether this start finishes an update.
 finishing=false
+# Whether a restore goes on without the damaged notes of an update.
+journal_damaged=false
 # Every option of the installer is read here. What follows goes to docker compose.
 while (( $# )); do
     case "$command:$1" in
@@ -1034,10 +1036,66 @@ reject_pending_restore() {
 }
 
 # Read the state of an update that has not ended.
+# Say whether this installer can read the notes of an update: good, newer, or damaged. The last
+# line is the stage, so a file that was cut off does not have it.
+judge_journal() {
+    if grep -aExq 'format=[0-9]{1,4}' "$state/update" && ! grep -aFxq "format=$update_format" "$state/update"; then
+        echo newer
+    elif grep -aFxq "format=$update_format" "$state/update" && grep -aExq 'stage=[013]' "$state/update" &&
+        { grep -aFxq stage=0 "$state/update" || grep -aq '^app=' "$state/update"; } &&
+        (BUNNY_UI_REPORT='' && declare -A found=() && read_values "$state/update" found) 2> /dev/null; then
+        echo good
+    else
+        echo damaged
+    fi
+}
+
+# A dump gets its name only after it was read completely.
+is_backup() { # DIRECTORY
+    [[ -f $1/database.dump && $(head -c 5 -- "$1/database.dump" | tr -d '\0') == PGDMP ]]
+}
+
+# The command that goes on without the damaged notes of an update.
+leave_journal() {
+    local backup='' directory
+    if [[ -s $state/last-backup ]]; then backup=$(tr -d '\0' < "$state/last-backup"); fi
+    if ! is_backup "$backup"; then
+        backup=
+        for directory in "$HOME"/bunny-ui-backup.*; do
+            if is_backup "$directory" && [[ -z $backup || $directory/database.dump -nt $backup/database.dump ]]; then
+                backup=$directory
+            fi
+        done
+    fi
+    if [[ -n $backup ]]; then
+        printf 'To return to the version and the data of the last backup, run: %s' "$(restore_command "$backup")"
+    else
+        printf 'There is no backup in %s. If you have one in another place, run restore with it. If not, start the installed version: mv %q %q && %s up' \
+            "$HOME" "$state/update" "$state/update.damaged" "$self"
+    fi
+}
+
+# Without the notes, nobody knows whether all files were replaced. So name those that differ.
+name_changed_files() {
+    local files
+    files=$(repo diff --name-only HEAD -- deploy 2> /dev/null) && [[ -n $files ]] || return 0
+    printf 'These files are not as in the release: %s. If you did not change them, run this afterward: git -C %q checkout HEAD -- deploy\n' \
+        "${files//$'\n'/, }" "$root"
+}
+
 load_journal() {
     [[ -e $state/update ]] || return 0
-    grep -Fxq "format=$update_format" "$state/update" ||
-        fail "An installer of another version began an update, and left $state/update. Nothing has changed."
+    case $(judge_journal) in
+        newer)
+            fail "An installer of another version began an update, and left $state/update. Nothing has changed. To finish the update, get the newest files with git pull, and then run: $self up"
+            ;;
+        damaged)
+            # A restore replaces the update, so it does not need the notes.
+            [[ $command != restore ]] ||
+                { journal_damaged=true && name_changed_files && return; }
+            fail "An update was interrupted, and its notes in $state/update are damaged. $(leave_journal)"
+            ;;
+    esac
     # An update that had changed nothing yet was to repair this version, which is still in use.
     if [[ -e $state/update.first ]] && grep -Fxq stage=0 "$state/update"; then
         put_back_journal
@@ -1081,6 +1139,9 @@ mention_interruption() {
     esac
     if [[ -e $state/restore-pending ]]; then
         (BUNNY_UI_REPORT='' && reject_pending_restore) || true
+    elif [[ -e $state/update && $(judge_journal) != good ]]; then
+        # The other two say it themselves.
+        [[ $command == update || $command == restore ]] || (BUNNY_UI_REPORT='' && load_journal) || true
     elif [[ -e $state/update ]]; then
         printf 'An update was interrupted. To finish it, run: %s up\n' "$self" >&2
     else
@@ -1587,6 +1648,7 @@ restore() { # BACKUP
     fi
     # The data belongs to this version now, also when the start below fails.
     record_installed
+    [[ $journal_damaged == false ]] || mv -f -- "$state/update" "$state/update.damaged"
     drop_journal
     rm -f -- "$state/restore-pending" "$state/restore.log"
     sync -- "$state"

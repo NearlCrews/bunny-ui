@@ -296,3 +296,63 @@ done
 OLD_IMAGE=1 with_addresses '127.0.0.1 192.168.1.21' up --phones 192.168.1.21
 grep -Fq 'too old for --phones. Nothing has changed.' "$state/error"
 if grep -q '^compose ' "$state/pulls"; then exit 1; fi
+
+# Notes of an update that are damaged, or from a newer installer, always name a way to go on.
+notes=$phone/state/update
+HOME=$phone/home
+export HOME
+make_dump() { # DIRECTORY TIME
+    mkdir -p "$1"
+    printf 'PGDMP and more' > "$1/database.dump"
+    printf 'app=registry.example/app@%s\n' "$digest" > "$1/version"
+    touch --date "$2" "$1/database.dump"
+}
+make_dump "$HOME/bunny-ui-backup.older" 2026-01-01
+make_dump "$HOME/bunny-ui-backup.newer" 2026-01-02
+make_dump "$phone/elsewhere" 2025-01-01
+# The dump of this one was never complete.
+mkdir "$HOME/bunny-ui-backup.cut"
+echo PGDMP > "$HOME/bunny-ui-backup.cut/database.dump.partial"
+refused_notes() { # WORDS
+    for command in up update; do
+        with_addresses '127.0.0.1 192.168.1.20' "$command"
+        grep -Fq -- "$1" "$state/error" || { cat "$state/error" >&2; exit 1; }
+        if grep -q '^compose ' "$state/pulls"; then exit 1; fi
+    done
+}
+way="BUNNY_UI_STATE_DIR=$phone/state ./deploy/compose.sh restore"
+whole=$(printf 'app=registry.example/app@%s\nbackup=%s\nformat=1\nstage=1' "$digest" "$phone/elsewhere")
+echo "$phone/elsewhere" > "$phone/state/last-backup"
+# Cut at each line, in the middle of a line, empty, and filled with zeros.
+for length in 0 20 100 $((${#whole} - 8)) $((${#whole} - 1)); do
+    printf %s "${whole:0:length}" > "$notes"
+    refused_notes "are damaged. To return to the version and the data of the last backup, run: $way $phone/elsewhere"
+done
+head -c 300 /dev/zero > "$notes"
+refused_notes "run: $way $phone/elsewhere"
+with_addresses '' backup
+grep -Fq "run: $way $phone/elsewhere" "$state/error"
+# Without the note of the last backup, the newest complete one counts.
+for last in "$phone/missing" "$HOME/bunny-ui-backup.cut" ''; do
+    printf %s "$last" > "$phone/state/last-backup"
+    refused_notes "run: $way $HOME/bunny-ui-backup.newer"
+done
+# A restore goes on, and names the files that are not as in the release.
+echo '# Changed' >> "$phone/checkout/deploy/compose.yaml"
+with_addresses '127.0.0.1 192.168.1.20' restore "$HOME/bunny-ui-backup.newer"
+grep -q '^compose ' "$state/pulls"
+grep -Fq 'These files are not as in the release: deploy/compose.yaml. If you did not change them' "$state/error"
+[[ -e $notes ]]
+rm -r "$HOME"
+refused_notes "start the installed version: mv $notes $notes.damaged && BUNNY_UI_STATE_DIR=$phone/state ./deploy/compose.sh up"
+# The notes of a newer installer are not damaged, so a restore does not replace them either.
+make_dump "$HOME/bunny-ui-backup.newer" 2026-01-02
+printf 'format=2\nphase=new\n' > "$notes"
+refused_notes 'An installer of another version began an update'
+with_addresses '127.0.0.1 192.168.1.20' restore "$HOME/bunny-ui-backup.newer"
+grep -Fq 'get the newest files with git pull, and then run: BUNNY_UI' "$state/error"
+if grep -Fq damaged "$state/error" || grep -q '^compose ' "$state/pulls"; then exit 1; fi
+# Notes that are whole go on as before.
+printf '%s\n' "$whole" > "$notes"
+with_addresses '127.0.0.1 192.168.1.20' up
+grep -q '^compose ' "$state/pulls"
