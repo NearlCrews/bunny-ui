@@ -220,7 +220,30 @@ case " \$* " in
 esac
 exec $(command -v docker) "\$@"
 EOT
-chmod +x "$work/bin/docker"
+# A disk that is full while the file "full" exists, and a move of files that fills it.
+cat > "$work/bin/df" <<EOT
+#!/usr/bin/env bash
+[[ -e $work/full ]] || exec $(command -v df) "\$@"
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/test 100 100 0 100%% /\n'
+EOT
+cat > "$work/bin/git" <<EOT
+#!/usr/bin/env bash
+if [[ -e $work/fills && " \$* " == *' merge --quiet --ff-only '* ]]; then
+    for file in deploy/compose.yaml only-6; do
+        $(command -v git) -C "$work/checkout" show "\${!#}:\$file" > "$work/checkout/\$file"
+    done
+    mv "$work/fills" "$work/full"
+    exit 128
+fi
+exec $(command -v git) "\$@"
+EOT
+# A wait that a start did not need would show here.
+cat > "$work/bin/sleep" <<EOT
+#!/usr/bin/env bash
+echo "\$1" >> "$work/waits"
+exec $(command -v sleep) "\$@"
+EOT
+chmod +x "$work/bin/"*
 
 step 'Make a repository whose main branch is ahead of each release'
 git init --quiet --bare --initial-branch main "$work/origin"
@@ -491,6 +514,8 @@ EOT
             fi
             is "$(cat "$work/during-backup")" database
             [[ $how == window ]] || says 'Nothing has changed, and BunnyUI runs as before'
+            # The containers run again, and the app needs a moment.
+            for _ in {1..60}; do if [[ $(signed_in) == 200 ]]; then break; fi; sleep 1; done
             settled 1 1
             is "$(schema)" "$head"
             is "$(find "$HOME" -name '*.partial')" ''
@@ -544,6 +569,30 @@ part_return() {
     git -C "$work/checkout" checkout --quiet -- .
     rm "$work/checkout/notes"
     settled 1 "$commit"
+
+    step 'With a full disk, the one command that is named is enough after there is room'
+    release 6
+    touch "$work/full"
+    PATH=$work/bin:$PATH refused 'of free space for a safe update, and has 0 MiB. Nothing has changed.' update
+    settled 1 "$commit"
+    mv "$work/full" "$work/fills"
+    if PATH=$work/bin:$PATH update; then exit 1; fi
+    says 'The disk is full: '
+    is "$(reported reason | grep -c '^The disk is full: .* Make room first. The update did not work, ')" 1
+    back=$(reported back)
+    for command in up update "restore $first"; do
+        # shellcheck disable=SC2086 # A command and its argument.
+        PATH=$work/bin:$PATH refused 'The disk is full: ' $command
+    done
+    says "nothing was started. Then run: BUNNY_UI_STATE_DIR=$BUNNY_UI_STATE_DIR ./deploy/compose.sh restore $first"
+    is "$(present)" "$commit"
+    is "$(cat "$work/checkout/only-6")" 6
+    rm "$work/full"
+    run_named "$back"
+    sign_in
+    settled 1 "$commit"
+    is "$(days)" 41
+    save_data data
 
     step 'After the radios started, nothing returns by itself'
     release 6
@@ -638,17 +687,28 @@ part_kill() {
     again_from_old
 
     step 'Files that are only partly new never start'
-    killed_when at_stage 1
-    git -C "$work/checkout" reset --quiet --hard "$(commit_of 1)"
-    git -C "$work/source" show "$(commit_of 8):deploy/compose.yaml" > "$work/checkout/deploy/compose.yaml"
-    echo 8 > "$work/checkout/only-8"
+    partly_new() { # CONTENT
+        killed_when at_stage 1
+        git -C "$work/checkout" reset --quiet --hard "$(commit_of 1)"
+        git -C "$work/source" show "$(commit_of 8):deploy/compose.yaml" > "$work/checkout/deploy/compose.yaml"
+        echo "$1" > "$work/checkout/only-8"
+        echo mine > "$work/checkout/notes"
+    }
+    # Each file is as in one of the two releases, so the next start puts them right.
+    partly_new 8
+    ui up
+    is "$(cat "$work/checkout/notes")" mine
+    rm "$work/checkout/notes"
+    again_from_old
+    # A file that is not can be the work of a person.
+    partly_new mine
     touch "$work/checkout/.git/index.lock"
     refused 'To repair them, run: ' up
     is "$(running)" ''
-    repair=$(sed -n 's/^.*To repair them, run: \(.*\)   Then repeat.*$/\1/p' "$work/output")
-    run_named "$repair"
-    ui up
+    is "$(cat "$work/checkout/only-8")" mine
+    run_named "$(sed -n 's/^.*To repair them, run: //p' "$work/output")"
     again_from_old
+    is "$(git -C "$work/checkout" show 'stash@{0}^3:only-8')" mine
     git -C "$work/checkout" stash clear
 
     step 'A restore comes before an interrupted update, and replaces it'
@@ -761,9 +821,9 @@ part_repair() {
     is "$(schema)" 29990101_11
     # A start in which nothing is new does not wait.
     sleep 20
-    SECONDS=0
-    ui up
-    (( SECONDS < 20 )) || { echo "The start took $SECONDS seconds" >&2; exit 1; }
+    rm -f "$work/waits"
+    PATH=$work/bin:$PATH ui up
+    is "$(sort -u "$work/waits")" 0
     ui restore "$oldest"
     is "$(days)" 41
     is "$(installed app)" "$registry/bunny-ui@$(digest 1)"

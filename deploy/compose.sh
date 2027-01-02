@@ -36,10 +36,45 @@ report() { # NAME VALUE
     [[ -z ${BUNNY_UI_REPORT:-} ]] || printf '%s=%s\n' "$1" "$2" >> "$BUNNY_UI_REPORT" || true
 }
 
+# Read the output of df: the name and the size of the file system, and its free KiB.
+read_space() {
+    local line
+    { read -r && read -r line; } || return 1
+    [[ $line =~ ^(.*[^ ])\ +([0-9]+)\ +[0-9]+\ +(-?[0-9]+)\ +[0-9-]+%?\  ]] || return 1
+    disk="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+    free=${BASH_REMATCH[3]}
+}
+
+# The size of the database in KiB, as soon as an update knows it.
+data_size=0
+# Whether the disk of one of these directories is full, and the words for that.
+full_disk() { # DIRECTORY...
+    local place disk free
+    for place; do
+        read_space < <(df -Pk -- "$place" 2>/dev/null) || continue
+        (( free < 512 * 1024 )) || continue
+        printf 'The disk is full: %s has %s MiB of free space, and BunnyUI needs %s MiB. Make room first. ' \
+            "$place" "$(( free / 1024 ))" "$(( 2 * data_size / 1024 + 512 ))"
+        return
+    done
+    return 1
+}
+
+# With a full disk, all other words only name what came of it. So say it first.
+name_full_disk() {
+    local places=("${root:-$HOME}" "${state:-$HOME}" "$HOME") engine
+    if [[ -n ${compose[*]:-} ]] && engine=$(timeout 10 docker info --format '{{.DockerRootDir}}' 2>/dev/null); then
+        places+=("$engine")
+    fi
+    full_disk "${places[@]}" || true
+}
+
 explained=false
 fail() {
-    printf '%s\n' "$1" >&2 || true
-    report reason "$1"
+    local reason=$1
+    [[ $reason == 'The disk '* ]] || reason=$(name_full_disk)$reason
+    printf '%s\n' "$reason" >&2 || true
+    report reason "$reason"
     explained=true
     exit 1
 }
@@ -1057,24 +1092,64 @@ repo() {
     GIT_TERMINAL_PROMPT=0 git -C "$root" "$@" < /dev/null
 }
 
+# Run Git for the files that the update changes.
+in_changed() { # GIT_COMMAND...
+    repo diff --name-only --no-renames -z "${journal[from]}" "${journal[commit]}" |
+        (cd -- "$root" && xargs -0 -r git --literal-pathspecs "$@" --)
+}
+
 # Whether the files of the update are those of the present commit. Git can be cut off in the
 # middle of a move. The update has checked that none of these files had changes of their own.
 are_files_whole() {
+    local added
     [[ -n ${journal[from]:-} ]] || return 0
     [[ ! -e $(repo rev-parse --absolute-git-dir)/index.lock ]] || return 1
-    repo diff --name-only -z "${journal[from]}" "${journal[commit]}" |
-        (cd -- "$root" && xargs -0 -r git --literal-pathspecs diff --quiet HEAD --)
+    in_changed diff --quiet HEAD && added=$(in_changed ls-files --others) && [[ -z $added ]]
+}
+
+# The files of the update that are not exactly as in a commit. This leaves the index of Git alone.
+unlike() { # COMMIT
+    local -x GIT_INDEX_FILE=$state/update.index
+    rm -f -- "$GIT_INDEX_FILE" "$GIT_INDEX_FILE.lock"
+    repo read-tree "$1" && in_changed ls-files --modified --deleted --others | LC_ALL=C sort -u
+}
+
+# Bring files that were moved only in part back to the present commit, if each of them is exactly
+# as in one of the two commits. Any other file can hold the work of a person, so this returns 1.
+# Without room it returns 2, because Git would leave cut files.
+mend_files() {
+    local head old new
+    if are_files_whole; then return; fi
+    [[ ! -e $(repo rev-parse --absolute-git-dir)/index.lock ]] || return 1
+    if full_disk "$root" "$state" > /dev/null; then return 2; fi
+    head=$(repo rev-parse HEAD)
+    [[ $head == "${journal[from]}" || $head == "${journal[commit]}" ]] || return 1
+    old=$(unlike "${journal[from]}") && new=$(unlike "${journal[commit]}") || return 1
+    rm -f -- "$state/update.index"
+    [[ -z $(LC_ALL=C comm -12 <(printf '%s\n' "$old") <(printf '%s\n' "$new")) ]] || return 1
+    in_changed reset --quiet HEAD &&
+        in_changed ls-files -z | (cd -- "$root" && git checkout-index --force -u -z --stdin) &&
+        in_changed ls-files --others -z | (cd -- "$root" && xargs -0 -r rm -f --) &&
+        are_files_whole
+}
+
+# The command that puts all other changes aside. Git keeps them.
+mend_command() {
+    local lock
+    lock=$(repo rev-parse --absolute-git-dir)/index.lock
+    [[ ! -e $lock ]] || printf 'rm -f %q && ' "$lock"
+    printf 'git -C %q stash --include-untracked' "$root"
 }
 
 reject_mixed_files() {
-    if ! are_files_whole; then fail_mixed_files; fi
-}
-
-fail_mixed_files() {
-    local repair
-    printf -v repair 'rm -f %q && git -C %q stash --include-untracked' \
-        "$(repo rev-parse --absolute-git-dir)/index.lock" "$root"
-    fail "An update was interrupted while it replaced the files of BunnyUI, and nothing was started. To repair them, run: $repair   Then repeat this command."
+    local status=0 next="$self $command" mixed='An update was interrupted while it replaced the files of BunnyUI, and nothing was started.'
+    (( ${#arguments[@]} == 0 )) || printf -v next '%s%s' "$next" "$(printf ' %q' "${arguments[@]}")"
+    mend_files || status=$?
+    case $status in
+        0) ;;
+        2) fail "$mixed Then run: $next" ;;
+        *) fail "$mixed To repair them, run: $(mend_command) && $next" ;;
+    esac
 }
 
 # Either all files change, or none.
@@ -1087,7 +1162,11 @@ finish_files() {
     reject_mixed_files
     [[ -n ${journal[from]:-} ]] || return 0
     repo merge-base --is-ancestor "${journal[commit]}" HEAD && return
-    move_files "${journal[commit]}" || fail_mixed_files
+    if full_disk "$root" > /dev/null; then fail "The update cannot go on. Then run: $self up"; fi
+    if ! move_files "${journal[commit]}"; then
+        reject_mixed_files
+        fail "Git could not replace the files of BunnyUI. The lines above say why. Then run: $self up"
+    fi
     exec "${again[@]}" up "${arguments[@]}"
 }
 
@@ -1142,23 +1221,30 @@ check_new_installer() { # COMMIT
     done
 }
 
-free_space() { # Reads the output of df and prints KiB.
-    local free
-    read -r
-    read -r _ _ _ free _
-    printf '%s' "$free"
+# Count what the update needs on a disk. Several places can share one. Reads the output of df.
+need_space() { # PLACE KIB_FOR_DATA KIB_TO_SPARE
+    local disk free
+    read_space || fail "BunnyUI cannot see how much space is free for $1. Nothing has changed."
+    rooms[$disk]=$free
+    data[$disk]=$(( ${data[$disk]:-0} + $2 ))
+    (( ${spare[$disk]:-0} >= $3 )) || spare[$disk]=$3
+    [[ ${owners[$disk]:-Docker} != Docker ]] || owners[$disk]=$1
 }
 
 check_space() {
-    local size free place
-    size=$(query "SELECT pg_database_size('bunnyui') / 1024") || fail 'The database does not answer. Nothing has changed.'
-    free=$("${compose[@]}" exec -T database df -Pk /var/lib/postgresql | free_space)
-    (( free >= 3 * size + 2 * 1024 * 1024 )) ||
-        fail "The disk of Docker needs $(( 3 * size / 1024 + 2048 )) MiB of free space for a safe update, and has $(( free / 1024 )) MiB. Nothing has changed."
+    local disk place need
+    local -A rooms=() data=() spare=() owners=()
+    data_size=$(query "SELECT pg_database_size('bunnyui') / 1024") || fail 'The database does not answer. Nothing has changed.'
+    need_space Docker $(( 3 * data_size )) $(( 2 * 1024 * 1024 )) \
+        < <("${compose[@]}" exec -T database df -Pk /var/lib/postgresql)
     for place in "$HOME" "$state"; do
-        free=$(df -Pk -- "$place" | free_space)
-        (( free >= 2 * size + 512 * 1024 )) ||
-            fail "The disk of $place needs $(( 2 * size / 1024 + 512 )) MiB of free space for the backup, and has $(( free / 1024 )) MiB. Nothing has changed."
+        need_space "$place" $(( 2 * data_size )) $(( 512 * 1024 )) < <(df -Pk -- "$place")
+    done
+    need_space "$root" 0 $(( 512 * 1024 )) < <(df -Pk -- "$root")
+    for disk in "${!rooms[@]}"; do
+        need=$(( data[$disk] + spare[$disk] ))
+        (( rooms[$disk] >= need )) ||
+            fail "The disk of ${owners[$disk]} needs $(( need / 1024 )) MiB of free space for a safe update, and has $(( rooms[$disk] / 1024 )) MiB. Nothing has changed."
     done
 }
 
@@ -1204,7 +1290,7 @@ go_on_as_before() { # REASON
 # Return to the version, the files, and the data from before the update. Only the process that
 # made the full copy runs this, once, and only before anything was received or sent.
 return_to_old() {
-    local failed='The update did not work, and the return to the version from before did not work either. BunnyUI is stopped, and your data is safe.'
+    local mixed=0 failed='The update did not work, and the return to the version from before did not work either. BunnyUI is stopped, and your data is safe.'
     printf '\nThe new version does not work here. BunnyUI returns to the version from before.\n' || true
     if [[ -n ${journal[backup]:-} ]]; then
         back=$(restore_command "${journal[backup]}")
@@ -1213,19 +1299,21 @@ return_to_old() {
     else
         back=$(start_command)
     fi
-    failed+=" Run: $back"
     if ! stop_all; then
         report back "$back"
-        fail "$failed"
+        fail "$failed Run: $back"
     fi
     if [[ -n $from && $(repo rev-parse HEAD) != "$from" ]]; then
-        repo reset --quiet --keep "$from" ||
+        { ! full_disk "$root" > /dev/null && repo reset --quiet --keep "$from"; } ||
             printf 'The files stay new. The version from before works with them too.\n' || true
     fi
-    if ! are_files_whole || ! start_database || ! end_sessions ||
+    mend_files || mixed=$?
+    # Without room, the next command mends the files itself.
+    (( mixed != 1 )) || back="$(mend_command) && $back"
+    if (( mixed )) || ! start_database || ! end_sessions ||
         { [[ -n ${journal[backup]:-} ]] && ! replace_data "$state/update.dump"; } || ! run_job migrate; then
         report back "$back"
-        fail "$failed"
+        fail "$failed Run: $back"
     fi
     # From here on, this is the installation from before.
     put_back_journal
