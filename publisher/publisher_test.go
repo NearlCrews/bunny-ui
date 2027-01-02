@@ -47,6 +47,7 @@ type bench struct {
 	finished chan struct{}
 	log      bytes.Buffer
 	signIn   time.Duration
+	rename   time.Duration
 	failPath atomic.Value
 }
 
@@ -176,6 +177,7 @@ func (b *bench) start() {
 		controlURL:  b.tailnet.URL(),
 		certificate: simulatedCertificates(b.tailnet.URL()),
 		signInTime:  b.signIn,
+		renameTime:  b.rename,
 		log: func(event string, values ...string) {
 			b.mu.Lock()
 			defer b.mu.Unlock()

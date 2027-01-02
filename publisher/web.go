@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
@@ -17,6 +18,8 @@ const (
 	// A link stays valid at Tailscale for seven days. Nobody waits that long, and whoever finds
 	// it could add BunnyUI to another network.
 	signInTime = 30 * time.Minute
+	// How long a new name may take. One that a person set at Tailscale by hand never follows.
+	renameTime = time.Minute
 	// The library asks for a link at its start, but not for a device whose sign-in ended.
 	askForLink = 5 * time.Second
 	// A device must be connected to sign out.
@@ -46,6 +49,7 @@ type webName struct {
 	site       *site
 	label      string
 	oldName    string
+	renamedAt  time.Time
 	askedAt    time.Time
 	startAfter time.Time
 	outage     outage
@@ -157,7 +161,7 @@ func (w *webName) open(wanted wantedWeb, epoch string) webReport {
 		}
 	}
 	if w.label != wanted.Label && w.device.rename(wanted.Label) == nil {
-		w.label, w.oldName = wanted.Label, w.report.FullName
+		w.label, w.oldName, w.renamedAt = wanted.Label, w.report.FullName, time.Now()
 	}
 	report := w.observe()
 	if report.State != stateReady {
@@ -166,7 +170,8 @@ func (w *webName) open(wanted wantedWeb, epoch string) webReport {
 	switch {
 	case w.label != wanted.Label:
 		report.State, report.Code = stateConnecting, "rename_failed"
-	case report.FullName == w.oldName && !strings.HasPrefix(report.FullName, w.label+"."):
+	case report.FullName == w.oldName && !strings.HasPrefix(report.FullName, w.label+".") &&
+		time.Since(w.renamedAt) < cmp.Or(w.options.renameTime, renameTime):
 		// The new preference can reach the device before the DNS name changes.
 		report.State = stateConnecting
 	default:

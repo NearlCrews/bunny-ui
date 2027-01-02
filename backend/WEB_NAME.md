@@ -33,7 +33,7 @@ The publisher ends the encryption, and passes each request to the app through th
 - It accepts 128 connections at once, and headers of 32 KB within 10 seconds. An answer has no time limit, because the page keeps its event stream open.
 - It asks for the certificate before the name counts as ready. After a failure, it tries again after 1, 5, 15, and then every 60 minutes, because Let's Encrypt limits the number of requests. The certificate puts the whole name into the [public list of certificates](https://certificate.transparency.dev).
 
-Tailscale adds a number when another device has the name. The page works under that name too, and shows the address that Tailscale assigned.
+Tailscale adds a number when another device has the name. The page works under that name too, and shows the address that Tailscale assigned. After a change of the name, the page waits for the new one for up to a minute. A name that a person gave to the device at Tailscale never changes with it, so the page then shows that one.
 
 ## The port for the Meshtastic app
 

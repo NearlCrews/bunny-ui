@@ -27,6 +27,7 @@ type options struct {
 	controlURL  string
 	certificate certificateSource
 	signInTime  time.Duration
+	renameTime  time.Duration
 }
 
 // publisher follows the plan of the keeper. Without the keeper, it keeps the last plan.

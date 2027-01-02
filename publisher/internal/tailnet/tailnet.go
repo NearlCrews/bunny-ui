@@ -66,6 +66,7 @@ type Tailnet struct {
 	links    map[string]chan struct{}  // closed once a person approved it
 	strange  map[string]bool           // a link that the other person approved
 	owned    map[key.NodePublic]string // a device of a person, and the name that it asked for
+	byHand   map[key.NodePublic]bool   // keeps the name that an administrator gave it
 	fresh    map[key.NodePublic]bool   // approved, and not seen since
 	machines map[key.NodePublic]bool   // waits for an administrator
 	person   map[key.NodePublic]string // whose device it is, if not the owner's
@@ -135,7 +136,7 @@ func Start(address string) (*Tailnet, error) {
 		removed: map[key.NodePublic]bool{}, reserved: map[string]bool{},
 		refusals: map[string]bool{}, phones: map[string]*tsnet.Server{}, dir: dir,
 		links: map[string]chan struct{}{}, strange: map[string]bool{}, owned: map[key.NodePublic]string{},
-		fresh: map[key.NodePublic]bool{}, machines: map[key.NodePublic]bool{},
+		byHand: map[key.NodePublic]bool{}, fresh: map[key.NodePublic]bool{}, machines: map[key.NodePublic]bool{},
 		person: map[key.NodePublic]string{}, settled: map[key.NodePublic]bool{},
 		users: map[string]tailcfg.UserID{},
 	}
@@ -323,7 +324,7 @@ func (t *Tailnet) seenLocked(r *http.Request, request *tailcfg.MapRequest) {
 		return
 	}
 	wanted := request.Hostinfo.Hostname
-	if wanted != t.owned[request.NodeKey] {
+	if wanted != t.owned[request.NodeKey] && !t.byHand[request.NodeKey] {
 		delete(t.labels, request.NodeKey)
 		t.owned[request.NodeKey], t.labels[request.NodeKey] = wanted, t.freeLocked(wanted)
 		node.Name = t.labels[request.NodeKey] + "." + Domain + "."
@@ -471,12 +472,12 @@ func (t *Tailnet) Expire(id string) bool {
 	return found
 }
 
-// Rename gives a device another name, as an administrator can.
+// Rename gives a device another name, as an administrator can. It no longer follows the device.
 func (t *Tailnet) Rename(id, label string) bool {
 	device, found := t.find(id)
 	if found {
 		t.mu.Lock()
-		t.labels[device.node.Key] = label
+		t.labels[device.node.Key], t.byHand[device.node.Key] = label, true
 		t.mu.Unlock()
 		device.node.Name = label + "." + Domain + "."
 		t.control.UpdateNode(device.node)
