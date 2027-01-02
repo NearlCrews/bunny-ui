@@ -2,7 +2,7 @@
 
 Open **Settings → Advanced: expert views, rules, and sharing → Radio management**. Search by radio name or ID. Open **Filter radios** to narrow the list by protocol, mesh group, or verified connection. From a selected radio on the map, use **More about this radio → Manage radio** to open its record directly.
 
-![Radio management showing the first 25 radios in a fictional fleet, with search and filters](media/radio-management.png)
+![Radio management beside a fictional map, with a search field, filters, and a list of radios with their connection, firmware, and last contact](media/radio-management.webp)
 
 Select a radio to see its identity and the evidence behind each fact.
 

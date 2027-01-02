@@ -38,7 +38,7 @@ Open **Map legend** and turn on **All known connections** to see the lines betwe
 
 Switch **Radio lines** and **MQTT lines** on or off independently. The choices apply to network links and ordinary packet paths. Radio markers and traceroute playback stay visible with both switches off. A route you opened stays on the map after its animation while you inspect it. BunnyUI remembers your choices in this browser. Select **Reset** to return to the first settings. Move your pointer over a toolbar button or focus it with the keyboard for a short description.
 
-![The Map legend on a fictional map, with a sample of each line and the switches for the lines to show](media/traffic-controls.webp)
+![The Map legend on a fictional map, with a sample of each line, the switches for the lines to show, and the button that centers on your radios](media/traffic-controls.webp)
 
 ## Watch recent packets
 
