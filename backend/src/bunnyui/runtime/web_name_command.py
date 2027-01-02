@@ -24,6 +24,8 @@ from bunnyui.services.web_name import WebNameService
 LOOK_SECONDS = 1.0
 # The publisher starts beside this command, so its silence means nothing at first.
 START_SECONDS = 45.0
+# The installer gives no advice after this one, because a person decided something else.
+CHANGED_ELSEWHERE = 3
 
 
 def tell(text: str) -> None:
@@ -75,10 +77,16 @@ def _join(
     service: WebNameService, name: str | None, ended: Event, clock: Callable[[], float]
 ) -> int:
     began, pressed, said = clock(), False, ""
+    # The name that this command set or found. From then on, only the page changes it.
+    settled: str | None = None
     while True:
         shown = service.at_computer()
         begins = shown.step in {Step.NEW, Step.AGAIN}
-        label = name or shown.label
+        gone = shown.step in {Step.NEW, Step.LEAVE}
+        if settled is not None and (gone or shown.label != settled):
+            tell("Somebody changed or removed this name meanwhile, so this command ends here.")
+            return CHANGED_ELSEWHERE
+        label = settled or name or shown.label
         if (begins and not pressed) or (label != shown.label and shown.step is not Step.LEAVE):
             try:
                 shown = service.save_at_computer(shown.revision, label, begins, uuid4().hex)
@@ -86,8 +94,10 @@ def _join(
                 if error.code != "revision_conflict":
                     raise
             else:
-                pressed = pressed or begins
+                pressed, settled = pressed or begins, label
             continue
+        if shown.step is not Step.LEAVE:
+            settled = label
         waited = clock() - began
         if shown.step is not Step.STOPPED or waited > START_SECONDS:
             words = _words(shown)

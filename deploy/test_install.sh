@@ -221,6 +221,7 @@ case "$*" in
         flock --nonblock "$BUNNY_UI_STATE_DIR/install.lock" true || exit 1
         if read -r -t 0.2; then exit 1; elif (( $? <= 128 )); then exit 1; fi
         echo 'Approve BunnyUI in Tailscale' >&2
+        [[ $HAS != *changed-on-page* ]] || exit 3
         [[ $HAS != *no-approval* ]] && echo https://bunnyui.fictional.ts.net ;;
     compose*'FROM auth_owner'*) if [[ $HAS == *owner* ]]; then echo 1; else echo 0; fi ;;
     compose*' up '*database) ;;
@@ -331,6 +332,10 @@ grep -Fq compose.publisher.yaml "$calls"
 refused 'To go on, run: ' first no-approval --tailscale ridge
 grep -Fq 'up --tailscale ridge' "$state/error"
 grep -Fxq "  http://127.0.0.1:$port/#setup=made-up_Token" <(first no-approval --tailscale 2>/dev/null || true)
+# After a change on the page, the same command would undo it.
+if first 'owner changed-on-page' --tailscale ridge > "$state/said" 2>"$state/error"; then exit 1; fi
+grep -Fxq 'Approve BunnyUI in Tailscale' "$state/error"
+if grep -Fq 'To go on' "$state/error"; then exit 1; fi
 # A local build is no download, so the installer may not try to get it.
 image='' first owner --build --tailscale > "$state/said" 2>"$state/error"
 grep -Fxq 'In your Tailscale network, open BunnyUI at https://bunnyui.fictional.ts.net' "$state/said"

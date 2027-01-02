@@ -206,8 +206,8 @@ export function reach(
     ...(names ?? [])
       .filter((name) => name.virtual_node_id === node.id && name.wanted)
       .map(
-        ({ label }) =>
-          `Devices that your Tailscale rules allow, through port ${NAME_PORT} of ${label}`,
+        ({ label, web_account }) =>
+          `${web_account ? `Only devices of the Tailscale account ${web_account}` : "Devices that your Tailscale rules allow"}, through port ${NAME_PORT} of ${label}`,
       ),
   ];
 }

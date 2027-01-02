@@ -908,14 +908,15 @@ invite_owner() {
 # BunnyUI works already, so nothing here can stop it or return to another version. The app in
 # its container asks for the link, and says the same as the page.
 join_tailnet() {
-    local link open_end again_command="$self up --tailscale${tailscale_name:+ $tailscale_name}"
+    local link open_end status=0 again_command="$self up --tailscale${tailscale_name:+ $tailscale_name}"
     printf 'BunnyUI is ready at %s\n' "$(address)"
     # The approval can take a while, and other commands may run meanwhile.
     exec 9>&-
     # This input ends with the installer, and then the command in the container ends too.
     exec {open_end}<> <(:)
-    if link=$("${compose[@]}" exec -T app python -m bunnyui.runtime.cli web-name \
-        ${tailscale_name:+--name "$tailscale_name"} <&"$open_end") && [[ $link == https://*.ts.net ]]; then
+    link=$("${compose[@]}" exec -T app python -m bunnyui.runtime.cli web-name \
+        ${tailscale_name:+--name "$tailscale_name"} <&"$open_end") || status=$?
+    if (( status == 0 )) && [[ $link == https://*.ts.net ]]; then
         # Somebody can have created the account meanwhile.
         if needs_owner; then
             printf 'Open this link on a device in your Tailscale network to create your account:\n  %s/#setup=%s\n' \
@@ -926,6 +927,8 @@ join_tailnet() {
         return
     fi
     if needs_owner; then invite_owner; fi
+    # Somebody changed or removed the name on the page, and the command said so.
+    (( status != 3 )) || exit 1
     fail "BunnyUI runs, but it has no address in Tailscale yet. To go on, run: $again_command"
 }
 

@@ -353,21 +353,37 @@ test("undoes a name change by deleting only the new name", async ({ page }) => {
 test("names every address that opens again with the connection", async ({
   page,
 }) => {
-  const mock = new PublicationMock([published()], valid, [
-    {
-      ...node,
-      settings: { ...node.settings, enabled: false, can_send: false },
-      status: { state: "off" },
-    },
-  ]);
+  const mock = new PublicationMock(
+    [
+      published(),
+      published({
+        id: "second",
+        label: "bunnyui",
+        device_id: null,
+        web_account: "owner@example.com",
+      }),
+    ],
+    valid,
+    [
+      {
+        ...node,
+        settings: { ...node.settings, enabled: false, can_send: false },
+        status: { state: "off" },
+      },
+    ],
+  );
   await mock.install(page);
   await page.goto(CONNECTION);
   await page
     .locator(".virtual-node")
     .getByRole("button", { name: "Turn on", exact: true })
     .click();
-  await expect(page.getByRole("dialog")).toContainText(
+  const places = page.getByRole("dialog").getByRole("listitem");
+  await expect(places.filter({ hasText: "ht-ridge" })).toHaveText(
     "Devices that your Tailscale rules allow, through port 4403 of ht-ridge",
+  );
+  await expect(places.filter({ hasText: "4403 of bunnyui" })).toHaveText(
+    "Only devices of the Tailscale account owner@example.com, through port 4403 of bunnyui",
   );
 });
 

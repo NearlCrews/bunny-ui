@@ -121,6 +121,29 @@ def test_a_change_from_the_page_meanwhile_is_no_problem() -> None:
     assert tailnet.join() == 0
 
 
+@pytest.mark.parametrize("name", [None, "ridge"])
+@pytest.mark.parametrize("change", ["renamed", "removing", "removed"])
+def test_a_waiting_command_leaves_a_change_from_the_page_alone(
+    change: str, name: str | None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Changed(Tailnet):
+        @override
+        def wait(self, timeout: float | None = None) -> bool:
+            super().wait(timeout)
+            assert self.stored is not None
+            self.stored = {
+                "renamed": replace(self.stored, revision=9, label="roof"),
+                "removing": replace(self.stored, revision=9, removing=True),
+                "removed": None,
+            }[change]
+            return False
+
+    tailnet = Changed(WAITING)
+    assert tailnet.join(name) == 3 and len(tailnet.saved) == 1 and tailnet.seconds == 1
+    printed = capsys.readouterr()
+    assert printed.out == "" and printed.err.count("Somebody changed or removed this name") == 1
+
+
 def test_it_does_not_wait_forever(capsys: pytest.CaptureFixture[str]) -> None:
     tailnet = Tailnet(WAITING)
     assert tailnet.join() == 1 and tailnet.seconds == 1800
