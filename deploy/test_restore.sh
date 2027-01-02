@@ -120,10 +120,11 @@ reported() { sed -n "s/^$1=//p" "$work/report" | tail -n 1; }
 present() { git -C "$work/checkout" log -1 --format=%s; }
 at_stage() { grep -Fxq "stage=$1" "$BUNNY_UI_STATE_DIR/update"; }
 # Save all data, and compare it later. Leave out what a running version and a request write:
-# times of last use, request counts, and measurements.
+# times of last use, request counts, measurements, and the jobs that the worker does at each full hour.
 save_data() {
     local table excluded=()
-    for table in auth_session auth_rate maintenance_state rule_runtime storage_pressure storage_sample web_name_status; do
+    for table in auth_session auth_rate maintenance_state maintenance_task rollup_bucket rule_runtime \
+        storage_pressure storage_sample web_name_status; do
         excluded+=(--exclude-table-data="public.$table")
     done
     docker exec "$project-database-1" pg_dump -U bunnyui -d bunnyui --schema=public --data-only --inserts \
