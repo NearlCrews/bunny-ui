@@ -771,12 +771,16 @@ def check_publisher(stack: Stack) -> None:
     """The publisher holds its own state, and reaches nothing else of this deployment."""
     mounts: dict[str, set[str]] = {}
     networks: dict[str, set[str]] = {}
-    for service in ("app", "worker", "connectors", "publisher"):
+    containers: dict[str, str] = {}
+    targets = ["database:5432", "app:4180"]
+    ports = {"database": 5432, "app": 4180, "connectors": 4403}
+    for service in ("database", "app", "worker", "connectors", "publisher"):
         container = stack.compose("ps", "--quiet", service).strip()
         inspected = stack.docker("container", "inspect", container)
         if inspected.returncode:
             raise HarnessError("Cannot inspect the containers of this fixture")
         record = json.loads(inspected.stdout)[0]
+        containers[service] = container
         mounts[service] = {
             str(Path(item["Source"]).relative_to(stack.directory))
             for item in record["Mounts"]
@@ -785,6 +789,12 @@ def check_publisher(stack: Stack) -> None:
         networks[service] = {
             name.rsplit("_", 1)[1] for name in record["NetworkSettings"]["Networks"]
         }
+        if service in ports:
+            joined = record["NetworkSettings"]["Networks"].values()
+            addresses = [item["IPAddress"] for item in joined]
+            if not addresses or not all(addresses):
+                raise HarnessError(f"The {service} service has no address")
+            targets += [f"{address}:{ports[service]}" for address in addresses]
     if mounts["publisher"] != {"publisher/sockets", "publisher/state", "publisher/web"}:
         raise HarnessError("The publisher has more than its own directories")
     if networks["publisher"] != {"tailnet"}:
@@ -799,15 +809,7 @@ def check_publisher(stack: Stack) -> None:
         if ("secrets/master_private_key" in mounts[service]) != (service == "connectors"):
             raise HarnessError("Only the connectors service may open a sealed secret")
     # The publisher image has no shell, so another program tries from inside its network.
-    container = stack.compose("ps", "--quiet", "publisher").strip()
-    targets = ["database:5432", "app:4180"]
-    for service, port in (("database", 5432), ("app", 4180), ("connectors", 4403)):
-        other = stack.compose("ps", "--quiet", service).strip()
-        listed = json.loads(stack.docker("container", "inspect", other).stdout)[0]
-        addresses = [item["IPAddress"] for item in listed["NetworkSettings"]["Networks"].values()]
-        if not all(addresses):
-            raise HarnessError(f"The {service} service has no address")
-        targets += [f"{address}:{port}" for address in addresses]
+    container = containers["publisher"]
     attempt = (
         "import socket, sys\n"
         "for target in sys.argv[1:]:\n"
