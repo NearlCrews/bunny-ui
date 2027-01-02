@@ -53,8 +53,8 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@biomejs/biome": "2.6.12",
-    "@eslint/js": "10.0.1",
     "@hey-api/openapi-ts": "0.99.0",
+    "@maplibre/maplibre-gl-style-spec": "27.7.0",
     "@playwright/test": "1.66.1",
     "@sveltejs/vite-plugin-svelte": "7.4.0",
     "@types/geojson": "7946.0.16",
@@ -65,7 +65,6 @@
     "prettier": "3.10.3",
     "prettier-plugin-svelte": "4.2.0",
     "svelte-check": "4.8.2",
-    "svelte-eslint-parser": "1.13.0",
     "terser": "5.51.4",
     "typescript": "6.0.3",
     "typescript-eslint": "8.79.0",
