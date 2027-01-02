@@ -3,7 +3,12 @@ import type {
   Workspace,
   WorkspaceNode,
 } from "../../contracts/foundation-client/types.gen";
-import { backLink, clearCenter, controlEvents, emitEvent } from "./workspace-controls";
+import {
+  backLink,
+  clearCenter,
+  controlEvents,
+  emitEvent,
+} from "./workspace-controls";
 import { makeNode, makeSnapshot, makeWorkspace } from "./workspace-data";
 
 /** A small made-up mesh that a test can change, for tests of the map. */
