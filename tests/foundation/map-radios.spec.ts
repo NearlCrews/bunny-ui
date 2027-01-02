@@ -1,13 +1,7 @@
-import {
-  type APIRequestContext,
-  expect,
-  type Locator,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { WorkspaceNode } from "../../contracts/foundation-client/types.gen";
 import { mockKey } from "./commands-mock";
-import { fixtureMetadata, signInFixture } from "./fixture-auth";
+import { fixtureMetadata, renewedSignIn } from "./fixture-auth";
 import { expectAccessible, expectReflow } from "./page-checks";
 import {
   change,
@@ -38,16 +32,12 @@ import { makeLink } from "./workspace-data";
 
 const KM_PER_DEGREE = 111.195;
 const KM_PER_MILE = 1.609344;
-let session: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
 test.use({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
 
-test.beforeAll(async ({ request }) => {
-  session = await signInFixture(request);
-});
-
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(session.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.addInitScript(() => {
     localStorage.setItem("bunnyui.basemap", "none");
   });

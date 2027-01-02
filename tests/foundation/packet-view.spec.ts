@@ -1,11 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import {
-  type APIRequestContext,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type {
   Command,
   Movement,
@@ -13,7 +8,7 @@ import type {
   NodeCommandCapabilities,
 } from "../../contracts/foundation-client/types.gen";
 import { SendingPause, turnOnSending } from "./commands-mock";
-import { fixtureMetadata, fixtureState, signInFixture } from "./fixture-auth";
+import { fixtureMetadata, fixtureState, renewedSignIn } from "./fixture-auth";
 import { expectAccessible, expectReflow, withPermissions } from "./page-checks";
 import { NOW, openMap, own, radio, serve } from "./radio-mesh";
 import {
@@ -29,16 +24,12 @@ import {
 const EPOCH = "12345678-1234-4234-8234-123456789abc";
 const COMMAND = "made-up-trace";
 const evidence = resolve(fixtureState as string, "packet-view");
-let session: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
 test.use({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
 
-test.beforeAll(async ({ request }) => {
-  session = await signInFixture(request);
-});
-
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(session.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.addInitScript(() => {
     localStorage.setItem("bunnyui.basemap", "none");
     // A path is on the map for a moment, so each one is noted when it appears.
