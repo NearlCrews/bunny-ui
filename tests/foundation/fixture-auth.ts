@@ -24,8 +24,12 @@ if (
 )
   throw new Error("An isolated loopback fixture is required");
 
+export const fixturePassword = readFileSync(
+  fixtureMetadata.password_file,
+  "utf8",
+).trim();
+
 export async function signInFixture(request: APIRequestContext) {
-  const password = readFileSync(fixtureMetadata.password_file, "utf8").trim();
   const status = await request.get("/api/v1/setup/status");
   if (!((await status.json()) as { claimed: boolean }).claimed) {
     const setup = await request.post("/api/v1/setup", {
@@ -36,14 +40,14 @@ export async function signInFixture(request: APIRequestContext) {
           "utf8",
         ).trim(),
         username: fixtureMetadata.username,
-        password,
+        password: fixturePassword,
       },
     });
     if (setup.status() !== 200) throw new Error("Fixture owner setup failed");
   }
   const login = await request.post("/api/v1/auth/login", {
     headers: { Origin: fixtureMetadata.origin },
-    data: { username: fixtureMetadata.username, password },
+    data: { username: fixtureMetadata.username, password: fixturePassword },
   });
   if (login.status() !== 200) throw new Error("Fixture owner sign-in failed");
   return request.storageState();

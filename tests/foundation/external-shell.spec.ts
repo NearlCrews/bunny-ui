@@ -1,16 +1,13 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import {
-  type APIRequestContext,
-  expect,
-  type Locator,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import type {
   Snapshot,
   Workspace,
 } from "../../contracts/foundation-client/types.gen";
+import {
+  fixtureMetadata,
+  fixturePassword,
+  renewedSignIn,
+} from "./fixture-auth";
 import { expectAccessible, expectReflow, withPermissions } from "./page-checks";
 import { leaveWithDraft } from "./radio-mesh";
 import {
@@ -28,47 +25,13 @@ import {
   stopLiveUpdates,
 } from "./workspace-controls";
 
-const state = process.env.BUNNY_UI_BROWSER_STATE;
-if (!state) throw new Error("Use the owned compiled-browser fixture runner");
-const metadata: {
-  fixture_only: boolean;
-  origin: string;
-  username: string;
-  password_file: string;
-  setup_token_file: string;
-} = JSON.parse(readFileSync(resolve(state, "browser.json"), "utf8"));
-if (!metadata.fixture_only || new URL(metadata.origin).hostname !== "127.0.0.1")
-  throw new Error("An isolated loopback fixture is required");
-const password = readFileSync(metadata.password_file, "utf8").trim();
-let authenticatedState: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
-test.beforeAll(async ({ request }) => {
-  const status = await request.get(`${metadata.origin}/api/v1/setup/status`);
-  const setup = (await status.json()) as { claimed: boolean };
-  if (!setup.claimed) {
-    const created = await request.post(`${metadata.origin}/api/v1/setup`, {
-      headers: { Origin: metadata.origin },
-      data: {
-        setup_token: readFileSync(metadata.setup_token_file, "utf8").trim(),
-        username: metadata.username,
-        password,
-      },
-    });
-    expect([200, 201]).toContain(created.status());
-  }
-  const signedIn = await request.post(`${metadata.origin}/api/v1/auth/login`, {
-    headers: { Origin: metadata.origin },
-    data: { username: metadata.username, password },
-  });
-  expect(signedIn.status()).toBe(200);
-  authenticatedState = await request.storageState();
-});
-
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(authenticatedState.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.origin !== metadata.origin && url.protocol !== "blob:")
+    if (url.origin !== fixtureMetadata.origin && url.protocol !== "blob:")
       await route.abort();
     else await route.continue();
   });
@@ -595,7 +558,7 @@ test("keeps Access mounted behind inert background on expiry to preserve one-tim
   browser,
 }) => {
   const context = await browser.newContext({
-    baseURL: metadata.origin,
+    baseURL: fixtureMetadata.origin,
     reducedMotion: "reduce",
   });
   const page = await context.newPage();
@@ -611,8 +574,10 @@ test("keeps Access mounted behind inert background on expiry to preserve one-tim
     });
 
     await page.goto("/settings/access");
-    await page.getByLabel("Username", { exact: true }).fill(metadata.username);
-    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page
+      .getByLabel("Username", { exact: true })
+      .fill(fixtureMetadata.username);
+    await page.getByLabel("Password", { exact: true }).fill(fixturePassword);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(
       page.getByRole("heading", {
@@ -655,7 +620,7 @@ test("keeps Access mounted behind inert background on expiry to preserve one-tim
           status: 200,
           contentType: "application/json",
           json: {
-            username: metadata.username,
+            username: fixtureMetadata.username,
             permissions: ["observe:read", "admin"],
             session_id: "synthetic-reauth-session",
           },
@@ -674,7 +639,7 @@ test("keeps Access mounted behind inert background on expiry to preserve one-tim
     ).toHaveCount(0);
     await expect(tokenField).toHaveValue(tokenValue);
 
-    await dialog.getByLabel("Password", { exact: true }).fill(password);
+    await dialog.getByLabel("Password", { exact: true }).fill(fixturePassword);
     await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId("foundation-workspace")).not.toHaveAttribute(
@@ -736,7 +701,7 @@ test("reopens required expired-session dialog on Escape or close and completes r
         status: 200,
         contentType: "application/json",
         json: {
-          username: metadata.username,
+          username: fixtureMetadata.username,
           permissions: ["observe:read", "admin"],
           session_id: "synthetic-reauth-session",
         },
@@ -770,7 +735,7 @@ test("reopens required expired-session dialog on Escape or close and completes r
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("open", "");
 
-  await dialog.getByLabel("Password", { exact: true }).fill(password);
+  await dialog.getByLabel("Password", { exact: true }).fill(fixturePassword);
   await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId("foundation-workspace")).not.toHaveAttribute(

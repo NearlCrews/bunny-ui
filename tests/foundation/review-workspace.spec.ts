@@ -1,16 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import {
-  type APIRequestContext,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type {
   Snapshot,
   Workspace,
 } from "../../contracts/foundation-client/types.gen";
+import {
+  fixtureMetadata,
+  fixturePassword,
+  renewedSignIn,
+} from "./fixture-auth";
 import { expectReflow } from "./page-checks";
 import { leaving } from "./radio-mesh";
 import {
@@ -26,51 +24,17 @@ import {
   selectionPanel,
 } from "./workspace-controls";
 
-const state = process.env.BUNNY_UI_BROWSER_STATE;
-if (!state) throw new Error("Use the owned compiled-browser fixture runner");
-const metadata: {
-  fixture_only: boolean;
-  origin: string;
-  username: string;
-  password_file: string;
-  setup_token_file: string;
-} = JSON.parse(readFileSync(resolve(state, "browser.json"), "utf8"));
-if (!metadata.fixture_only || new URL(metadata.origin).hostname !== "127.0.0.1")
-  throw new Error("An isolated loopback fixture is required");
-const password = readFileSync(metadata.password_file, "utf8").trim();
-let authenticatedState: Awaited<ReturnType<APIRequestContext["storageState"]>>;
-
-test.beforeAll(async ({ request }) => {
-  const status = await request.get(`${metadata.origin}/api/v1/setup/status`);
-  const setup = (await status.json()) as { claimed: boolean };
-  if (!setup.claimed) {
-    const created = await request.post(`${metadata.origin}/api/v1/setup`, {
-      headers: { Origin: metadata.origin },
-      data: {
-        setup_token: readFileSync(metadata.setup_token_file, "utf8").trim(),
-        username: metadata.username,
-        password,
-      },
-    });
-    expect([200, 201]).toContain(created.status());
-  }
-  const signedIn = await request.post(`${metadata.origin}/api/v1/auth/login`, {
-    headers: { Origin: metadata.origin },
-    data: { username: metadata.username, password },
-  });
-  expect(signedIn.status()).toBe(200);
-  authenticatedState = await request.storageState();
-});
+const signIn = renewedSignIn();
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: "wait" });
 });
 
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(authenticatedState.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.origin !== metadata.origin && url.protocol !== "blob:")
+    if (url.origin !== fixtureMetadata.origin && url.protocol !== "blob:")
       await route.abort();
     else await route.continue();
   });
@@ -283,7 +247,10 @@ test("keeps the overlap chooser open across live scene updates", async ({
     (node) => node.id === "fixture-ridge",
   );
   const toggle = await page.request.put("/api/v1/nodes/fixture-ridge/watched", {
-    headers: { Origin: metadata.origin, "Idempotency-Key": randomUUID() },
+    headers: {
+      Origin: fixtureMetadata.origin,
+      "Idempotency-Key": randomUUID(),
+    },
     data: { watched: !ridge?.watched },
   });
   expect(toggle.status()).toBe(202);
@@ -320,7 +287,10 @@ test("confirms a watch change that both bounded results omit from a read of that
   };
   const setWatched = async (value: boolean): Promise<void> => {
     const response = await page.request.put(`/api/v1/nodes/${node}/watched`, {
-      headers: { Origin: metadata.origin, "Idempotency-Key": randomUUID() },
+      headers: {
+        Origin: fixtureMetadata.origin,
+        "Idempotency-Key": randomUUID(),
+      },
       data: { watched: value },
     });
     expect(response.status()).toBe(202);
@@ -468,7 +438,7 @@ test("reauthenticates on 401 from node inspector subpanels while keeping drafts 
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          username: metadata.username,
+          username: fixtureMetadata.username,
           permissions: ["observe:read", "admin"],
           session_id: "synthetic-reauth-session",
         }),
@@ -486,7 +456,7 @@ test("reauthenticates on 401 from node inspector subpanels while keeping drafts 
     "inert",
     "",
   );
-  await dialog.getByLabel("Password", { exact: true }).fill(password);
+  await dialog.getByLabel("Password", { exact: true }).fill(fixturePassword);
   await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await expect(inspector.getByLabel("Latitude", { exact: true })).toHaveValue(
@@ -520,7 +490,7 @@ test("reauthenticates on 401 from node inspector subpanels while keeping drafts 
       /\/api\/v1\/nodes\/[^/]+\/data$/.test(new URL(response.url()).pathname) &&
       response.status() !== 401,
   );
-  await dialog.getByLabel("Password", { exact: true }).fill(password);
+  await dialog.getByLabel("Password", { exact: true }).fill(fixturePassword);
   await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await recoveredMetadata;

@@ -1,12 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import {
-  type APIRequestContext,
-  expect,
-  type Locator,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { fixtureMetadata, renewedSignIn } from "./fixture-auth";
 import {
   mapOptions,
   openMapOptions,
@@ -14,47 +7,13 @@ import {
   selectionPanel,
 } from "./workspace-controls";
 
-const state = process.env.BUNNY_UI_BROWSER_STATE;
-if (!state) throw new Error("Use the owned compiled-browser fixture runner");
-const metadata: {
-  fixture_only: boolean;
-  origin: string;
-  username: string;
-  password_file: string;
-  setup_token_file: string;
-} = JSON.parse(readFileSync(resolve(state, "browser.json"), "utf8"));
-if (!metadata.fixture_only || new URL(metadata.origin).hostname !== "127.0.0.1")
-  throw new Error("An isolated loopback fixture is required");
-const password = readFileSync(metadata.password_file, "utf8").trim();
-let authenticatedState: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
-test.beforeAll(async ({ request }) => {
-  const status = await request.get(`${metadata.origin}/api/v1/setup/status`);
-  const setup = (await status.json()) as { claimed: boolean };
-  if (!setup.claimed) {
-    const created = await request.post(`${metadata.origin}/api/v1/setup`, {
-      headers: { Origin: metadata.origin },
-      data: {
-        setup_token: readFileSync(metadata.setup_token_file, "utf8").trim(),
-        username: metadata.username,
-        password,
-      },
-    });
-    expect([200, 201]).toContain(created.status());
-  }
-  const signedIn = await request.post(`${metadata.origin}/api/v1/auth/login`, {
-    headers: { Origin: metadata.origin },
-    data: { username: metadata.username, password },
-  });
-  expect(signedIn.status()).toBe(200);
-  authenticatedState = await request.storageState();
-});
-
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(authenticatedState.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.origin !== metadata.origin && url.protocol !== "blob:")
+    if (url.origin !== fixtureMetadata.origin && url.protocol !== "blob:")
       await route.abort();
     else await route.continue();
   });

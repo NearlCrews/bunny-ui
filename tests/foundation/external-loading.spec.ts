@@ -1,15 +1,9 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import {
-  type APIRequestContext,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type {
   Identity,
   Snapshot,
 } from "../../contracts/foundation-client/types.gen";
+import { fixtureMetadata, renewedSignIn } from "./fixture-auth";
 import {
   backLink,
   openAdvanced,
@@ -19,54 +13,18 @@ import {
   stopLiveUpdates,
 } from "./workspace-controls";
 
-const state = process.env.BUNNY_UI_BROWSER_STATE;
-if (!state) throw new Error("Use the owned compiled-browser fixture runner");
-const metadata: {
-  fixture_only: boolean;
-  origin: string;
-  username: string;
-  password_file: string;
-  setup_token_file: string;
-} = JSON.parse(readFileSync(resolve(state, "browser.json"), "utf8"));
-if (
-  metadata.fixture_only !== true ||
-  new URL(metadata.origin).hostname !== "127.0.0.1"
-)
-  throw new Error("An isolated loopback fixture is required");
-const password = readFileSync(metadata.password_file, "utf8").trim();
-let authenticatedState: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
 const accessModule = /\/assets\/Access-[^/]+\.js$/;
 const pluginsModule = /\/assets\/Plugins-[^/]+\.js$/;
 const catalogModule = /\/assets\/CatalogPage-[^/]+\.js$/;
 const accessInventory = /^\/api\/v1\/auth\/(credentials|audit)$/;
 
-test.beforeAll(async ({ request }) => {
-  const status = await request.get("/api/v1/setup/status");
-  if (!((await status.json()) as { claimed: boolean }).claimed) {
-    const setup = await request.post("/api/v1/setup", {
-      headers: { Origin: metadata.origin },
-      data: {
-        setup_token: readFileSync(metadata.setup_token_file, "utf8").trim(),
-        username: metadata.username,
-        password,
-      },
-    });
-    expect(setup.status()).toBe(200);
-  }
-  const login = await request.post("/api/v1/auth/login", {
-    headers: { Origin: metadata.origin },
-    data: { username: metadata.username, password },
-  });
-  expect(login.status()).toBe(200);
-  authenticatedState = await request.storageState();
-});
-
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies(authenticatedState.cookies);
+test.beforeEach(async ({ context, page, request }) => {
+  await signIn(context, request);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.origin !== metadata.origin && url.protocol !== "blob:")
+    if (url.origin !== fixtureMetadata.origin && url.protocol !== "blob:")
       await route.abort();
     else await route.continue();
   });

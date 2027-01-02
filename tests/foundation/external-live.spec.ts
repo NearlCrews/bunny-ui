@@ -1,61 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import {
-  type APIRequestContext,
-  type Browser,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
+import { type Browser, expect, type Page, test } from "@playwright/test";
 import type {
   Snapshot,
   Workspace,
 } from "../../contracts/foundation-client/types.gen";
+import { fixtureMetadata, renewedSignIn } from "./fixture-auth";
 import {
   controlEvents,
   emitEvent,
   refreshObservations,
 } from "./workspace-controls";
 
-const state = process.env.BUNNY_UI_BROWSER_STATE;
-if (!state) throw new Error("Use the owned compiled-browser fixture runner");
-const metadata: {
-  fixture_only: boolean;
-  origin: string;
-  username: string;
-  password_file: string;
-  setup_token_file: string;
-} = JSON.parse(readFileSync(resolve(state, "browser.json"), "utf8"));
-if (!metadata.fixture_only || new URL(metadata.origin).hostname !== "127.0.0.1")
-  throw new Error("An isolated loopback fixture is required");
-const password = readFileSync(metadata.password_file, "utf8").trim();
-let authenticatedState: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+const signIn = renewedSignIn();
 
-test.beforeAll(async ({ request }) => {
-  const status = await request.get(`${metadata.origin}/api/v1/setup/status`);
-  const setup = (await status.json()) as { claimed: boolean };
-  if (!setup.claimed) {
-    const created = await request.post(`${metadata.origin}/api/v1/setup`, {
-      headers: { Origin: metadata.origin },
-      data: {
-        setup_token: readFileSync(metadata.setup_token_file, "utf8").trim(),
-        username: metadata.username,
-        password,
-      },
-    });
-    expect([200, 201]).toContain(created.status());
-  }
-  const signedIn = await request.post(`${metadata.origin}/api/v1/auth/login`, {
-    headers: { Origin: metadata.origin },
-    data: { username: metadata.username, password },
-  });
-  expect(signedIn.status()).toBe(200);
-  authenticatedState = await request.storageState();
-});
-
-test.beforeEach(async ({ context }) => {
-  await context.addCookies(authenticatedState.cookies);
+test.beforeEach(async ({ context, request }) => {
+  await signIn(context, request);
 });
 
 test.afterEach(async ({ page }) => {
@@ -210,7 +169,7 @@ async function inWorker(browser: Browser, expression: string): Promise<number> {
     const workers = targets.targetInfos.filter(
       (target) =>
         target.type === "shared_worker" &&
-        target.url.startsWith(metadata.origin),
+        target.url.startsWith(fixtureMetadata.origin),
     );
     if (workers.length !== 1 || !workers[0])
       throw new Error("Expected exactly one shared event worker");
@@ -288,7 +247,10 @@ async function toggleWatched(page: Page): Promise<string> {
   const ridge = snapshot.nodes.find((node) => node.id === "fixture-ridge");
   if (!ridge) throw new Error("The synthetic fixture needs Fixture Ridge");
   const change = await page.request.put("/api/v1/nodes/fixture-ridge/watched", {
-    headers: { Origin: metadata.origin, "Idempotency-Key": randomUUID() },
+    headers: {
+      Origin: fixtureMetadata.origin,
+      "Idempotency-Key": randomUUID(),
+    },
     data: { watched: !ridge.watched },
   });
   expect(change.status()).toBe(202);
