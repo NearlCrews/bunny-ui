@@ -1028,8 +1028,14 @@ start_again() {
 
 # Ctrl+C, a closed window, or another signal came after stop_and_save began.
 stop_signals=(INT TERM HUP QUIT PIPE)
+catch_signals() {
+    exec {messages}>&2
+    trap interrupted "${stop_signals[@]}"
+}
 interrupted() {
     trap '' "${stop_signals[@]}"
+    # The command that the signal cut off can have its errors hidden, and this needs to be seen.
+    exec 2>&"$messages"
     # A restore that has begun says itself how it goes on.
     reject_pending_restore
     if [[ $changing == true ]]; then
@@ -1050,7 +1056,7 @@ stop_and_save() { # COMMAND THAT NOTES IT
     { : > "$state/stopped" && sync -- "$state/stopped" "$state"; } || return 1
     backup_dir=
     changing=false
-    trap interrupted "${stop_signals[@]}"
+    catch_signals
     if stop_all && make_backup "$HOME" "$schema" && "$1"; then
         changing=true
         return 0
@@ -1730,7 +1736,7 @@ finish_return() {
         fail "BunnyUI could not get the version from before. Nothing has changed. Try again with: $self up"
     backup_dir=
     changing=true
-    trap interrupted "${stop_signals[@]}"
+    catch_signals
     undo_update || fail_return
     unset BUNNY_UI_IMAGE BUNNY_UI_PUBLISHER_IMAGE
     BUNNY_UI_AFTER_RETURN=1 exec "${again[@]}" up "${arguments[@]}"

@@ -194,6 +194,7 @@ case " \$* " in
         --format '{{.Label "com.docker.compose.service"}}' > "$work/during-backup"
         [[ ! -e $work/slow ]] || { touch "$work/now"; sleep 5; } ;;
     *' ps --no-trunc '*) [[ ! -e $work/no-list ]] || exit 1 ;;
+    *' stop -t 35 '*) [[ ! -e $work/slow-stop ]] || { touch "$work/now"; sleep 2; } ;;
     # A return that stops in the middle of the new data, after it, and while the services start.
     *' psql '*' --file=- '*) ! holds data || { { head -n 200; pause; } | $(command -v docker) "\$@"; exit; } ;;
     *' run '*' migrate migrate '*) ! holds migrate || ! grep -qx stage=2 "$BUNNY_UI_STATE_DIR/update" || pause ;;
@@ -528,6 +529,13 @@ EOT
     }
     # From here on, the containers name their image by its digest.
     ui up
+    # While the services stop, the errors of Docker are hidden, but not this message.
+    touch "$work/slow-stop"
+    interrupt key restore "$first"
+    rm "$work/slow-stop"
+    says 'Nothing has changed, and BunnyUI runs as before'
+    for _ in {1..60}; do if [[ $(signed_in) == 200 ]]; then break; fi; sleep 1; done
+    settled 1 1
     touch "$work/slow"
     for how in key window TERM; do
         for command in restore up; do
