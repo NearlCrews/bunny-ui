@@ -36,6 +36,9 @@ mkdir -m 700 "$HOME" "$BUNNY_UI_STATE_DIR"
 project=bunny-ui-$(printf '%s' "$BUNNY_UI_STATE_DIR" | sha256sum | cut -c 1-12)
 checkout=$work/checkout
 
+# shellcheck source=deploy/test_helpers.sh
+source "$here/test_helpers.sh"
+
 remove_all() {
     docker ps --all --quiet --filter "label=com.docker.compose.project=$project" | xargs -r docker rm --force --volumes
     docker rm --force --volumes "$name"
@@ -48,25 +51,9 @@ remove_all() {
         xargs -r docker image rm --force
     rm -rf -- "$work"
 }
-cleanup() {
-    local status=$?
-    set +e
-    trap - ERR
-    if (( status )); then
-        printf -- '--- the last output\n' >&2
-        tail -n 40 "$work/output" >&2
-    fi
-    kill_update
-    remove_all > /dev/null 2>&1
-    exit "$status"
-}
 trap cleanup EXIT
 trap 'echo "Line $LINENO failed" >&2' ERR
 
-step() { printf '\n== %s (%d s)\n' "$1" "$SECONDS"; }
-ui() { "$checkout/deploy/compose.sh" "$@" > "$work/output" 2>&1 < /dev/null; }
-says() { grep -Fq -- "$1" "$work/output" || { echo "Missing: $1" >&2; exit 1; }; }
-is() { [[ $1 == "$2" ]] || { echo "Expected $2, and got $1" >&2; exit 1; }; }
 data() { python3 "$here/update_data.py" --state "$BUNNY_UI_STATE_DIR" --port "$port" "$@"; }
 releases() { "$here/fictional_releases.sh" "$work/releases" "$@"; }
 release() { releases release "$1" "$2"; releases latest "$1"; } # VERSION KIND
@@ -74,18 +61,6 @@ label_of() { docker image inspect --format "{{index .Config.Labels \"$label.$2\"
 # The version of a service that runs, as the image of its container says it.
 runs() { docker inspect --format "{{.State.Status}} {{index .Config.Labels \"$label.version\"}}" "$project-$1-1"; }
 
-# An update runs in a session of its own, with everything that it started.
-kill_update() {
-    local run
-    for run in $(pgrep -f "$checkout/deploy/compose.sh update\$"); do
-        if [[ $(ps -o sid= -p "$run" | tr -d ' ') == "$run" ]]; then
-            pkill -KILL --session "$run" || true
-        else
-            # The line above can have ended it already.
-            kill -KILL "$run" || true
-        fi
-    done
-} 2>/dev/null
 fails() { # an update that must not work
     if ui update; then echo 'This update must not succeed' >&2; exit 1; fi
 }
