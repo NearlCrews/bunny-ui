@@ -24,6 +24,7 @@ const at = (minute: number): string =>
 const node = (id: string, name: string, own = false): MessageNode => ({
   id,
   name,
+  short_name: null,
   native_id: `!${id.padEnd(8, "0").slice(0, 8)}`,
   own,
 });
@@ -64,6 +65,7 @@ export const message = (
   conflicting: false,
   tapback: false,
   answers_packet: false,
+  to_you: false,
   reply_to: null,
   packet_id: 1_000 + sequence,
   reply_preview: null,

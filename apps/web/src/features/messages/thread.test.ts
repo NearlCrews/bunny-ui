@@ -47,6 +47,7 @@ const message = (
     id: "fictional-ridge",
     name: "Fictional Ridge",
     native_id: "!00000001",
+    short_name: null,
     own: false,
   },
   outgoing: false,
@@ -63,6 +64,7 @@ const message = (
   receptions: [reception("live")],
   packet_id: null,
   reply_preview: null,
+  to_you: false,
   reactions: [],
   ...changes,
 });

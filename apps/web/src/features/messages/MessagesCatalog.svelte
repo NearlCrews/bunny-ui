@@ -16,6 +16,7 @@
   const node = (id: string, name: string, own = false): MessageNode => ({
     id,
     name,
+    short_name: null,
     native_id: `!0000000${id.slice(-1)}`,
     own,
   });
@@ -73,6 +74,7 @@
     ],
     packet_id: 305_419_896,
     reply_preview: null,
+    to_you: false,
     reactions: [],
   };
   const rx = (

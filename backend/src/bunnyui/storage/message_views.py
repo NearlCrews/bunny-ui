@@ -32,6 +32,7 @@ from bunnyui.domain.messages import (
 )
 from bunnyui.domain.sources import mesh_node_id, node_number
 from bunnyui.storage.command_tables import CommandRow
+from bunnyui.storage.identity_tables import NodeNameRow
 from bunnyui.storage.message_delivery import (
     delivery_view,
     evidence_gateway_nodes,
@@ -90,8 +91,17 @@ def message_nodes(session: Session, wanted: Collection[tuple[str, str]]) -> dict
             select(NodeProjection.id, NodeProjection.name).where(NodeProjection.id.in_(ids))
         )
     }
+    # A node can have had several short names, and the newest one comes last.
+    short_names = {
+        id: name
+        for id, name in session.execute(
+            select(NodeNameRow.node_id, NodeNameRow.name)
+            .where(NodeNameRow.node_id.in_(ids), NodeNameRow.short)
+            .order_by(NodeNameRow.seen_at, NodeNameRow.name)
+        )
+    }
     return {
-        id: MessageNode(id, native, names.get(id), native in own[network])
+        id: MessageNode(id, native, names.get(id), short_names.get(id), native in own[network])
         for id, (network, native) in ids.items()
     }
 
@@ -175,6 +185,28 @@ def _mentions(session: Session, network: str) -> str | None:
             # A name of one or two letters is also a word, so it needs the sign of a mention.
             found.append(("@" if len(name) < 3 else "") + re.escape(name))
     return rf"(?<!\w)(?:{'|'.join(found)})(?!\w)" if found else None
+
+
+def _mentioning(session: Session, rows: Collection[MessageRow], cutoff: datetime) -> set[str]:
+    """Return the IDs of the received messages that mention an own radio."""
+    received: dict[str, list[str]] = {}
+    for row in rows:
+        stored = row.text_state == TextState.STORED and row.at > cutoff
+        if row.counts_as_unread and not row.tapback and stored:
+            received.setdefault(row.network_id, []).append(row.id)
+    found: set[str] = set()
+    for network, ids in received.items():
+        pattern = _mentions(session, network)
+        if pattern is not None:
+            found.update(
+                session.scalars(
+                    select(MessageTextRow.message_id).where(
+                        MessageTextRow.message_id.in_(ids),
+                        MessageTextRow.body.op("~*")(pattern),
+                    )
+                )
+            )
+    return found
 
 
 def replies_to_you(
@@ -622,6 +654,7 @@ def message_views(
         (parent.network_id, parent.sender_id) for parent in answered.values()
     }
     nodes = message_nodes(session, wanted_nodes)
+    mentioning = _mentioning(session, rows, cutoff)
 
     def _build_reaction(row: MessageRow) -> MessageReaction:
         state = _text_state(row.text_state, row.at, cutoff)
@@ -682,6 +715,13 @@ def message_views(
                 answers_packet=row.reply_to is not None,
                 reply_to=parent.id if parent is not None else None,
                 reply_preview=_build_preview(parent),
+                to_you=row.id in mentioning
+                or (
+                    row.counts_as_unread
+                    and not row.tapback
+                    and parent is not None
+                    and parent.outgoing
+                ),
                 tapback=row.tapback,
                 verified=row.verified,
                 conflicting=row.conflicting,

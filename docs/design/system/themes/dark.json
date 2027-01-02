@@ -101,6 +101,32 @@
     },
     "overlay": {
       "scrim": "rgb(0 0 0 / 0.56)"
+    },
+    "radio": {
+      "1": {
+        "text": "{palette.blue.300}",
+        "surface": "{palette.tint.blue}"
+      },
+      "2": {
+        "text": "{palette.amber.400}",
+        "surface": "{palette.tint.amber}"
+      },
+      "3": {
+        "text": "{palette.violet.300}",
+        "surface": "{palette.tint.violet}"
+      },
+      "4": {
+        "text": "{palette.copper.300}",
+        "surface": "{palette.tint.copper}"
+      },
+      "5": {
+        "text": "{palette.jade.300}",
+        "surface": "{palette.tint.jade}"
+      },
+      "6": {
+        "text": "{palette.neutral.100}",
+        "surface": "{palette.tint.neutral}"
+      }
     }
   },
   "shadow": {

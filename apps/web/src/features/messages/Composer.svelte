@@ -120,11 +120,7 @@
     };
     const onPointerDown = (event: PointerEvent): void => {
       if (!openPopover || !(event.target instanceof Node)) return;
-      if (!formEl?.contains(event.target)) {
-        openPopover = null;
-        mentionStart = -1;
-        mentionFilter = "";
-      }
+      if (!formEl?.contains(event.target)) closePopover();
     };
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== "Escape" || !openPopover) return;
@@ -168,10 +164,8 @@
     mentionFilter = "";
     if (!restoreFocus) return;
     void tick().then(() => {
-      if (opener === "more") moreBtn?.focus();
-      else if (opener === "emoji") emojiBtn?.focus();
-      else if (opener === "radio") radioBtn?.focus();
-      else textarea?.focus();
+      const openers = { more: moreBtn, emoji: emojiBtn, radio: radioBtn };
+      (opener === "textarea" ? textarea : openers[opener])?.focus();
     });
   }
 
@@ -181,7 +175,7 @@
   function togglePopover(kind: "more" | "emoji" | "radio"): void {
     if (pending) return;
     if (opened(kind)) {
-      closePopover(false);
+      closePopover();
       return;
     }
     popoverOpener = kind;
@@ -214,9 +208,7 @@
         openPopover = "more";
       }
     } else if (openPopover === "more" && mentionStart >= 0) {
-      mentionStart = -1;
-      mentionFilter = "";
-      openPopover = null;
+      closePopover();
     }
     syncHeight();
   }
@@ -239,9 +231,7 @@
       caret = fitted.caret;
     }
     edit({ text: next });
-    openPopover = null;
-    mentionStart = -1;
-    mentionFilter = "";
+    closePopover();
     void tick().then(() => {
       if (!textarea) return;
       textarea.focus();
@@ -254,13 +244,9 @@
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key !== "Enter") return;
     const sendOnEnter =
-      (!event.shiftKey &&
-        !event.altKey &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        desktopFine) ||
       event.ctrlKey ||
-      event.metaKey;
+      event.metaKey ||
+      (desktopFine && !event.shiftKey && !event.altKey);
     if (!sendOnEnter) return;
     event.preventDefault();
     void keepFocus(submit, [elementById(textId)]);

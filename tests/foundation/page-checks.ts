@@ -200,7 +200,10 @@ export async function expectSimple(
 export async function expectTidy(page: Page): Promise<void> {
   const found = await page.locator("#main").evaluate((main) => {
     const problems = [
-      ...main.querySelectorAll("details details, [placeholder]"),
+      // The field of a conversation shows its own label until a person writes.
+      ...main.querySelectorAll(
+        "details details, [placeholder]:not(.messages-input)",
+      ),
     ].map((item) => `${item.tagName} ${item.className}`);
     for (const label of main.querySelectorAll("details.advanced > summary"))
       if (label.textContent?.trim() === "Advanced")

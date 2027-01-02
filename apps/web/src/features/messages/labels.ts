@@ -1,3 +1,4 @@
+import { type LineStrength, lineStrength } from "../../rendering/link-signal";
 import { dateTime, pluralize } from "../../shared/format";
 import type {
   Conversation,
@@ -15,6 +16,19 @@ type Labels = Readonly<Record<string, string>>;
 
 export const nodeName = (node: MessageNode): string =>
   node.name || node.native_id;
+
+/** What stands in the circle of a radio: its own short name, or else the start of its name. */
+export const nodeMark = (node: MessageNode): string =>
+  node.short_name ||
+  (node.name ?? "")
+    .split(/\s+/, 2)
+    .map((word) => [...word][0])
+    .join("") ||
+  node.native_id.slice(-4);
+
+/** The same radio always has the same color, and two radios can share one. */
+export const nodeTone = (node: MessageNode): number =>
+  Number.parseInt(node.native_id.slice(-4), 16) % 6 || 0;
 
 /** A direct conversation is named after the node that is not one of the radios. */
 export function conversationTitle(conversation: Conversation): string {
@@ -136,6 +150,50 @@ export function jobProgress(job: DecodingJob): number {
   return Math.floor(Math.min(Math.max(share, 0), 1) * 100);
 }
 
+/** Each radio on the way sends a message anew, so a strength says nothing about the sender. */
+export const RELAYED = "from the last radio that passed it on";
+
+const decibels = (value: number): string =>
+  `${value} dB`.replace("-", "\u2212");
+
+export interface ReceivedSignal {
+  readonly text: string;
+  readonly strength: LineStrength;
+  /** The strength is that of the last radio that passed the message on. */
+  readonly relayed: boolean;
+}
+
+/**
+ * How the best reception came in: the one with the fewest hops, and then the strongest one.
+ * Only a radio that heard the message now measured a strength. MQTT never does.
+ */
+export function receivedSignal(
+  receptions: Message["receptions"],
+): ReceivedSignal {
+  const [best] = receptions
+    .filter((item) => item.ingest_class === "live" && !item.via_mqtt)
+    .sort(
+      (a, b) =>
+        (a.hops_away ?? 99) - (b.hops_away ?? 99) ||
+        (b.snr_db ?? -99) - (a.snr_db ?? -99),
+    );
+  if (!best) {
+    const text = receptions.some((item) => item.via_mqtt) ? "MQTT" : "";
+    return { text, strength: "unknown", relayed: false };
+  }
+  const { hops_away: hops, snr_db: snr } = best;
+  const parts = [
+    hops ? pluralize(hops, "hop") : "",
+    snr === null ? "" : decibels(snr),
+    hops === 0 ? "direct" : "",
+  ];
+  return {
+    text: parts.filter(Boolean).join(" · "),
+    strength: lineStrength(snr),
+    relayed: Boolean(hops) && snr !== null,
+  };
+}
+
 export function receptionLine(
   item: Message["receptions"][number],
   includeTime = false,
@@ -148,8 +206,9 @@ export function receptionLine(
         ? "direct"
         : pluralize(item.hops_away, "hop"),
     item.via_mqtt ? "over MQTT" : "",
-    item.snr_db === null ? "" : `SNR ${item.snr_db} dB`,
-    item.rssi_dbm === null ? "" : `RSSI ${item.rssi_dbm} dBm`,
+    item.snr_db === null ? "" : `SNR ${decibels(item.snr_db)}`,
+    item.rssi_dbm === null ? "" : `RSSI ${decibels(item.rssi_dbm)}m`,
+    item.hops_away && item.snr_db !== null ? RELAYED : "",
     item.ingest_class === "live" ? "" : ingestClassLabel(item.ingest_class),
   ]
     .filter(Boolean)

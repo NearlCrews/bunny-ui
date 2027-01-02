@@ -34,5 +34,11 @@
   {"name": "Signal step 2", "foreground": "signal.2", "backgrounds": ["map.land", "map.green", "map.water"], "minimum": 3},
   {"name": "Signal step 3", "foreground": "signal.3", "backgrounds": ["map.land", "map.green", "map.water"], "minimum": 3},
   {"name": "Signal step 4", "foreground": "signal.4", "backgrounds": ["map.land", "map.green", "map.water"], "minimum": 3},
-  {"name": "Signal step 5", "foreground": "signal.5", "backgrounds": ["map.land", "map.green", "map.water"], "minimum": 3}
+  {"name": "Signal step 5", "foreground": "signal.5", "backgrounds": ["map.land", "map.green", "map.water"], "minimum": 3},
+  {"name": "Letters in circle 1 of a radio", "foreground": "radio.1.text", "backgrounds": ["radio.1.surface"], "minimum": 4.5},
+  {"name": "Letters in circle 2 of a radio", "foreground": "radio.2.text", "backgrounds": ["radio.2.surface"], "minimum": 4.5},
+  {"name": "Letters in circle 3 of a radio", "foreground": "radio.3.text", "backgrounds": ["radio.3.surface"], "minimum": 4.5},
+  {"name": "Letters in circle 4 of a radio", "foreground": "radio.4.text", "backgrounds": ["radio.4.surface"], "minimum": 4.5},
+  {"name": "Letters in circle 5 of a radio", "foreground": "radio.5.text", "backgrounds": ["radio.5.surface"], "minimum": 4.5},
+  {"name": "Letters in circle 6 of a radio", "foreground": "radio.6.text", "backgrounds": ["radio.6.surface"], "minimum": 4.5}
 ]

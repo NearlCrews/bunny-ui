@@ -128,10 +128,10 @@ test("jumps from an unloaded reply quote via around, keeps position across live 
   );
   await expect(unreceivedMsg.locator(".reply-quote-btn")).toHaveCount(0);
 
-  // Unloaded parent renders interactive Load and jump button.
+  // The quote of a parent that is not loaded yet leads to it as well.
   const replyMsg = page.locator("#msg-message-150");
   const quoteBtn = replyMsg.locator(".reply-quote-btn");
-  await expect(quoteBtn).toContainText("Load and jump");
+  await expect(quoteBtn).toBeEnabled();
   await expect(quoteBtn).toContainText(
     "Footbridge planks at Maple Creek looked loose",
   );
@@ -1051,7 +1051,7 @@ test("clears open thread text immediately on Delete all messages and clears copi
     "Replying to Fictional Ridge",
   );
   await expect(page.locator(".messages-reply-snippet")).toHaveCount(0);
-  await expect(page.locator("#msg-message-2 .reply-quote-body")).toContainText(
+  await expect(page.locator("#msg-message-2 .reply-quote-btn")).toContainText(
     "Text deleted",
   );
   await expect(page.locator(".search-hit-reply")).toContainText("Text deleted");

@@ -44,7 +44,7 @@ import {
 import type { ThreadStore } from "./thread-store-types";
 
 /** A reader this close to the end follows new messages. */
-export const END_DISTANCE = 96;
+const END_DISTANCE = 96;
 /** After a key, the wheel, or a finger moved the list, nothing pulls it back this long. */
 const MOVING_MS = 500;
 const HIGHLIGHT_MS = 1600;
@@ -61,6 +61,13 @@ export interface CreateThreadStoreOptions {
   ondeleted: (target: DeletedCopyTarget) => void;
   onexpired: () => void;
 }
+
+/** The list shows its end, or nearly so. */
+export const nearEnd = (list: HTMLElement): boolean =>
+  list.scrollHeight - list.scrollTop - list.clientHeight < END_DISTANCE;
+
+const isGone = (failure: unknown): boolean =>
+  failure instanceof ApiError && failure.code === "message_not_found";
 
 const reactionKey = (messageId: string, emoji: string): string =>
   JSON.stringify([messageId, emoji]);
@@ -162,11 +169,7 @@ export function createThreadStore(
   }
 
   function scrolled(): void {
-    if (region)
-      setAtEnd(
-        region.scrollHeight - region.scrollTop - region.clientHeight <
-          END_DISTANCE,
-      );
+    if (region) setAtEnd(nearEnd(region));
   }
 
   function stay(): void {
@@ -206,14 +209,11 @@ export function createThreadStore(
     }
     anchoredAt = performance.now();
     anchoredScrollTop = region.scrollTop;
-    const visibleEnd =
-      !state?.after &&
-      region.clientHeight > 0 &&
-      region.scrollHeight - region.scrollTop - region.clientHeight <
-        END_DISTANCE;
-    atEnd = visibleEnd;
-    if (visibleEnd) {
+    atEnd = !state?.after && region.clientHeight > 0 && nearEnd(region);
+    if (atEnd) {
       openedUnread = false;
+      // No person moved the list, so it stays at its end when its height changes.
+      movedAt = -MOVING_MS;
       markRead();
     }
   }
@@ -244,8 +244,7 @@ export function createThreadStore(
       return true;
     } catch (failure) {
       if (disposed || controller.signal.aborted) return false;
-      if (failure instanceof ApiError && failure.code === "message_not_found")
-        lost = part?.around ?? "";
+      if (isGone(failure)) lost = part?.around ?? "";
       error = fail(failure);
       return false;
     } finally {
@@ -429,10 +428,7 @@ export function createThreadStore(
           stay();
       } catch (failure) {
         if (signal.aborted) return;
-        if (
-          failure instanceof ApiError &&
-          failure.code === "message_not_found"
-        ) {
+        if (isGone(failure)) {
           // The message in the middle expired. The newest part always exists.
           if (state === before) void follow();
         } else if (failure instanceof ApiError && failure.status === 404) {
@@ -758,7 +754,7 @@ export function createThreadStore(
     element.focus({ preventScroll: true });
     scrolled();
     highlightedId = messageId;
-    if (highlightTimer !== undefined) clearTimeout(highlightTimer);
+    clearTimeout(highlightTimer);
     highlightTimer = setTimeout(() => {
       if (highlightedId === messageId) highlightedId = null;
     }, HIGHLIGHT_MS);
@@ -789,7 +785,7 @@ export function createThreadStore(
     sendersRefresh.dispose();
     endObserver?.disconnect();
     endObserver = null;
-    if (highlightTimer !== undefined) clearTimeout(highlightTimer);
+    clearTimeout(highlightTimer);
   }
 
   return {

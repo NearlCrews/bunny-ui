@@ -6,6 +6,7 @@ import { namedText, namesByNetwork, textParts, withNodes } from "./mentions";
 const node = (native_id: string, name: string): MessageNode => ({
   id: `node-${native_id}`,
   native_id,
+  short_name: null,
   name,
   own: false,
 });
@@ -62,12 +63,14 @@ describe("mentions", () => {
           protocol: "meshtastic",
           network_id: "north",
           native_id: "!0000a101",
+          short_name: null,
           name: "Pine Ridge",
         },
         {
           protocol: "meshcore",
           network_id: "south",
           native_id: "!0000a101",
+          short_name: null,
           name: "Another protocol",
         },
       ],

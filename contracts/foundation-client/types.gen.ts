@@ -3106,6 +3106,10 @@ export type Message = {
     text: string | null;
     text_state: TextState;
     /**
+     * To You
+     */
+    to_you: boolean;
+    /**
      * Verified
      */
     verified: boolean;
@@ -3202,6 +3206,10 @@ export type MessageNode = {
      * Own
      */
     own: boolean;
+    /**
+     * Short Name
+     */
+    short_name: string | null;
 };
 
 /**

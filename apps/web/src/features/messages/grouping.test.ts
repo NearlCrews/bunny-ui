@@ -15,6 +15,7 @@ function makeMessage(
       id: "node-a",
       name: "Cedar Ridge",
       native_id: "!00000001",
+      short_name: null,
       own: false,
     },
     outgoing: false,
@@ -31,6 +32,7 @@ function makeMessage(
     receptions: [],
     packet_id: null,
     reply_preview: null,
+    to_you: false,
     reactions: [],
     ...changes,
   };
@@ -55,6 +57,7 @@ describe("message day dividers and sender grouping", () => {
       id: "node-b",
       name: "Otter Cove",
       native_id: "!00000002",
+      short_name: null,
       own: false,
     };
 

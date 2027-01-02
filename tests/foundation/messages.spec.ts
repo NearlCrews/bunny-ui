@@ -319,7 +319,7 @@ test("replies and sends a tapback with the keyboard", async ({ page }) => {
   await button(page, "Send reply").click();
   await expect(
     item(page, "Understood").getByRole("button", {
-      name: /^Reply to Fictional Ridge, .*Fictional report 1$/,
+      name: /^Reply to Fictional Ridge Fictional report 1$/,
     }),
   ).toBeVisible();
   await expect(page.locator(".messages-reply")).toHaveCount(0);

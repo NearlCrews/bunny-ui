@@ -9,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from bunnyui.domain.ingestion import NodeClaim
 from bunnyui.domain.message_views import MAX_UNREAD
 from bunnyui.domain.messages import ConversationKey, TextState
 from bunnyui.runtime.message_worker import MessageWorker
@@ -891,6 +892,25 @@ def test_a_mention_of_an_own_radio_counts_as_a_reply_to_you(api: Api) -> None:
         hear(api.bench, packet_id=9961 + index, body=body)
         after = api.conversation(CHANNEL_ID)["replies_to_you"]["count"]
         assert after - before == counts, body
+        newest = api.get(f"/conversations/{CHANNEL_ID}/messages")["messages"][0]
+        assert (newest["text"], newest["to_you"]) == (body, counts)
+
+
+def test_a_sender_has_the_newest_of_its_short_names(api: Api) -> None:
+    store_channel(api.bench)
+    hear(api.bench, body="Hello")
+    for short_name in ("ZED", "ABLE"):
+        api.bench.clock.advance(10)
+        api.bench.observe(
+            sender=SENDER,
+            text=None,
+            port=4,
+            packet_type="nodeinfo",
+            node_claim=NodeClaim(SENDER, "Fictional node", short_name),
+        )
+        api.bench.project()
+        sender = api.get(f"/conversations/{CHANNEL_ID}/messages")["messages"][0]["sender"]
+        assert (sender["name"], sender["short_name"]) == ("Fictional node", short_name)
 
 
 def test_replies_count_without_stored_text_and_between_other_people_they_do_not(api: Api) -> None:
@@ -908,6 +928,8 @@ def test_replies_count_without_stored_text_and_between_other_people_they_do_not(
     first = next(row for row in messages(api.bench) if row.packet_id == 9972)
     found = api.conversation(CHANNEL_ID)["replies_to_you"]
     assert (found["count"], found["next_id"]) == (2, first.id)
+    newest, other = api.get(f"/conversations/{CHANNEL_ID}/messages")["messages"][:2]
+    assert (newest["packet_id"], newest["to_you"], other["to_you"]) == (9973, True, False)
 
 
 def test_unread_total_counts_beyond_page_limit_and_excludes_tapbacks(api: Api) -> None:

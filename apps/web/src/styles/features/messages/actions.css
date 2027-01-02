@@ -1,21 +1,44 @@
 .message-foot {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-2);
   inline-size: 100%;
-  margin-block-start: var(--space-1);
+  margin-block-start: 2px;
+  max-inline-size: var(--message-width);
+}
+.message-own > .message-foot {
+  justify-content: flex-end;
 }
 .message-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
+  gap: 0 var(--space-2);
   color: var(--color-text-secondary);
   font-size: var(--typography-role-caption-size);
   font-variant-numeric: tabular-nums;
 }
-.message-own .message-meta {
-  justify-content: flex-end;
-  text-align: end;
+.message-bars {
+  --bar: linear-gradient(var(--color-signal-3) 0 0);
+  --bar-off: linear-gradient(var(--color-border-subtle) 0 0);
+  flex: none;
+  inline-size: 18px;
+  block-size: 12px;
+  background:
+    var(--bar) 0 100% / 3px 4px,
+    var(--bar-2, var(--bar)) 5px 100% / 3px 6px,
+    var(--bar-3, var(--bar)) 10px 100% / 3px 9px,
+    var(--bar-4, var(--bar)) 15px 100% / 3px 12px;
+  background-repeat: no-repeat;
+}
+.message-bars:not([data-strength="strong"]) {
+  --bar-4: var(--bar-off);
+}
+.message-bars[data-strength="faint"] {
+  --bar-2: var(--bar-off);
+  --bar-3: var(--bar-off);
 }
 .message-more-trigger {
   display: inline-flex;
@@ -40,10 +63,8 @@
   flex-wrap: wrap;
   gap: var(--space-1);
   max-inline-size: 100%;
-  margin-block-start: var(--space-1);
-}
-.message-own .message-actions {
-  justify-content: flex-end;
+  border-radius: var(--radius-control);
+  background: var(--color-background-raised);
 }
 .message-act-btn {
   display: inline-flex;
@@ -55,7 +76,7 @@
   padding: 0 var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--color-background-raised);
+  background: transparent;
   color: var(--color-text-primary);
   font-size: var(--typography-role-caption-size);
   font-weight: 600;
@@ -69,31 +90,14 @@
   background: var(--color-background-hover);
 }
 @media (min-width: 48rem) and (hover: hover) and (pointer: fine) {
+  /* The actions have their own place beside the time, so they never cover text. */
   .message-foot {
-    position: relative;
-    display: flex;
-    align-items: center;
-    min-block-size: var(--size-controlDefault);
+    --tool: 2rem;
+    min-block-size: var(--message-foot-height);
+    padding-inline-end: calc(4 * var(--tool) + var(--space-2));
   }
-  .message-meta {
-    inline-size: 100%;
-    padding-inline-end: calc(
-      4 *
-      var(--size-controlDefault) +
-      3 *
-      var(--space-1) +
-      var(--space-2)
-    );
-  }
-  .message-own .message-meta {
-    padding-inline-start: calc(
-      4 *
-      var(--size-controlDefault) +
-      3 *
-      var(--space-1) +
-      var(--space-2)
-    );
-    padding-inline-end: 0;
+  .message-own > .message-foot {
+    padding-inline: calc(4 * var(--tool) + var(--space-2)) 0;
   }
   .message-more-trigger {
     display: none;
@@ -109,18 +113,17 @@
   .message-actions {
     position: absolute;
     z-index: 1;
-    inset-block-start: 50%;
+    inset-block-end: 0;
     inset-inline: auto 0;
-    margin-block-start: 0;
-    transform: translateY(-50%);
+    gap: 0;
   }
   .message-own .message-actions {
     inset-inline: 0 auto;
   }
   .message-act-btn {
-    inline-size: var(--size-controlDefault);
-    min-inline-size: var(--size-controlDefault);
-    min-block-size: var(--size-controlDefault);
+    inline-size: var(--tool);
+    min-inline-size: 0;
+    min-block-size: var(--message-foot-height);
     padding: 0;
   }
   .message-act-btn[data-tip]::after {
@@ -151,10 +154,6 @@
   align-items: center;
   gap: var(--space-1);
   max-inline-size: 100%;
-  margin-block-start: var(--space-2);
-}
-.message-own > .message-rx-bar {
-  justify-content: flex-end;
 }
 .message-rx-pill {
   display: inline-flex;
@@ -171,6 +170,13 @@
   font-size: var(--typography-role-bodySmall-size);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .message-rx-pill {
+    min-inline-size: 0;
+    min-block-size: var(--message-foot-height);
+    padding-inline: var(--space-2);
+  }
 }
 .message-rx-pill.is-mine {
   background: var(--color-selection-surface);
@@ -273,6 +279,11 @@
   display: none;
 }
 @media (forced-colors: active) {
+  .message-bars {
+    forced-color-adjust: none;
+    --bar: linear-gradient(CanvasText 0 0);
+    --bar-off: linear-gradient(transparent 0 0);
+  }
   .message-rx-pill,
   .message-rx-tray {
     border: 1px solid CanvasText;

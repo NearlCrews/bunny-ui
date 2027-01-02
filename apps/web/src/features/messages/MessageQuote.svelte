@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { shortTime } from "../../shared/format";
   import type { Message } from "../../shared/messages-api";
   import { nodeName, textLabel } from "./labels";
   import MessageText from "./MessageText.svelte";
@@ -17,10 +16,7 @@
 
   const threadView = useThreadView();
   const preview = $derived(answered ?? message.reply_preview);
-  const loaded = $derived(Boolean(answered));
   const targetId = $derived(preview?.id ?? message.reply_to);
-  const when = $derived(preview ? shortTime(preview.at, new Date(), true) : "");
-  const body = $derived(preview ? (preview.text ?? textLabel(preview)) : "");
 
   function jump(): void {
     if (!targetId || !onjump) return;
@@ -37,28 +33,11 @@
       disabled={!onjump}
       onclick={jump}
     >
-      <span class="reply-quote-head">
-        <span class="reply-quote-meta">
-          <span class="sr-only">
-            {message.tapback ? "Reaction to" : "Reply to"}
-          </span>
-          <bdi class="reply-quote-sender">{nodeName(preview.sender)}</bdi>,
-          <span class="reply-quote-time">{when}</span>
-        </span>
-        {#if onjump}
-          <span class="reply-quote-action">
-            {loaded ? "Jump" : "Load and jump"}
-          </span>
-        {/if}
+      <span class="sr-only">
+        {message.tapback ? "Reaction to" : "Reply to"}
       </span>
-      <span
-        class={[
-          "reply-quote-body",
-          { "reply-quote-missing": preview.text === null },
-        ]}
-      >
-        <bdi><MessageText text={body} /></bdi>
-      </span>
+      <bdi class="reply-quote-sender">{nodeName(preview.sender)}</bdi>
+      <MessageText text={preview.text ?? textLabel(preview)} />
     </button>
   {:else}
     <div class="reply-quote-unreceived">

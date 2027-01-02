@@ -111,6 +111,8 @@ class MessageNode:
     native_id: str
     # Absent until a node record or a packet names the node.
     name: str | None
+    # The newest of its own short names, which a radio can show in up to four letters or a sign.
+    short_name: str | None
     # A radio that BunnyUI is configured to use.
     own: bool
 
@@ -282,6 +284,8 @@ class Message:
     answers_packet: bool
     reply_to: str | None
     reply_preview: ReplyPreview | None
+    # It answers an own message or mentions an own radio, as in `RepliesToYou`.
+    to_you: bool
     tapback: bool
     verified: bool
     conflicting: bool

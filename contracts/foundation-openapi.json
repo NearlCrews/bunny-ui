@@ -5680,6 +5680,10 @@
           "text_state": {
             "$ref": "#/components/schemas/TextState"
           },
+          "to_you": {
+            "title": "To You",
+            "type": "boolean"
+          },
           "verified": {
             "title": "Verified",
             "type": "boolean"
@@ -5698,6 +5702,7 @@
           "answers_packet",
           "reply_to",
           "reply_preview",
+          "to_you",
           "tapback",
           "verified",
           "conflicting",
@@ -5861,12 +5866,24 @@
           "own": {
             "title": "Own",
             "type": "boolean"
+          },
+          "short_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short Name"
           }
         },
         "required": [
           "id",
           "native_id",
           "name",
+          "short_name",
           "own"
         ],
         "title": "MessageNode",

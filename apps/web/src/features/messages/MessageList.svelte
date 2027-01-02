@@ -7,7 +7,7 @@
   import MessageIcon from "./MessageIcon.svelte";
   import MessageItem from "./MessageItem.svelte";
   import { MAX_UNREAD } from "./thread";
-  import { END_DISTANCE } from "./thread-store.svelte";
+  import { nearEnd } from "./thread-store.svelte";
   import type { MessageContext, ThreadStore } from "./thread-store-types";
   import { useThreadView } from "./thread-view.svelte";
 
@@ -32,6 +32,7 @@
   /** A reply that was on the screen this long was seen. */
   const REVIEW_MS = 1000;
   let endMarker = $state<HTMLSpanElement>();
+  let knownHeight = 0;
   const threadView = useThreadView();
   const chainFocused = $derived(threadView?.chainFocused ?? false);
   const unreadLabel = $derived.by(() => {
@@ -74,7 +75,9 @@
       list.addEventListener(kind, moved, { passive: true });
     // When the composer grows, the scroll viewport shrinks; keep the end pinned if reading live.
     const resize = new ResizeObserver(() => {
+      knownHeight = list.clientHeight;
       if (untrack(() => store.atEnd)) store.stay();
+      else scrolled();
     });
     resize.observe(list);
     return () => {
@@ -112,12 +115,10 @@
   });
 
   function scrolled(): void {
-    if (!region) return;
-    store.setAtEnd(
-      !chainFocused &&
-        region.scrollHeight - region.scrollTop - region.clientHeight <
-          END_DISTANCE,
-    );
+    // With a new height, the distance to the end does not say that a person moved the list.
+    // The resize observer then decides, in the same frame.
+    if (region?.clientHeight === knownHeight)
+      store.setAtEnd(!chainFocused && nearEnd(region));
   }
 </script>
 

@@ -44,6 +44,7 @@
 @import "./features/virtual-nodes/virtual-nodes.css";
 @import "./features/messages/layout.css";
 @import "./features/messages/thread.css";
+@import "./features/messages/message.css";
 @import "./features/messages/actions.css";
 @import "./features/messages/delivery.css";
 @import "./features/messages/composer.css";

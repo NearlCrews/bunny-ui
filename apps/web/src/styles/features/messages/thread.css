@@ -111,11 +111,13 @@
   border-radius: var(--radius-round);
   box-shadow: var(--shadow-raised);
 }
-/* On very short windows or when advanced storage controls open, let the panel content scroll. */
-@media (max-height: 31.999rem) {
+/* On a phone or a very short window, or with open storage controls, the panel content can scroll. */
+@media (max-width: 47.999rem), (max-height: 31.999rem) {
   .app-panel-content:has(.messages-page) {
     overflow-y: auto;
   }
+}
+@media (max-height: 31.999rem) {
   .messages-thread {
     block-size: auto;
   }
@@ -164,75 +166,6 @@
   background: var(--color-attention-surface);
   color: var(--color-attention-text);
   font-size: var(--typography-role-caption-size);
-  font-weight: 600;
-}
-.message {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: start;
-  inline-size: 100%;
-  overflow-wrap: anywhere;
-  scroll-margin-block: var(--space-4);
-}
-.message-own {
-  justify-items: end;
-}
-.message-grouped {
-  margin-block-start: calc(-1 * var(--space-2));
-}
-.message:has(.message-rx-bar, .message-rx-tray, .message-drawer)
-  + .message-grouped {
-  margin-block-start: 0;
-}
-.message-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  margin-block-end: var(--space-1);
-}
-.message-sender {
-  font-size: var(--typography-role-caption-size);
-  font-weight: 600;
-}
-.message-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-round);
-  background: var(--color-background-surface);
-  color: var(--color-text-secondary);
-  font-size: var(--typography-role-caption-size);
-  font-weight: 500;
-}
-.message-tag-selected {
-  border-color: var(--color-selection-indicator);
-  background: var(--color-selection-surface);
-  color: var(--color-text-primary);
-  font-weight: 600;
-}
-.message-bubble {
-  max-inline-size: 88%;
-  padding: var(--space-3) var(--space-4);
-  border: var(--stroke-hairline) solid transparent;
-  border-radius: var(--radius-panel);
-  background: var(--color-background-raised);
-}
-.message-own > .message-bubble {
-  background: var(--color-selection-surface);
-}
-.message-highlighted > .message-bubble {
-  outline: var(--stroke-selected) solid var(--color-selection-indicator);
-  /* The history clips what reaches past its edge. */
-  outline-offset: calc(-1 * var(--stroke-selected));
-}
-.message-text {
-  white-space: pre-wrap;
-}
-.messages-mention {
-  color: var(--color-text-link);
   font-weight: 600;
 }
 .message-verified {
@@ -287,8 +220,6 @@
   font-weight: 600;
 }
 @media (forced-colors: active) {
-  .message-bubble,
-  .message-tag,
   .message-drawer,
   .messages-new,
   .messages-catchup {

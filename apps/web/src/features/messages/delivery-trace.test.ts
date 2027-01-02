@@ -47,6 +47,7 @@ const reaction = (
   sender: {
     id: "node-harbor",
     native_id: "!1a2b3c4d",
+    short_name: null,
     name: "Harbor Light",
     own: true,
   },
