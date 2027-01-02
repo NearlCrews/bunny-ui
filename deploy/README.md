@@ -75,7 +75,7 @@ The option installs three units for your account. Their names end with the code 
 | --- | --- |
 | `bunny-ui-update-CODE.socket` | Listens on a private socket in the state directory |
 | `bunny-ui-update-CODE@.service` | Runs for one connection. It knows one word, and that word starts `update`. Nothing else from the page reaches a command |
-| `bunny-ui-finish-CODE.service` | After a restart of the computer, runs `up` once if an update was interrupted |
+| `bunny-ui-finish-CODE.service` | After a restart of the computer, or after the update was killed, runs `up` once if the update was interrupted |
 
 - **What the app gets:** the directory with the socket and the result of the last update, without the right to write in it. No container gets the Docker socket. Whoever takes over the app or the session of an administrator can start an update to the newest release, at most every 10 minutes, and nothing else.
 - **Variables:** the units know only the state directory, the address of Docker, and the remembered settings. If a start has another `BUNNY_UI_` variable, such as `BUNNY_UI_BLUETOOTH_RESERVED_ADDRESSES`, the button is left out, because an update would forget that variable.

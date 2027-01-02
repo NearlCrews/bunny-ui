@@ -1368,7 +1368,7 @@ case "$command" in
         case "${1:-}" in
             '') answer_button ;;
             ended) after_button ;;
-            finish) finish_after_boot ;;
+            finish) finish_update ;;
         esac
         ;;
     ps | logs | config | exec)

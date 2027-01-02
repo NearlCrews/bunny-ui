@@ -59,6 +59,7 @@ fake systemctl <<EOT
 shift
 case "\$1" in
     show-environment) [[ ! -e $work/no-systemd ]] ;;
+    start) [[ ! -e $work/no-start ]] ;;
     is-active) [[ ! -e $work/dead ]] ;;
     enable)
         [[ ! -e $work/no-enable ]] || exit 1
@@ -230,12 +231,12 @@ cat > "$installer" <<EOT
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-state=$state state_hash=$id deploy_dir=$work/checkout/deploy root=$work/checkout BUNNY_UI_UID=$(id -u)
+state=$state state_hash=$id deploy_dir=$work/checkout/deploy root=$work/checkout BUNNY_UI_UID=$(id -u) self=./x
 source "\$deploy_dir/update-button.sh"
 case "\$1 \${2:-}" in
     'update-helper ') answer_button ;;
     'update-helper ended') after_button ;;
-    'update-helper finish') finish_after_boot ;;
+    'update-helper finish') finish_update ;;
     *) echo "\$1" >> "\$state/runs"; source "\$state/behavior" ;;
 esac
 EOT
@@ -317,20 +318,57 @@ echo 1 > "$state/updater.last"
 echo '== A helper that was killed, and a start after a power failure'
 "$installer" update-helper ended
 [[ ! -e $state/updater/status ]]
-printf 'state=running\nstarted=1\nboot=x\n' > "$state/updater/status"
-"$installer" update-helper ended
-is "$(value state)" failed
+killed() {
+    printf 'state=running\nstarted=1\nboot=x\n' > "$state/updater/status"
+    : > "$work/calls/systemctl"
+    "$installer" update-helper ended 2> "$work/output"
+    is "$(value state)" failed
+    says "If BunnyUI does not start again, run: cd $work/checkout && ./x up"
+}
+starts() { grep -cFx -- "--user start --no-block bunny-ui-finish-$id.service" "$work/calls/systemctl" || true; }
+killed
+is "$(starts)" 0
 : > "$state/runs"
 "$installer" update-helper finish
 is "$(runs)" 0
-touch "$state/update"
-"$installer" update-helper finish
+echo stage=1 > "$state/update"
+# A normal end left no result, or its own, and starts nothing.
+: > "$work/calls/systemctl"
+rm "$state/updater/status"
+"$installer" update-helper ended
+for end in returned=true 'reason=It broke.'; do
+    printf 'state=failed\nstarted=1\nboot=x\n%s\n' "$end" > "$state/updater/status"
+    "$installer" update-helper ended
+    grep -Fxq "$end" "$state/updater/status"
+done
+is "$(starts)" 0
+# While the computer shuts down, systemd refuses, and the next start can still finish the update.
+touch "$work/no-start"
+killed
+rm "$work/no-start"
+is "$(starts)" 1
+[[ ! -e $state/updater.boot ]]
+killed
+is "$(starts)" 1
 "$installer" update-helper finish
 is "$(<"$state/runs")" up
 [[ ! -e $state/updater/status ]]
+# If this was killed too, it does not begin again, until the next press or the next start.
+killed
+is "$(starts)" 0
+"$installer" update-helper finish
+is "$(runs) $(value state)" '1 failed'
+# At this stage, a start takes the version from before, and the page says so.
+echo stage=0 > "$state/update"
+echo 2 > "$state/updater.last"
+# shellcheck disable=SC2016
+echo 'cp "$state/updater/status" "$state/during"' > "$state/behavior"
+"$installer" update-helper finish
+grep -Fxq state=running "$state/during"
+is "$(runs) $(value state) $(value returned)" '2 failed true'
 echo other-boot > "$state/updater.boot"
 echo 'exit 1' > "$state/behavior"
 "$installer" update-helper finish
-is "$(runs) $(value state)" '2 failed'
+is "$(runs) $(value state) $(value returned)" '3 failed '
 grep -Fq 'An administrator started an update from the page.' "$work/log"
 echo 'The update button works.'

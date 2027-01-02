@@ -111,6 +111,7 @@ ConditionPathExists=$state/update
 [Service]
 Type=exec
 ExecStart=$run finish
+ExecStopPost=$run ended
 IgnoreSIGPIPE=no
 
 [Install]
@@ -309,28 +310,51 @@ answer_button() {
     run_for_page update
 }
 
-# After the helper: if it was killed, nobody else tells the page.
+# One finish belongs to one press and one start of this computer.
+finish_mark() {
+    printf '%s %s' "$(</proc/sys/kernel/random/boot_id)" "$(<"$button_last")"
+}
+
+is_finish_used() {
+    [[ $(cat -- "$button_boot" 2>/dev/null) == "$(finish_mark)" ]]
+}
+
+# After a helper that was killed, nobody else tells the page, and BunnyUI can be off. So start the
+# unit that finishes an update, but not after that unit itself. A normal end left another result.
 after_button() {
+    local folder
     exec 7>"$button_lock"
     flock --nonblock 7 || return 0
     grep -sqx 'state=running' "$button_dir/status" || return 0
-    note 'The update was stopped before its end.'
+    printf -v folder '%q' "$root"
+    note "The update was stopped before its end. If BunnyUI does not start again, run: cd $folder && $self up"
     write_status failed 'The update was stopped before its end.' || true
+    [[ -e $state/update ]] && ! is_finish_used || return 0
+    exec 7>&-
+    # While this computer shuts down, systemd refuses this, and the next start of it does the same.
+    systemctl --user start --no-block "$finish_unit.service" || true
 }
 
-# After a power failure in the middle of an update, BunnyUI can be off. Start it once.
-finish_after_boot() {
-    local boot try
-    boot=$(</proc/sys/kernel/random/boot_id)
-    [[ -e $state/update && $(cat -- "$button_boot" 2>/dev/null) != "$boot" ]] || return 0
-    printf '%s\n' "$boot" > "$button_boot"
+# After a power failure in the middle of an update, or a helper that was killed, BunnyUI can be off.
+# Start it once.
+finish_update() {
+    local try unchanged=false
+    [[ -e $state/update ]] || return 0
     exec 7>"$button_lock"
     flock --nonblock 7 || return 0
+    [[ -s $button_last ]] || date +%s > "$button_last"
+    if is_finish_used; then return; fi
+    finish_mark > "$button_boot"
     for (( try = 0; try < 120; try++ )); do
         if docker info > /dev/null 2>&1; then
-            [[ -s $button_last ]] || date +%s > "$button_last"
             note 'An update was interrupted. This finishes it.'
+            # Before this stage ends, a start takes the version from before.
+            if grep -Fxq stage=0 "$state/update"; then unchanged=true; fi
+            write_status running || true
             run_for_page up
+            if [[ $unchanged == true && ! -e $button_dir/status ]]; then
+                write_status failed '' '' true || true
+            fi
             return
         fi
         sleep 5
