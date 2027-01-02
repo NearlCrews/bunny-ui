@@ -827,6 +827,17 @@ def test_catch_up_flags_report_peer_wrote_last_and_replies_to_you_accurately(
     assert ch["replies_to_you"]["count"] == 1
 
 
+def test_reading_without_a_waiting_reply_reports_the_review_position(api: Api) -> None:
+    store_channel(api.bench)
+    hear(api.bench, body="Nobody is addressed here")
+    last = messages(api.bench)[0].sequence
+    path = f"/conversations/{CHANNEL_ID}/read"
+    for sequence in (last, 0):
+        read = api.call("PUT", path, {"sequence": sequence}).json()
+        assert read["replies_to_you"]["reviewed_sequence"] == last
+    assert api.conversation(CHANNEL_ID)["replies_to_you"]["reviewed_sequence"] == last
+
+
 def test_replies_to_you_are_reviewed_from_the_oldest_by_each_account(api: Api) -> None:
     own, other = RADIO_NODES[RADIO_A], api.credential("messages:read")
     store_channel(api.bench)

@@ -6,6 +6,7 @@ stored, and a message that is stored later finds the deletion.
 """
 
 from collections.abc import Callable, Collection, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from uuid import uuid7
 
@@ -162,9 +163,10 @@ class PostgresMessageRepository:
             cutoff = session.get_one(MessageRetentionRow, 1).cutoff(self._clock())
             networks = {conversation_id: row.network_id}
             waiting = replies_to_you(session, networks, account, cutoff)[conversation_id]
-            if not waiting.count:
+            if not waiting.count and waiting.reviewed_sequence < sequence:
                 # Nothing waits, so the next count does not have to look at these messages again.
                 self._advance(session, account, [(conversation_id, sequence, sequence)])
+                waiting = replace(waiting, reviewed_sequence=sequence)
             if moved:
                 announce_messages(session)
             position = session.get_one(MessageReadRow, (account, conversation_id)).sequence

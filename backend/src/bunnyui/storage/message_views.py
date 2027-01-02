@@ -76,6 +76,15 @@ def policy_view(network: NetworkRow, row: MessagePolicyRow | None) -> MessagePol
     )
 
 
+def _names(session: Session, ids: Collection[str]) -> dict[str, str]:
+    return {
+        id: name
+        for id, name in session.execute(
+            select(NodeProjection.id, NodeProjection.name).where(NodeProjection.id.in_(ids))
+        )
+    }
+
+
 def message_nodes(session: Session, wanted: Collection[tuple[str, str]]) -> dict[str, MessageNode]:
     """Name each node, given by its network and native ID, under its node ID."""
     if not wanted:
@@ -84,12 +93,7 @@ def message_nodes(session: Session, wanted: Collection[tuple[str, str]]) -> dict
     ids = {
         mesh_node_id(network, node_number(native)): (network, native) for network, native in wanted
     }
-    names = {
-        id: name
-        for id, name in session.execute(
-            select(NodeProjection.id, NodeProjection.name).where(NodeProjection.id.in_(ids))
-        )
-    }
+    names = _names(session, ids)
     # A node can have had several short names, and the newest one comes last.
     short_names = {
         id: name
@@ -175,11 +179,15 @@ def everyone_channels(session: Session, networks: Collection[str]) -> set[str]:
 
 def _mentions(session: Session, network: str) -> str | None:
     """Return the pattern of a text that names an own radio, by its ID or by its whole name."""
-    nodes = message_nodes(session, {(network, native) for native in own_radios(session, network)})
+    own = {
+        mesh_node_id(network, node_number(native)): native
+        for native in own_radios(session, network)
+    }
+    names = _names(session, own)
     found: list[str] = []
-    for node in nodes.values():
-        found.append(re.escape(node.native_id))
-        name = (node.name or "").strip()
+    for id, native in own.items():
+        found.append(re.escape(native))
+        name = (names.get(id) or "").strip()
         if name:
             # A name of one or two letters is also a word, so it needs the sign of a mention.
             found.append(("@" if len(name) < 3 else "") + re.escape(name))
@@ -659,18 +667,7 @@ def message_views(
         else {}
     )
     gateway_ids = evidence_gateway_nodes(commands.values())
-    gateways = (
-        {
-            id: name
-            for id, name in session.execute(
-                select(NodeProjection.id, NodeProjection.name).where(
-                    NodeProjection.id.in_(gateway_ids)
-                )
-            )
-        }
-        if gateway_ids
-        else {}
-    )
+    gateways = _names(session, gateway_ids) if gateway_ids else {}
     wanted_nodes = {(row.network_id, row.sender_id) for row in all_rows} | {
         (parent.network_id, parent.sender_id) for parent in answered.values()
     }
