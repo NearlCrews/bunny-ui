@@ -121,6 +121,7 @@ sql() {
 is() { [[ $1 == "$2" ]] || { echo "Expected $2, and got $1" >&2; exit 1; }; }
 days() { sql 'SELECT days FROM message_retention'; }
 schema() { sql 'SELECT version_num FROM alembic_version'; }
+web_name() { sql 'SELECT label FROM web_name'; }
 running() { docker ps --filter "label=com.docker.compose.project=$project" --format '{{.Label "com.docker.compose.service"}}' | sort | xargs; }
 installed() { sed -n "s/^$1=//p" "$BUNNY_UI_STATE_DIR/installed"; }
 saved() { sed -n 's/^Saved //p' "$work/output"; }
@@ -152,7 +153,7 @@ kill_update() {
 # times of last use, request counts, and measurements.
 save_data() {
     local table excluded=()
-    for table in auth_session auth_rate maintenance_state rule_runtime storage_pressure storage_sample; do
+    for table in auth_session auth_rate maintenance_state rule_runtime storage_pressure storage_sample web_name_status; do
         excluded+=(--exclude-table-data="public.$table")
     done
     docker exec "$project-database-1" pg_dump -U bunnyui -d bunnyui --schema=public --data-only --inserts \
@@ -170,6 +171,7 @@ settled() { # VERSION COMMIT
     is "$(present)" "$2"
     is "$(git -C "$work/checkout" status --porcelain)" ''
     is "$(signed_in)" 200
+    is "$(web_name)" ridge
     for file in update update.first update.dump restore-pending stopped; do [[ ! -e $BUNNY_UI_STATE_DIR/$file ]]; done
 }
 returned() { # VERSION CAUSE
@@ -382,6 +384,9 @@ is "$(signed_in)" 200
 
 # Every part begins with the first release, a backup of it, and a signed-in owner.
 sql 'UPDATE message_retention SET days = 41; UPDATE runtime_state SET transmissions_paused = false'
+# The name of the page in Tailscale stays through everything. Without a request for a sign-in, the
+# publisher contacts nobody.
+sql "INSERT INTO web_name (id, revision, label) VALUES (1, 1, 'ridge')"
 epoch=$(sql 'SELECT epoch FROM runtime_state')
 ui backup
 first=$(saved)
@@ -407,6 +412,7 @@ part_update() {
     says 'Sign in again'
     is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
     is "$(days)" 41
+    is "$(web_name)" ridge
     is "$(sql 'SELECT transmissions_paused FROM runtime_state')" t
     [[ $(sql 'SELECT epoch FROM runtime_state') != "$epoch" ]]
     is "$(signed_in)" 401

@@ -21,6 +21,7 @@ If nobody approves the link within 30 minutes, the publisher deletes the new ide
 - It ends after 30 minutes, when its input closes, or when only a person can go on, such as after an ended sign-in.
 - It sets the name only once, at its start. If somebody changes or removes the name on the page while it waits, it says so, ends with status 3, and changes nothing.
 - It runs after the healthy start and without the lock of the installation. Its failure never stops BunnyUI, and never brings back an earlier version.
+- After an interrupted update, backup, or restore, the installer asks for a plain `up` first, because that can return to an older version.
 - The installer refuses a version from before the database revision `20270101_36`, before it changes anything.
 
 ## What the publisher does

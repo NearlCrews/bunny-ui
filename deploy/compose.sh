@@ -1983,6 +1983,10 @@ case "$command" in
         fi
         check_phones
         load_journal
+        # That start can lead to an older version, which may know nothing of Tailscale.
+        if [[ $tailscale == true && ( -e $state/update || -e $state/stopped ) ]]; then
+            fail "An earlier command was interrupted. Nothing has changed. First run: $self up"
+        fi
         if [[ -n ${installed[app]:-} ]] && ! has_database; then
             fail "The database of this installation is missing, and a start would make an empty one. Does Docker use another context? To begin again without the old data, remove $state/installed"
         fi

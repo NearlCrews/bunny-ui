@@ -393,6 +393,17 @@ if grep -Fq web-name "$calls"; then exit 1; fi
 rm -rf -- "$new/publisher"
 refused 'The installed version cannot do this yet' first 'old owner' --tailscale
 if [[ -e $new/publisher ]] || grep -Eq ' up |web-name' "$calls"; then exit 1; fi
+# What was interrupted comes first, because it can return to an old version.
+for stage in 1 2 3; do
+    printf 'format=1\nstage=%s\napp=registry.example/app@sha256:%064d\n' "$stage" 1 > "$new/update"
+    refused 'First run: ' first owner --tailscale ridge
+    grep -Fxq "stage=$stage" "$new/update"
+    if [[ -e $new/publisher ]] || grep -Eq ' up |pull|web-name' "$calls"; then exit 1; fi
+done
+rm "$new/update"
+touch "$new/stopped"
+refused 'An earlier command was interrupted. Nothing has changed.' first owner --tailscale
+[[ -e $new/stopped ]]
 rm -rf -- "$new"
 
 # A start that waited for another command uses the version and the settings from after the wait.
