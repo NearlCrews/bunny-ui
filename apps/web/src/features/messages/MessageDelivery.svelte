@@ -8,7 +8,6 @@
     deliveryTone,
     getDeliveryContext,
     hasInlineDelivery,
-    resolveDeliveryContext,
   } from "./delivery-trace";
   import DeliveryTrace from "./DeliveryTrace.svelte";
   import { onEscape } from "./labels";
@@ -25,7 +24,7 @@
     oncancel: (commandId: string) => void;
   } = $props();
 
-  const ctx = getDeliveryContext();
+  const context = getDeliveryContext();
   let traceOpen = $state(false);
   let warnOpen = $state(false);
   let traceWrap = $state<HTMLSpanElement>();
@@ -35,7 +34,6 @@
   const view = $derived.by(() => {
     const delivery = message.delivery;
     if (!delivery || !hasInlineDelivery(delivery.state)) return null;
-    const context = resolveDeliveryContext(ctx);
     const canRetry = Boolean(
       context.canSend && context.onretry && message.text !== null,
     );

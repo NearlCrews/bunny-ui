@@ -125,6 +125,11 @@
   font-size: var(--typography-role-caption-size);
   font-variant-numeric: tabular-nums;
 }
+/* The button for the actions stands at the end of each row. */
+.message:not(.message-own) .message-meta {
+  flex: auto;
+  justify-content: space-between;
+}
 /* What is too long wraps here, so the button for the actions never stands alone. */
 .message-info {
   flex-wrap: wrap;

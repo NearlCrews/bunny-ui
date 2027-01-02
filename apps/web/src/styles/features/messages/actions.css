@@ -115,9 +115,6 @@
   .message:not(.is-selected) .message-actions {
     display: none;
   }
-  .message.is-selected .message-actions {
-    display: flex;
-  }
   .message-act-btn[data-tip]::after {
     display: none;
   }

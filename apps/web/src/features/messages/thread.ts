@@ -355,8 +355,6 @@ export const indexById = (
 ): ReadonlyMap<string, Message> =>
   new Map(messages.map((message) => [message.id, message]));
 
-export const dateFromMs = (ms: number): Date => new Date(ms);
-
 /** Whether a message counts as unread after a position. Reactions and textless rows never do. */
 export const isNew = (message: Message, after: number): boolean =>
   !message.outgoing &&

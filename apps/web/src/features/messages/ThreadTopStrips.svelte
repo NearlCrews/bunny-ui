@@ -23,9 +23,7 @@
   const exchange = $derived(
     findExchanges(store.shown).get(threadView?.activeChainId ?? ""),
   );
-  const first = $derived(
-    exchange?.find((message) => message.id === threadView?.activeChainId),
-  );
+  const first = $derived(store.byId.get(threadView?.activeChainId ?? ""));
 
   $effect(() => {
     if (threadView?.activeChainId && !exchange) threadView.setChain(null);
@@ -136,10 +134,8 @@
     {/if}
 
     {#if threadView?.returnFromId}
-      <div class="thread-strip return-bar">
-        <p class="return-bar-text">
-          Showing the answered message in its original place.
-        </p>
+      <div class="thread-strip">
+        <p>Showing the answered message in its original place.</p>
         <Button variant="quiet" onclick={() => void returnToReply()}>
           Return to reply
         </Button>

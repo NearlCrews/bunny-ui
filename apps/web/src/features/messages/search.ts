@@ -76,6 +76,7 @@ export function highlightSegments(
   terms: readonly string[],
 ): HighlightSegment[] {
   if (!text) return [];
+  if (!terms.length) return [{ text, hit: false }];
   const clean = splitSearchTerms(terms.join(" ")).sort(
     (a, b) => b.length - a.length,
   );

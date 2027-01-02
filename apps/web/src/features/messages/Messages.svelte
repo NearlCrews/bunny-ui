@@ -21,6 +21,7 @@
   import AccessDenied from "../../ui/AccessDenied.svelte";
   import Advanced from "../../ui/Advanced.svelte";
   import Button from "../../ui/Button.svelte";
+  import { createMinuteClock } from "./clock.svelte";
   import ConversationList from "./ConversationList.svelte";
   import DecodingPanel from "./DecodingPanel.svelte";
   import MessageIcon from "./MessageIcon.svelte";
@@ -69,6 +70,8 @@
   } = $props();
 
   const messageState = untrack(() => ensureMessageSession(session));
+  const clock = createMinuteClock();
+  const now = $derived(new Date(clock.now));
 
   let list = $state.raw<Conversations | null>(null);
   // A deep link can confirm a read before the initial list arrives.
@@ -329,6 +332,7 @@
       {#if messageState.search.open}
         <SearchPane
           conversations={list?.conversations ?? []}
+          {now}
           {snapshot}
           activeConversation={selected ?? null}
           subHeading={conversationId !== null}
@@ -367,6 +371,7 @@
           {#if list.conversations.length}
             <ConversationList
               conversations={list.conversations}
+              {now}
               activeId={conversationId}
               unreadTotal={list.unread_total}
               bind:filter={messageState.listFilter}
@@ -473,6 +478,7 @@
             {snapshot}
             {messageRevision}
             {deletedRevision}
+            {now}
             {canSend}
             {isAdmin}
             canTurnOn={isAdmin && permissions.includes("radio:command")}

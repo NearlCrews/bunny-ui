@@ -35,20 +35,8 @@ export const setDeliveryContext = (context: DeliveryViewContext): void => {
   setContext(DELIVERY_CONTEXT_KEY, context);
 };
 
-export const getDeliveryContext = (): DeliveryViewContext | undefined =>
-  getContext<DeliveryViewContext | undefined>(DELIVERY_CONTEXT_KEY);
-
-export const resolveDeliveryContext = (
-  ctx: DeliveryViewContext | undefined,
-): DeliveryViewContext => ({
-  kind: ctx?.kind ?? "direct",
-  target: ctx?.target ?? "The other radio",
-  canSend: ctx?.canSend ?? false,
-  now: ctx?.now ?? new Date(),
-  radioName: (id) => ctx?.radioName(id) ?? "the radio",
-  gatewayName: ctx?.gatewayName,
-  onretry: ctx?.onretry,
-});
+export const getDeliveryContext = (): DeliveryViewContext =>
+  getContext<DeliveryViewContext>(DELIVERY_CONTEXT_KEY);
 
 /** Normal completed or in-flight deliveries stay quiet; details open from Details. */
 export const hasInlineDelivery = (state: DeliveryState): boolean =>

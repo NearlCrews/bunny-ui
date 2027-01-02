@@ -15,8 +15,6 @@
     shield: "M8 2 3 4v4c0 3 2.1 5.1 5 6 2.9-.9 5-3 5-6V4z",
     clock: "M8 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12M8 4.8V8l2.2 1.4",
     alert: "M8 2.2 2.2 12.8h11.6zM8 6v3.2M8 11h.01",
-    radio:
-      "M4.5 4.5a5 5 0 0 0 0 7M11.5 4.5a5 5 0 0 1 0 7M6.3 6.3a2.5 2.5 0 0 0 0 3.4M9.7 6.3a2.5 2.5 0 0 1 0 3.4M8 8h.01",
   };
   export type MessageIconName = keyof typeof MESSAGE_PATHS;
 </script>

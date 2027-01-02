@@ -3,7 +3,6 @@
   import { pluralize } from "../../shared/format";
   import type { Message } from "../../shared/messages-api";
   import { findExchanges } from "./chains";
-  import MessageIcon from "./MessageIcon.svelte";
   import type { ThreadStore } from "./thread-store-types";
   import { useThreadView } from "./thread-view.svelte";
 
@@ -38,7 +37,6 @@
     class="chain-link-btn"
     onclick={show}
   >
-    <MessageIcon name="reply" size="small" />
     {pluralize(replies, "reply", "replies")}
   </button>
 {/if}

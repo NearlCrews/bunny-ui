@@ -1,9 +1,7 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
   import { shortTime } from "../../shared/format";
   import type { Conversation } from "../../shared/messages-api";
   import Button from "../../ui/Button.svelte";
-  import { createMinuteClock } from "./clock.svelte";
   import { conversationTitle, previewLine, repliesLabel } from "./labels";
   import MessageIcon from "./MessageIcon.svelte";
   import MessageText from "./MessageText.svelte";
@@ -11,6 +9,7 @@
 
   let {
     conversations,
+    now,
     activeId = null,
     unreadTotal,
     filter = $bindable<ListFilter>("all"),
@@ -25,6 +24,7 @@
     onmarkall,
   }: {
     conversations: readonly Conversation[];
+    now: Date;
     activeId?: string | null;
     unreadTotal: number;
     filter: ListFilter;
@@ -39,9 +39,6 @@
     onloadmore?: () => void;
     onmarkall: () => void;
   } = $props();
-
-  const clock = createMinuteClock();
-  onDestroy(() => clock.dispose());
 
   /** Replies to this person, and what came in direct conversations. */
   const forYou = (item: Conversation): number =>
@@ -119,6 +116,7 @@
   {/if}
   <ul class="link-rows messages-rows">
     {#each section.items as item (item.id)}
+      {const note = $derived(notes(item))}
       <li>
         <a
           class="link-row messages-row"
@@ -139,7 +137,7 @@
             </strong>
             {#if item.latest_at}
               <time class="metadata" datetime={item.latest_at}>
-                {shortTime(item.latest_at, clock.now)}
+                {shortTime(item.latest_at, now)}
               </time>
             {/if}
           </span>
@@ -154,8 +152,8 @@
               </span>
             {/if}
           </span>
-          {#if notes(item)}
-            <span class="metadata">{notes(item)}</span>
+          {#if note}
+            <span class="metadata">{note}</span>
           {/if}
         </a>
       </li>

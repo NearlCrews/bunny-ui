@@ -15,7 +15,6 @@
   import ConfirmDialog from "../../ui/ConfirmDialog.svelte";
   import Notice from "../../ui/Notice.svelte";
   import SendingPaused from "../../ui/SendingPaused.svelte";
-  import { createMinuteClock } from "./clock.svelte";
   import Composer from "./Composer.svelte";
   import type { MentionCandidate } from "./ComposerPopover.svelte";
   import ConversationStorage from "./ConversationStorage.svelte";
@@ -48,6 +47,7 @@
     snapshot,
     messageRevision = 0,
     deletedRevision = 0,
+    now,
     canSend,
     isAdmin,
     canTurnOn,
@@ -66,6 +66,7 @@
     snapshot: Snapshot | null;
     messageRevision?: number;
     deletedRevision?: number;
+    now: Date;
     canSend: boolean;
     isAdmin: boolean;
     /** This person can end the pause of all sending. */
@@ -88,7 +89,6 @@
   const id = $props.id();
   const own = untrack(() => conversationId);
   const view = provideThreadView();
-  const clock = createMinuteClock();
   const store = createThreadStore({
     conversationId: own,
     canSend: () => canSend,
@@ -208,7 +208,6 @@
   onMount(() => {
     return () => {
       disposed = true;
-      clock.dispose();
       store.dispose();
     };
   });
@@ -244,21 +243,19 @@
   const mentions = $derived.by<MentionCandidate[]>(() => {
     const seen: Record<string, true> = {};
     const list: MentionCandidate[] = [];
-    const add = (id: string, name: string, detail?: string): void => {
+    const add = (id: string, name: string): void => {
       const trimmed = name.trim();
       if (!trimmed || seen[id]) return;
       seen[id] = true;
-      list.push({ id, name: trimmed, detail });
+      list.push({ id, name: trimmed });
     };
     for (const message of store.shown) {
       if (!message.outgoing) add(message.sender.id, nodeName(message.sender));
     }
-    for (const node of store.conversation?.nodes ?? []) {
-      if (!node.own) add(node.id, nodeName(node));
-    }
     const ownIds: Record<string, true> = {};
     for (const node of store.conversation?.nodes ?? []) {
       if (node.own) ownIds[node.id] = true;
+      else add(node.id, nodeName(node));
     }
     for (const node of snapshot?.nodes ?? []) {
       if (
@@ -323,7 +320,7 @@
       return canSend;
     },
     get now() {
-      return clock.now;
+      return now;
     },
     radioName: (sourceId) =>
       store.senders?.senders.find((item) => item.source_id === sourceId)
@@ -390,7 +387,7 @@
     <MessageList
       {store}
       listId={`${id}-list`}
-      now={clock.now}
+      {now}
       context={{
         canAct,
         canDelete: isAdmin,

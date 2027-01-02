@@ -9,7 +9,6 @@
   export interface MentionCandidate {
     id: string;
     name: string;
-    detail?: string;
   }
 
   export const COMPOSER_EMOJI = [
@@ -152,9 +151,6 @@
               onclick={() => oninsert(item.name, "mention")}
             >
               <strong><bdi>{item.name}</bdi></strong>
-              {#if item.detail}
-                <span class="messages-pick-sub">{item.detail}</span>
-              {/if}
             </button>
           </li>
         {/each}

@@ -73,11 +73,3 @@ export type NewConversationForm = ReturnType<typeof newConversationForm>;
 /** Which stored packets to decode again. */
 export const newDecodingForm = () => ({ open: false, channelId: "", days: 30 });
 export type DecodingForm = ReturnType<typeof newDecodingForm>;
-
-/** The forms of the list. The application keeps them, as it keeps the drafts. */
-export const newListForms = () => ({
-  opening: newConversationForm(),
-  reactions: {} as Record<string, SendAttempt>,
-  decoding: newDecodingForm(),
-});
-export type ListForms = ReturnType<typeof newListForms>;

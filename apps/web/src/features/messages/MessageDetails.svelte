@@ -15,7 +15,6 @@
     buildDeliveryTrace,
     deliveryNote,
     getDeliveryContext,
-    resolveDeliveryContext,
   } from "./delivery-trace";
   import DeliveryTrace from "./DeliveryTrace.svelte";
   import { deliveryLabel, nodeName, receptionLine } from "./labels";
@@ -33,11 +32,10 @@
     onclose: () => void;
   } = $props();
 
-  const ctx = getDeliveryContext();
+  const context = getDeliveryContext();
   const deliveryInfo = $derived.by(() => {
     const delivery = message.delivery;
     if (!delivery) return null;
-    const context = resolveDeliveryContext(ctx);
     return {
       label: deliveryLabel(delivery),
       sentence: deliveryNote(message, context),

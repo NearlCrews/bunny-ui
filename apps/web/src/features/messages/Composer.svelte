@@ -57,16 +57,16 @@
     onjump?: (messageId: string) => void;
   } = $props();
 
-  let formEl = $state<HTMLFormElement>();
-  let textarea = $state<HTMLTextAreaElement>();
-  let moreBtn = $state<HTMLButtonElement>();
-  let emojiBtn = $state<HTMLButtonElement>();
+  let formEl: HTMLFormElement | undefined;
+  let textarea: HTMLTextAreaElement | undefined;
+  let moreBtn: HTMLButtonElement | undefined;
+  let emojiBtn: HTMLButtonElement | undefined;
   let radioBtn = $state<HTMLButtonElement>();
   let error = $state("");
   let status = $state("");
   let openPopover = $state<"more" | "radio" | null>(null);
   let moreTab = $state<ComposerMoreTab>("emoji");
-  let mentionStart = $state(-1);
+  let mentionStart = -1;
   let mentionFilter = $state("");
   let popoverOpener = $state<"more" | "emoji" | "radio" | "textarea">("more");
   let desktopFine = $state(false);
@@ -131,7 +131,6 @@
     query.addEventListener("change", onChange);
     window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown, true);
-    syncHeight();
     return () => {
       query.removeEventListener("change", onChange);
       window.removeEventListener("pointerdown", onPointerDown);
@@ -210,7 +209,6 @@
     } else if (openPopover === "more" && mentionStart >= 0) {
       closePopover();
     }
-    syncHeight();
   }
 
   function insertAtCursor(snippet: string, replaceFrom = -1): void {
@@ -233,10 +231,8 @@
     edit({ text: next });
     closePopover();
     void tick().then(() => {
-      if (!textarea) return;
-      textarea.focus();
-      textarea.setSelectionRange(caret, caret);
-      syncHeight();
+      textarea?.focus();
+      textarea?.setSelectionRange(caret, caret);
     });
   }
 
@@ -257,7 +253,7 @@
     const normalized = normalizeMessageText(draft.text);
     if (!normalized.trim()) {
       error = "Enter a message.";
-      document.getElementById(textId)?.focus();
+      textarea?.focus();
       return;
     }
     // A repeated attempt has the same key, so the message can leave only once.

@@ -25,12 +25,14 @@
 
   let {
     conversations,
+    now,
     snapshot,
     activeConversation,
     subHeading,
     searchBridge,
   }: {
     conversations: readonly Conversation[];
+    now: Date;
     snapshot: Snapshot | null;
     activeConversation: Conversation | null;
     /** An open conversation beside this pane has the heading of the page. */
@@ -39,7 +41,7 @@
   } = $props();
 
   const id = $props.id();
-  let queryInput = $state<HTMLInputElement>();
+  let queryInput: HTMLInputElement | undefined;
   let personInput = $state<HTMLInputElement>();
   let conversationInput = $state<HTMLInputElement>();
   let personError = $state("");
@@ -56,7 +58,9 @@
   const search = $derived(searchBridge.session.search);
   const hits = $derived(searchBridge.hits);
   const terms = $derived(searchBridge.submittedTerms);
-  const now = $derived(new Date());
+  const networks = $derived(
+    new Map(conversations.map((item) => [item.id, item.network_id])),
+  );
 
   const scopeConversation = $derived(
     (search.scope === "all" && activeConversation) ||
@@ -360,7 +364,7 @@
     <Button type="submit" pending={searchBridge.loading}>Find matches</Button>
   </form>
 
-  <p class="metadata search-scope-note">
+  <p class="metadata">
     Searches saved text on this server{searchBridge.retentionDays
       ? `, from the last ${pluralize(searchBridge.retentionDays, "day")}`
       : ""}. Text that expired, was deleted, or arrived on channels without
@@ -384,10 +388,7 @@
     <p class="search-summary" role="status">{summaryText}</p>
     <ol class="search-results">
       {#each hits as hit, index (hit.message.id)}
-        {const network = $derived(
-          conversations.find((item) => item.id === hit.conversation_id)
-            ?.network_id,
-        )}
+        {const network = $derived(networks.get(hit.conversation_id))}
         <li>
           <button
             type="button"
@@ -441,6 +442,6 @@
   {/if}
 
   {#if searchBridge.hasSearched && !searchBridge.error && unsearchableText}
-    <p class="metadata search-unsearchable">{unsearchableText}</p>
+    <p class="metadata">{unsearchableText}</p>
   {/if}
 </div>

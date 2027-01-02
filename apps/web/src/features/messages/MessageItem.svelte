@@ -48,7 +48,7 @@
   let selected = $state(false);
   let panel = $state<Panel | null>(null);
   let copied = $state(false);
-  let toolbarEl = $state<HTMLDivElement>();
+  let toolbarEl: HTMLDivElement | undefined;
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   onDestroy(() => clearTimeout(copyTimer));

@@ -30,7 +30,6 @@ import {
   type DeletedCopyTarget,
   fromPages,
   indexById,
-  isNew,
   lastSequence,
   reaches,
   type ThreadState,
@@ -100,9 +99,8 @@ export function createThreadStore(
   let status = $state("");
   let earlier = $state(false);
   let newer = $state(false);
-  let readBefore = $state<number | null>(null);
   let firstUnreadId = $state<string | null>(null);
-  let openedUnread = $state(false);
+  let openedUnread = false;
   let atEnd = $state(true);
   let endVisible = $state(false);
   let reactionPending = $state.raw<Record<string, true>>({});
@@ -129,12 +127,6 @@ export function createThreadStore(
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
   const shown = $derived(state?.messages ?? []);
-  const firstNew = $derived(
-    firstUnreadId ??
-      (readBefore === null
-        ? undefined
-        : shown.find((message) => isNew(message, readBefore ?? 0))?.id),
-  );
   const byId = $derived(indexById(shown));
 
   function fail(failure: unknown): string {
@@ -384,7 +376,6 @@ export function createThreadStore(
         const { conversation: newest, firstUnread, state: next } = read;
         const first = state === null;
         if (first && firstUnread) {
-          readBefore = newest.read_sequence;
           firstUnreadId = firstUnread;
           openedUnread = true;
         } else if (!newest.unread) {
@@ -817,7 +808,7 @@ export function createThreadStore(
       return newer;
     },
     get firstNew() {
-      return firstNew;
+      return firstUnreadId ?? undefined;
     },
     get atEnd() {
       return atEnd;
@@ -853,7 +844,6 @@ export function createThreadStore(
     refreshSenders,
     loadEarlier,
     loadNewer,
-    loadAround,
     markRead,
     markConversationRead,
     reviewReply,
