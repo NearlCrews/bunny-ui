@@ -174,9 +174,12 @@ async def stop_supervisor(supervisor: SourceSupervisor) -> None:
 
 async def eventually(predicate: Callable[[], bool], timeout: float = 30) -> None:
     deadline = time.monotonic() + timeout
+    pause = 0.05
     while not predicate():
         assert time.monotonic() < deadline, "bounded fixture condition did not complete"
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(pause)
+        # A predicate may ask the API, which accepts 240 requests in a minute.
+        pause = min(pause * 1.1, 0.5)
 
 
 def seed(database: Database, port: int) -> SourceRuntimeRepository:
