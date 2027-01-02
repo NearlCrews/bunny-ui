@@ -3,6 +3,7 @@
 It says on stderr what the page would show, and prints only the address on stdout.
 """
 
+import os
 import sys
 from collections.abc import Callable
 from threading import Event, Thread
@@ -31,10 +32,11 @@ def tell(text: str) -> None:
 
 def until_input_ends() -> Event:
     """Stop with the installer. Docker ends the input of a command that nobody follows any more."""
-    ended = Event()
+    ended, source = Event(), sys.stdin.fileno()
 
     def read() -> None:
-        while sys.stdin.buffer.read(1024):
+        # Not through the buffer of `sys.stdin`, whose lock would stop Python at its end.
+        while os.read(source, 1024):
             pass
         ended.set()
 

@@ -1,5 +1,8 @@
 """The command of the installer starts one sign-in, and says what the page would say."""
 
+import os
+import subprocess
+import sys
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -136,3 +139,19 @@ def test_it_stops_with_the_installer() -> None:
     gone.set()
     service = WebNameService(tailnet, draw_qr_code, available=True, clock=lambda: NOW)
     assert join_tailnet(service, None, ended=gone) == 1
+
+
+def test_python_ends_cleanly_while_the_input_is_still_open() -> None:
+    """The installer keeps the input open, and a fatal error would hide the address."""
+    command = (
+        "import time; from bunnyui.runtime.web_name_command import until_input_ends; "
+        "ended = until_input_ends(); time.sleep(0.2); print(ended.is_set())"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-c", command],
+        env={"PYTHONPATH": os.pathsep.join(sys.path)},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as process:
+        assert process.stdout is not None
+        assert process.stdout.read() == b"False\n" and process.wait(20) == 0

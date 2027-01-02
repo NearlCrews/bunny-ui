@@ -46,6 +46,8 @@ type webName struct {
 	startAfter time.Time
 	outage     outage
 	wasRunning bool
+	// linked says that the person got a link, so a missing one means that somebody used it.
+	linked bool
 }
 
 // webMemory is what must survive a restart, apart from the device itself.
@@ -176,7 +178,7 @@ func (w *webName) start(label string) error {
 		return err
 	}
 	w.device, w.label, w.askedAt = device, label, time.Now()
-	w.wasRunning, w.outage = false, outage{}
+	w.wasRunning, w.linked, w.outage = false, false, outage{}
 	w.site = &site{pagePath: w.options.pagePath, certificates: certificates{source: w.options.certificate}}
 	if w.site.certificates.source == nil {
 		w.site.certificates.source = device.client.CertPair
@@ -203,7 +205,7 @@ func (w *webName) observe() webReport {
 		return webReport{State: stateNeedsAdmin, Account: account(status)}
 	case ipn.NeedsLogin.String():
 		if w.memory.Pending && status.AuthURL != "" {
-			w.outage = outage{}
+			w.outage, w.linked = outage{}, true
 			return webReport{State: stateApproval, SignInURL: status.AuthURL}
 		}
 		if w.memory.Pending {
@@ -211,7 +213,7 @@ func (w *webName) observe() webReport {
 				w.askedAt = time.Now()
 				w.device.askForLink()
 			}
-			return webReport{State: stateApproval, Code: w.silence()}
+			return w.withoutLink()
 		}
 		if w.wasRunning || time.Since(w.device.startedAt) > settleTime {
 			w.memory.Lost = stateRemoved
@@ -223,9 +225,16 @@ func (w *webName) observe() webReport {
 		}
 	}
 	if w.memory.Pending && !w.memory.Joined {
-		return webReport{State: stateApproval, Code: w.silence()}
+		return w.withoutLink()
 	}
 	return webReport{State: stateConnecting, Code: w.silence()}
+}
+
+func (w *webName) withoutLink() webReport {
+	if w.linked {
+		return webReport{State: stateConnecting, Code: w.silence()}
+	}
+	return webReport{State: stateApproval, Code: w.silence()}
 }
 
 // silence names the likely cause when Tailscale has said nothing for a while.

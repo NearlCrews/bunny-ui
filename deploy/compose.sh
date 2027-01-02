@@ -447,7 +447,8 @@ get_images() {
     fi
     [[ -n ${BUNNY_UI_INSTALL_PUBLISHER_IMAGE:-} ]] || return 0
     # Check this before the publisher gets its directory, which turns it on for good.
-    if [[ $tailscale == true ]] && ! knows_schema "$BUNNY_UI_INSTALL_IMAGE" "$tailscale_schema"; then
+    if [[ $tailscale == true ]] &&
+        ! grep -Fxq -- "$tailscale_schema" <<< "$(image_facts "$BUNNY_UI_INSTALL_IMAGE")"; then
         fail "The installed version cannot do this yet. Nothing has changed. First run: $self update"
     fi
     if [[ $build_checkout == false || -n ${BUNNY_UI_PUBLISHER_IMAGE:-} ]]; then

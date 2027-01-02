@@ -205,10 +205,11 @@ case "$*" in
     'compose version') [[ $HAS != *no-compose* ]] ;;
     context*) echo "unix://$SOCKET" ;;
     version*) [[ $HAS != *no-engine* ]] && echo amd64 ;;
+    pull*-local:*) exit 1 ;;
     pull*) [[ $HAS != *no-download* ]] ;;
     image*Architecture*) echo amd64 ;;
     image*) echo sha256:0000000000000000000000000000000000000000000000000000000000000000 ;;
-    run*--entrypoint\ python\ sha256:*' -c '* | run*--entrypoint\ python\ registry*' -c '*)
+    run*--entrypoint\ python\ [!-]*' -c '*from\ alembic*)
         [[ $HAS == *old* ]] || echo 20270101_36 ;;
     run*) mkdir -p "$BUNNY_UI_STATE_DIR/secrets"
         echo false > "$BUNNY_UI_STATE_DIR/secrets/fixture_mode"
@@ -237,7 +238,7 @@ first() { # HAS OPTION...
     shift
     : > "$calls"
     HAS=$has CALLS="$calls" SOCKET=${socket:-/nonexistent} PATH="$state/first:$PATH" \
-        DOCKER_CONTEXT='' DOCKER_HOST='' BUNNY_UI_STATE_DIR="$new" BUNNY_UI_IMAGE=$app "$installer" up "$@"
+        DOCKER_CONTEXT='' DOCKER_HOST='' BUNNY_UI_STATE_DIR="$new" BUNNY_UI_IMAGE=${image-$app} "$installer" up "$@"
 }
 new="$state/new"
 before_download() { # MESSAGE HAS OPTION...
@@ -330,6 +331,9 @@ grep -Fq compose.publisher.yaml "$calls"
 refused 'To go on, run: ' first no-approval --tailscale ridge
 grep -Fq 'up --tailscale ridge' "$state/error"
 grep -Fxq "  http://127.0.0.1:$port/#setup=made-up_Token" <(first no-approval --tailscale 2>/dev/null || true)
+# A local build is no download, so the installer may not try to get it.
+image='' first owner --build --tailscale > "$state/said" 2>"$state/error"
+grep -Fxq 'In your Tailscale network, open BunnyUI at https://bunnyui.fictional.ts.net' "$state/said"
 # A plain start asks for nothing, and an old version keeps its services.
 first owner > /dev/null
 if grep -Fq web-name "$calls"; then exit 1; fi
