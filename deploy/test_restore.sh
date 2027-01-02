@@ -213,13 +213,17 @@ all='app connectors database publisher worker'
 mkdir "$work/bin"
 cat > "$work/bin/docker" <<EOT
 #!/usr/bin/env bash
+holds() { [[ \$(cat "$work/hold" 2>/dev/null) == "\$1" ]]; }
+pause() { touch "$work/now"; sleep 900; }
 case " \$* " in
     *' pg_dump '*) $(command -v docker) ps --filter label=com.docker.compose.project=$project \
         --format '{{.Label "com.docker.compose.service"}}' > "$work/during-backup"
         [[ ! -e $work/slow ]] || { touch "$work/now"; sleep 5; } ;;
     *' ps --no-trunc '*) [[ ! -e $work/no-list ]] || exit 1 ;;
-    # New data that stops in the middle.
-    *' psql '*' --file=- '*) [[ ! -e $work/hold ]] || { { head -n 200; touch "$work/now"; sleep 900; } | $(command -v docker) "\$@"; exit; } ;;
+    # A return that stops in the middle of the new data, after it, and while the services start.
+    *' psql '*' --file=- '*) ! holds data || { { head -n 200; pause; } | $(command -v docker) "\$@"; exit; } ;;
+    *' run '*' migrate migrate '*) ! holds migrate || ! grep -qx stage=2 "$BUNNY_UI_STATE_DIR/update" || pause ;;
+    *' up '*' --no-deps app '*) ! holds start || [[ -e $BUNNY_UI_STATE_DIR/update ]] || pause ;;
 esac
 exec $(command -v docker) "\$@"
 EOT
@@ -238,6 +242,16 @@ if [[ -e $work/fills && " \$* " == *' merge --quiet --ff-only '* ]]; then
     mv "$work/fills" "$work/full"
     exit 128
 fi
+if [[ " \$* " == *' reset --quiet --keep '* ]]; then
+    # Before the files return, and after that.
+    case "\$(cat "$work/hold" 2>/dev/null)" in
+        stop) ;;
+        files) $(command -v git) "\$@" ;;
+        *) exec $(command -v git) "\$@" ;;
+    esac
+    touch "$work/now"
+    sleep 900
+fi
 exec $(command -v git) "\$@"
 EOT
 # A wait that a start did not need would show here.
@@ -247,6 +261,28 @@ echo "\$1" >> "$work/waits"
 exec $(command -v sleep) "\$@"
 EOT
 chmod +x "$work/bin/"*
+
+# Kill a command and all that it started, but not what it started in the database container.
+cut_off() { # STEP COMMAND...
+    rm -f "$work/now"
+    echo "$1" > "$work/hold"
+    PATH=$work/bin:$PATH setsid "$work/checkout/deploy/compose.sh" "${@:2}" > "$work/output" 2>&1 < /dev/null &
+    for _ in {1..3000}; do if [[ -e $work/now ]]; then break; fi; sleep 0.1; done
+    [[ -e $work/now ]]
+    sleep 1
+    kill_update
+    pkill -KILL --session "$!" || true
+    wait "$!" 2>/dev/null || true
+    rm "$work/hold"
+}
+# No command may wait without an end.
+limited() { # COMMAND...
+    local status=0
+    rm -f "$work/report"
+    BUNNY_UI_REPORT=$work/report PATH=$work/bin:$PATH timeout 300 "$work/checkout/deploy/compose.sh" "$@" > "$work/output" 2>&1 || status=$?
+    [[ $status != 124 ]] || { echo "No end: $*" >&2; exit 1; }
+    return "$status"
+}
 
 step 'Make a repository whose main branch is ahead of each release'
 git init --quiet --bare --initial-branch main "$work/origin"
@@ -600,6 +636,92 @@ part_return() {
     is "$(days)" 41
     save_data data
 
+    step 'A return that is cut off goes on, and keeps sessions, API keys, and waiting texts'
+    key=$(curl --silent --fail --cookie "$work/cookies" --header "Origin: http://127.0.0.1:$port" \
+        --header 'Content-Type: application/json' --header 'Idempotency-Key: 00000000-0000-4000-8000-000000000001' \
+        --data '{"name": "Test", "scopes": ["observe:read"]}' "http://127.0.0.1:$port/api/v1/auth/credentials" |
+        sed -n 's/^.*"token": *"\([^"]*\)".*$/\1/p')
+    [[ -n $key ]]
+    # This text waits for a radio that does not exist.
+    docker exec --interactive "$project-app-1" python - <<'EOT'
+from bunnyui.domain.command_routing import (
+    BROADCAST_ID,
+    MAX_QUEUE_TIME,
+    ChannelMessage,
+    CommandRadio,
+    CommandRequest,
+    CommandTarget,
+    Operation,
+)
+from bunnyui.domain.commands import accept, queue
+from bunnyui.domain.observations import Protocol, utc_now
+from bunnyui.runtime.config import Config
+from bunnyui.storage.command_codec import new_command_row
+from bunnyui.storage.command_tables import CommandTextRow
+from bunnyui.storage.database import Database
+from bunnyui.storage.models import RuntimeState
+
+now = utc_now()
+mesh = Protocol.MESHTASTIC
+radio = CommandRadio("gone", "net", mesh, "!0a0b0c0d", 1, 3)
+target = CommandTarget("net", mesh, BROADCAST_ID, False, True)
+request = CommandRequest(
+    "waiting", Operation.CHANNEL_TEXT, radio, target, now, now + MAX_QUEUE_TIME, message=ChannelMessage(None)
+)
+command = queue(accept(request), earliest_send_at=now, at=now)
+with Database(Config.from_env(role="app").database_url).session() as session:
+    epoch = session.get(RuntimeState, 1).epoch
+    session.add(new_command_row(command, actor="test", epoch=epoch, request_key="waiting", fingerprint="0" * 64))
+    session.flush()
+    session.add(CommandTextRow(command_id="waiting", body="fictional text"))
+EOT
+    kept() {
+        says 'The update did not work. BunnyUI runs the version from before, with all its data.'
+        is "$(reported returned)" true
+        settled 1 "$commit"
+        is "$(schema)" "$head"
+        is "$(days)" 41
+        is "$(sql "SELECT body FROM radio_command_text WHERE command_id = 'waiting'")" 'fictional text'
+        is "$(curl --silent --output /dev/null --write-out '%{http_code}' --header "Authorization: Bearer $key" \
+            "http://127.0.0.1:$port/api/v1/networks")" 200
+    }
+    # Killed before the return begins. The next command finds out that the new version does not work.
+    release 5
+    kill_when at_stage 1
+    limited up
+    kept
+    kill_when at_stage 1
+    if limited update; then exit 1; fi
+    is "$(reported reason)" "$(tail -n 1 "$work/output")"
+    kept
+    for at in stop files data migrate start; do
+        # One that fails after it changed the data, and one that fails at once.
+        case $at in data | migrate) release 5 ;; *) release 3 ;; esac
+        cut_off "$at" update
+        [[ $at == start ]] || at_stage 2
+        # The containers stop too, as after a power failure.
+        if [[ $at == files || $at == start ]]; then
+            docker ps --quiet --filter "label=com.docker.compose.project=$project" | xargs -r docker kill > /dev/null
+        fi
+        if [[ $at == files ]]; then
+            if limited update; then exit 1; fi
+            is "$(reported reason)" "$(tail -n 1 "$work/output")"
+        else
+            limited up
+        fi
+        kept
+    done
+    # Without the full copy, only the restore is left, and it ends all of these.
+    cut_off data update
+    rm "$BUNNY_UI_STATE_DIR/update.dump"
+    if limited up; then exit 1; fi
+    says "Run: BUNNY_UI_STATE_DIR=$BUNNY_UI_STATE_DIR ./deploy/compose.sh restore "
+    run_named "$(reported back)"
+    sign_in
+    settled 1 "$(present)"
+    is "$(sql 'SELECT count(*) FROM radio_command_text')" 0
+    save_data data
+
     step 'After the radios started, nothing returns by itself'
     release 6
     if update; then exit 1; fi
@@ -740,19 +862,6 @@ part_kill() {
     is "$(days)" 41
 
     step 'A command that is killed while it replaces the data blocks no other one'
-    # Kill a command and all that it started, but not what it started in the database container.
-    cut_off() { # COMMAND...
-        rm -f "$work/now"
-        touch "$work/hold"
-        PATH=$work/bin:$PATH setsid "$work/checkout/deploy/compose.sh" "$@" > "$work/output" 2>&1 < /dev/null &
-        for _ in {1..3000}; do if [[ -e $work/now ]]; then break; fi; sleep 0.1; done
-        [[ -e $work/now ]]
-        sleep 1
-        kill_update
-        pkill -KILL --session "$!" || true
-        wait "$!" 2>/dev/null || true
-        rm "$work/hold"
-    }
     # A killed command leaves its session in the database only sometimes, so always make one.
     leave_lock() { # NAME_OF_THE_SESSION
         docker exec --detach --env "PGAPPNAME=$1" "$project-database-1" sh -c \
@@ -764,33 +873,26 @@ part_kill() {
         done
         return 1
     }
-    limited() { # COMMAND...
-        local status=0
-        PATH=$work/bin:$PATH timeout 300 "$work/checkout/deploy/compose.sh" "$@" > "$work/output" 2>&1 || status=$?
-        [[ $status != 124 ]] || { echo "No end: $*" >&2; exit 1; }
-        return "$status"
-    }
     for next in up restore; do
         git -C "$work/checkout" reset --quiet --hard "$(commit_of 1)"
         release 3
-        cut_off update
-        at_stage 1
+        cut_off data update
+        at_stage 2
         if [[ $next == up ]]; then
             leave_lock bunny-ui-installer
-            if limited up; then exit 1; fi
-            says 'The change of the database failed, and BunnyUI is stopped. To return'
+            limited up
         else
             # Only a restart of the database ends a session that does not have the name.
             leave_lock psql
+            limited restore "$(<"$BUNNY_UI_STATE_DIR/last-backup")"
+            says 'so BunnyUI restarts the database'
+            sign_in
         fi
-        limited restore "$(<"$BUNNY_UI_STATE_DIR/last-backup")"
-        [[ $next == up ]] || says 'so BunnyUI restarts the database'
-        sign_in
         settled 1 "$(present)"
         is "$(days)" 41
     done
     for next in up restore; do
-        cut_off restore "$first"
+        cut_off data restore "$first"
         leave_lock bunny-ui-installer
         if [[ $next == up ]]; then
             if limited up; then exit 1; fi
@@ -921,24 +1023,26 @@ part_repair() {
     is "$(days)" 41
     is "$(installed app)" "$registry/bunny-ui@$(digest 1)"
 
-    step 'A return from a repair that is killed keeps the way to the newest data'
+    step 'A return from a repair that is killed goes on to the version before the repair'
     git -C "$work/checkout" reset --quiet --hard "$(commit_of 1)"
     release 9
     if update; then exit 1; fi
+    oldest=$(<"$BUNNY_UI_STATE_DIR/last-backup")
     sql 'UPDATE message_retention SET days = 64'
     release 10
-    kill_when grep -Fq 'BunnyUI returns to the version from before' "$work/output"
-    at_stage 1
+    kill_when at_stage 2
+    [[ -e $BUNNY_UI_STATE_DIR/update.first ]]
+    # The version before this update is the one whose radios do not start.
+    refused 'BunnyUI did not start' up
+    says 'The return to the version from before was interrupted, and goes on now.'
+    still_open
+
+    step 'A repair that is killed and does not work returns to that version too'
+    kill_when at_stage 1
     [[ -e $BUNNY_UI_STATE_DIR/update.first ]]
     refused 'BunnyUI did not start' up
-    says "restore $(<"$BUNNY_UI_STATE_DIR/last-backup")"
-    newest=$(sed -n 's/^To return only to the data from just before this update, .* when a newer release exists: //p' "$work/output")
-    # The version of this data is the one whose radios do not start.
-    if run_named "$newest"; then exit 1; fi
-    says 'The data is restored, but BunnyUI did not start'
-    is "$(installed app)" "$registry/bunny-ui@$(digest 9)"
-    is "$(schema)" 29990101_9
-    is "$(days)" 64
+    says 'The new version does not work here. BunnyUI returns to the version from before.'
+    still_open
     sign_in
     release 11
     update

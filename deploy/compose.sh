@@ -102,6 +102,8 @@ phones_wait=false
 save_first=true
 # Whether this start finishes an update.
 finishing=false
+# Whether this start ends the return from an update that did not work.
+after_return=false
 # Whether a restore goes on without the damaged notes of an update.
 journal_damaged=false
 # Every option of the installer is read here. What follows goes to docker compose.
@@ -151,11 +153,15 @@ settings_names=(BUNNY_UI_APP_PORT BUNNY_UI_PUBLIC_ORIGIN BUNNY_UI_TRUSTED_PROXY_
 declare -A settings=() installed=() running=() version=() previous=() pending=() journal=()
 
 # An update writes its state to $state/update, holds the lock as file 9, and then runs "up" of the
-# new files without options. That is a contract between an old installer and a newer one:
+# new files without options and with BUNNY_UI_UPDATE_RUN=1, which says that it returns by itself if
+# that fails before stage 3. That is a contract between an old installer and a newer one:
 #   format=1    This number. A newer installer that does not know it changes nothing.
 #   stage=0     Services may be stopped, and nothing else has changed.
 #   stage=1     Start the version in app and publisher. The files move from commit "from" to
 #               "commit", if these are given. The backup was made before any change.
+#   stage=2     The new version did not work, and the return to the version from before began. That
+#               is the one in installed, or in update.first. Nothing tries the new one again. Each
+#               step can be repeated until the data and the files are back, and then this file goes.
 #   stage=3     The new installer writes this before it starts anything besides the app. Until
 #               then, nothing was received or sent, and the old installer can return.
 # The new installer removes the file when everything is healthy. At stage 3, the version is in use but
@@ -174,7 +180,7 @@ value_pattern() {
         phones) printf '^(10\.[0-9]{1,3}|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]{1,3}\.[0-9]{1,3}$' ;;
         commit | from) printf '^[0-9a-f]{40,64}$' ;;
         format) printf '^[0-9]{1,4}$' ;;
-        stage) printf '^[013]$' ;;
+        stage) printf '^[0-3]$' ;;
         # A name with a digest, or the ID of a local build.
         app | publisher) printf '^([a-z0-9][A-Za-z0-9._:/-]*@)?sha256:[0-9a-f]{64}$' ;;
         source | backup) printf '^/[^[:cntrl:]]+$' ;;
@@ -1086,7 +1092,7 @@ reject_pending_restore() {
 judge_journal() {
     if grep -aExq 'format=[0-9]{1,4}' "$state/update" && ! grep -aFxq "format=$update_format" "$state/update"; then
         echo newer
-    elif grep -aFxq "format=$update_format" "$state/update" && grep -aExq 'stage=[013]' "$state/update" &&
+    elif grep -aFxq "format=$update_format" "$state/update" && grep -aExq 'stage=[0-3]' "$state/update" &&
         { grep -aFxq stage=0 "$state/update" || grep -aq '^app=' "$state/update"; } &&
         (BUNNY_UI_REPORT='' && declare -A found=() && read_values "$state/update" found) 2> /dev/null; then
         echo good
@@ -1402,48 +1408,111 @@ go_on_as_before() { # REASON
     fail "$1 The data has not changed, but BunnyUI did not start again. To start it, run: $self up"
 }
 
-# Return to the version, the files, and the data from before the update. Only the process that
-# made the full copy runs this, once, and only before anything was received or sent.
-return_to_old() {
-    local mixed=0 failed='The update did not work, and the return to the version from before did not work either. BunnyUI is stopped, and your data is safe.'
-    printf '\nThe new version does not work here. BunnyUI returns to the version from before.\n' || true
-    if [[ -n ${journal[backup]:-} ]]; then
-        back=$(restore_command "${journal[backup]}")
-    elif [[ $unfinished == true ]]; then
-        back="$self up"
-    else
-        back=$(start_command)
-    fi
-    if ! stop_all; then
-        report back "$back"
-        fail "$failed Run: $back"
-    fi
-    if [[ -n $from && $(repo rev-parse HEAD) != "$from" ]]; then
-        { ! full_disk "$root" > /dev/null && repo reset --quiet --keep "$from"; } ||
-            printf 'The files stay new. The version from before works with them too.\n' || true
-    fi
+# Put the files and the data from before the update back. Every step can be repeated, because
+# nothing starts here. This sets back to the command for a person if a step fails.
+undo_update() {
+    local mixed=0
+    if [[ -n ${journal[backup]:-} ]]; then back=$(restore_command "${journal[backup]}"); else back="$self up"; fi
+    journal[stage]=2
+    # Without this note, only an interruption would be worse.
+    write_values "$state/update" journal || true
+    stop_all || return 1
     mend_files || mixed=$?
+    if (( mixed == 0 )) && [[ -n ${journal[from]:-} && $(repo rev-parse HEAD) == "${journal[commit]}" ]]; then
+        if ! full_disk "$root" > /dev/null && repo reset --quiet --keep "${journal[from]}"; then
+            sync --file-system -- "$root" || true
+            # The installer that belongs to these files goes on.
+            if [[ $command == up ]]; then
+                unset BUNNY_UI_IMAGE BUNNY_UI_PUBLISHER_IMAGE
+                exec "${again[@]}" up "${arguments[@]}"
+            fi
+        else
+            printf 'The files stay new. The version from before works with them too.\n' || true
+            mend_files || mixed=$?
+        fi
+    fi
     # Without room, the next command mends the files itself.
     (( mixed != 1 )) || back="$(mend_command) && $back"
-    if (( mixed )) || ! start_database || ! end_sessions ||
-        { [[ -n ${journal[backup]:-} ]] && ! replace_data "$state/update.dump"; } || ! run_job migrate; then
-        report back "$back"
-        fail "$failed Run: $back"
+    (( mixed == 0 )) && start_database && end_sessions && end_leftovers || return 1
+    [[ -z ${journal[backup]:-} ]] || replace_data "$state/update.dump" || return 1
+    run_job migrate || return 1
+    # From here on, this is the installation from before, and the copy must not replace its data
+    # again. An interrupted start goes on with the next one.
+    if [[ ! -e $state/update.first ]]; then
+        echo returned > "$state/stopped" && sync -- "$state/stopped" || return 1
     fi
-    # From here on, this is the installation from before.
-    put_back_journal
+    put_back_journal && ! grep -sqx stage=2 "$state/update"
+}
+
+return_failed='The update did not work, and the return to the version from before did not work either. BunnyUI is stopped, and your data is safe.'
+returned='The update did not work. BunnyUI runs the version from before, with all its data.'
+
+# Return to the version from before. This begins only before anything was received or sent.
+return_to_old() {
+    printf '\nThe new version does not work here. BunnyUI returns to the version from before.\n' || true
+    if ! undo_update; then
+        report back "$back"
+        fail "$return_failed Run: $back"
+    fi
     if [[ $unfinished == true ]]; then
         drop_copy
         if ! env -u BUNNY_UI_REPORT "${again[@]}" up; then
             way_back || true
             fail "The update did not work. The version from before is back with all its data, but a part of it still does not work.${back:+ To return to the last version that worked, run: $back}"
         fi
-        fail 'The update did not work. BunnyUI runs the version from before, with all its data.'
+    else
+        start_services --remove-orphans ||
+            fail "The update did not work. The version and the data from before are back, but BunnyUI did not start. The lines above say why. Try again with: $self up"
+        drop_journal
     fi
-    start_services --remove-orphans ||
-        fail "The update did not work. The version and the data from before are back, but BunnyUI did not start. The lines above say why. Try again with: $self up"
-    drop_journal
-    fail 'The update did not work. BunnyUI runs the version from before, with all its data.'
+    report returned true
+    fail "$returned"
+}
+
+# Return in a start, when the update that should do it is gone.
+finish_return() {
+    local -A first=()
+    unset BUNNY_UI_PUBLISHER_IMAGE
+    read_values "$state/update.first" first
+    if [[ -n ${first[app]:-} ]]; then
+        export BUNNY_UI_IMAGE=${first[app]}
+        if [[ -n ${first[publisher]:-} ]]; then export BUNNY_UI_PUBLISHER_IMAGE=${first[publisher]}; fi
+    elif [[ -z ${installed[app]:-} ]]; then
+        fail "BunnyUI does not know the version from before. Nothing has changed. $(leave_journal)"
+    fi
+    configure
+    (BUNNY_UI_REPORT='' && get_images) ||
+        fail "BunnyUI could not get the version from before. Nothing has changed. Try again with: $self up"
+    backup_dir=
+    changing=true
+    trap interrupted "${stop_signals[@]}"
+    if ! undo_update; then
+        report back "$back"
+        fail "$return_failed Run: $back"
+    fi
+    unset BUNNY_UI_IMAGE BUNNY_UI_PUBLISHER_IMAGE
+    BUNNY_UI_AFTER_RETURN=1 exec "${again[@]}" up "${arguments[@]}"
+}
+
+# Finish an update that was interrupted, and return if the new version does not work here. After
+# stage 3, the start has said itself what to do.
+finish_or_return() {
+    local cut=false part=$state/update.report
+    rm -f -- "$part"
+    trap 'cut=true' "${stop_signals[@]}"
+    if BUNNY_UI_UPDATE_RUN=1 BUNNY_UI_REPORT=$part "${again[@]}" up "${arguments[@]}"; then
+        rm -f -- "$part"
+        exit 0
+    fi
+    [[ $cut == false ]] || fail "This command was interrupted. To go on, run: $self up"
+    if ! grep -sqx stage=1 "$state/update"; then
+        [[ -z ${BUNNY_UI_REPORT:-} ]] || cat -- "$part" >> "$BUNNY_UI_REPORT" || true
+        rm -f -- "$part"
+        exit 1
+    fi
+    rm -f -- "$part"
+    printf '\nThe new version does not work here. BunnyUI returns to the version from before.\n' || true
+    finish_return
 }
 
 # No newer release can repair the version that is in use but not complete, so try to start it again.
@@ -1467,7 +1536,13 @@ update() {
     elif [[ -e $state/update ]]; then
         unset BUNNY_UI_IMAGE BUNNY_UI_PUBLISHER_IMAGE
         explained=true
-        [[ ${journal[stage]} == 0 ]] || exec "${again[@]}" up
+        if [[ ${journal[stage]} != 0 ]]; then
+            # This ends with the new version, or with the one from before.
+            env -u BUNNY_UI_UPDATE_RUN "${again[@]}" up || exit 1
+            read_values "$state/installed" found
+            [[ ${found[app]:-} != "${journal[app]}" ]] || exit 0
+            fail "$returned"
+        fi
         # The services were stopped, and nothing else. Start them, and then update.
         "${again[@]}" up || exit 1
         explained=false
@@ -1746,8 +1821,18 @@ case "$command" in
         fi
         [[ $usb == false ]] || mkdir -p -- "$state/finder"
         [[ $bluetooth == false ]] || mkdir -p -- "$state/bluetooth"
+        if [[ -z ${BUNNY_UI_IMAGE:-} && $build_checkout == false ]]; then
+            if [[ ${journal[stage]:-} == 2 ]]; then
+                printf 'The return to the version from before was interrupted, and goes on now.\n'
+                finish_return
+            fi
+            # This start ends a return, if nothing else began since.
+            if [[ -n ${BUNNY_UI_AFTER_RETURN:-} ]] ||
+                { [[ ! -e $state/update ]] && grep -sqx returned "$state/stopped"; }; then after_return=true; fi
+        fi
         if [[ ${journal[stage]:-0} != 0 && -z ${BUNNY_UI_IMAGE:-} && $build_checkout == false ]]; then
             finish_files
+            [[ ${journal[stage]} != 1 || -n ${BUNNY_UI_UPDATE_RUN:-} ]] || finish_or_return
             finishing=true
             export BUNNY_UI_IMAGE=${journal[app]}
             if [[ -n ${journal[publisher]:-} ]]; then export BUNNY_UI_PUBLISHER_IMAGE=${journal[publisher]}; fi
@@ -1764,6 +1849,10 @@ case "$command" in
         make_secrets
         start "$@"
         remember
+        if [[ $after_return == true ]]; then
+            report returned true
+            printf '%s\n' "$returned"
+        fi
         if is_other_version && way_back; then
             printf 'To return to the version from before, run: %s\n' "$back"
         elif [[ -n ${previous[app]:-} && -z ${BUNNY_UI_IMAGE:-} && $build_checkout == false ]]; then
