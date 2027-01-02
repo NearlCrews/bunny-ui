@@ -130,9 +130,18 @@ echo 'app=latest' > "$state/installed"
 refused "Line 1 of $state/installed" "$installer" config --quiet
 rm "$state/installed"
 
-# CI runs every part of the real test.
+# CI runs every part of the real tests, and a release waits for those of the update.
+workflows=$(dirname -- "$0")/../.github/workflows
 parts=$(sed -n 's/^parts=(\(.*\))$/\1/p' "$(dirname -- "$0")/test_restore.sh")
-[[ -n $parts ]] && grep -Fq "part: [${parts// /, }]" "$(dirname -- "$0")/../.github/workflows/verify.yml"
+[[ -n $parts ]]
+grep -Fq "part: [${parts// /, }]" "$workflows/verify.yml"
+parts=$(sed -n 's/.*part =~ ^(\(.*\)|all).*/\1/p' "$(dirname -- "$0")/test_update.sh")
+[[ -n $parts ]]
+for part in ${parts//|/ }; do grep -Fq "{ part: $part, " "$workflows/update-release.yml"; done
+for file in verify publish-images; do
+    grep -Fxq '    uses: ./.github/workflows/update-release.yml' "$workflows/$file.yml"
+done
+grep -Eq '^    needs: \[.*\bupdate\b.*\]$' "$workflows/publish-images.yml"
 
 # A command inside <<< can fail without a word, and its empty answer would look like a true one.
 if grep -nE '<<< "\$\((docker|query|"\$\{compose)' "$installer"; then exit 1; fi
