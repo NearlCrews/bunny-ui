@@ -6,12 +6,20 @@ What changed for people who run BunnyUI. Each version has container images on th
 
 ### Messages
 
-- **Threads.** Select **Reply chains** in a conversation to follow one exchange. Each reply shows the message it answers, and selecting that quote takes you there and back.
+- **Who wrote, and how well you heard it.** Each radio has a colored circle with its short name. The line below a message says how it arrived, such as **2 hops · 5.5 dB**, with bars for the signal. MQTT shows no signal.
+- **Replies to you.** A message that answers you or mentions your radio has a mark. A button above the text field counts those that wait and takes you to each of them.
+- **Threads.** A message with answers says how many, and selecting that shows only this exchange. Each reply shows the message it answers, and selecting that quote takes you there and back.
+- **Mentions.** A mentioned radio now appears with its name instead of its ID.
 - **Search.** Search the saved text of every conversation or of one, and narrow it by sender and date. Open a match in its conversation and step through the others with **Prev** and **Next**. The search runs on your server.
-- **Catch up.** The menu shows how many messages are unread. A conversation opens at the first one, **For you** lists direct messages and replies to you, and **Next unread** and **Mark all read** do the rest.
-- **Writing.** The text field grows with your message, keeps a draft for each conversation, and shows how much room is left before the limit of the radio. **+** adds emoji, quick replies, and mentions.
+- **Catch up.** The menu shows how many messages are unread. A conversation opens at the first one, **For you** lists direct messages and replies to you, and **Next unread** and, under **Unread**, **Mark all read** do the rest.
+- **Writing.** The text field starts with two lines and grows with your message, keeps a draft for each conversation, and shows how much room is left before the limit of the radio. **+** adds emoji, quick replies, and mentions.
 - **Reactions and actions.** React, reply, copy, and details are on every message. Equal reactions are counted together, with the names of who sent them.
 - **After you send.** Each message says what BunnyUI saw happen: waiting, handed to the radio, sent, or delivered. If it was not sent, the message says why and what you can do next.
+- **Width.** Drag the edge between the messages and the map to make the messages wider. Your browser keeps the width.
+
+### On the map
+
+- **Center on my radios** in the map legend shows all your own radios again after you moved the map.
 
 ### Saved messages
 
@@ -29,6 +37,7 @@ What changed for people who run BunnyUI. Each version has container images on th
 
 - The Meshtastic app no longer reports a public key mismatch for your own radio when it connects through BunnyUI.
 - What you open under a message, such as its details, scrolls into view.
+- A conversation that opens at its newest message stays there when something else on the page takes room, so the message counts as read.
 - Deleted text no longer comes back in the search results when an older search answers late, and a late answer no longer undoes the match you selected.
 - **Mark all read** shows the right number afterward, also when a conversation had more than 100 unread messages.
 - A crowd of reactions to an old message no longer hides those to a new message with the same packet ID.

@@ -224,7 +224,7 @@ BunnyUI meets WCAG 2.2 at level AA. These are the parts that people get wrong mo
 | Text contrast | At least 4.5:1. Aim for 7:1 for small text, above all in the dark theme | `Standard` [W-TEXT](sources.md#w-text) `Guidance` [A-DARK](sources.md#a-dark) |
 | Contrast of controls, markers, and lines | At least 3:1 against what is next to them, including water and land | `Standard` [W-NONTEXT](sources.md#w-nontext) |
 | Size of a control | 44 by 44 pixels. Never below 24 by 24 | `Guidance` [A-ACCESS](sources.md#a-access) `Standard` [W-TARGET](sources.md#w-target) |
-| Fields | A visible label above, no example text inside, one column, and one shared left edge, width, and height | `Standard` [W-LABEL](sources.md#w-label) `Evidence` [GOV-INPUT](sources.md#gov-input) [NN-PLACEHOLDER](sources.md#nn-placeholder) [PENZO](sources.md#penzo) `Owner` |
+| Fields | A visible label above (only the text field of a conversation has it inside), no example text inside, one column, and one shared left edge, width, and height | `Standard` [W-LABEL](sources.md#w-label) `Evidence` [GOV-INPUT](sources.md#gov-input) [NN-PLACEHOLDER](sources.md#nn-placeholder) [PENZO](sources.md#penzo) `Owner` |
 | Two or three choices | Show them all, not a menu | `Evidence` [NN-FORMS](sources.md#nn-forms) |
 | Text size | 14 pixels at least, and 16 or more in fields and sentences | `Project` |
 | Narrow windows and zoom | Everything except the map works at 320 pixels, with no sideways scrolling | `Standard` [W-REFLOW](sources.md#w-reflow) |
