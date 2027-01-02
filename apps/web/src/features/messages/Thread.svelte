@@ -234,6 +234,8 @@
   const replies = $derived(
     store.conversation ? repliesLabel(store.conversation) : "",
   );
+  /** An opened match has newer messages after it, and a bar that says so. */
+  const afterMatch = $derived(searchBridge?.active && store.state?.after);
   const readDraft = (): MessageDraft =>
     disposed ? (drafts[own] ?? emptyDraft()) : current;
   const canAct = $derived(
@@ -421,20 +423,33 @@
       bind:region
     />
     <div class="page-column messages-below">
-      {#if replies}
-        <Button
-          variant="primary"
-          class="messages-replies"
-          onclick={() => {
-            // A target outside the shown exchange would stay hidden.
-            view.setChain(null);
-            void store.showReply();
-          }}
-        >
-          <MessageIcon name="reply" />{replies}<MessageIcon name="down" />
-        </Button>
-      {/if}
-      {#if searchBridge?.active && store.state?.after}
+      <div class="messages-jumps">
+        {#if replies}
+          <Button
+            variant="primary"
+            class="messages-replies"
+            onclick={() => {
+              // A target outside the shown exchange would stay hidden.
+              view.setChain(null);
+              void store.showReply();
+            }}
+          >
+            <MessageIcon name="reply" />{replies}<MessageIcon name="down" />
+          </Button>
+        {/if}
+        {#if !afterMatch && (!store.atEnd || store.state.after)}
+          <button
+            type="button"
+            class="messages-icon-btn messages-newest"
+            aria-label="Go to newest"
+            data-tip="Go to newest"
+            onclick={goToNewest}
+          >
+            <MessageIcon name="down" />
+          </button>
+        {/if}
+      </div>
+      {#if afterMatch}
         <div class="messages-catchup">
           <span class="metadata">
             Showing messages before and after this match.
@@ -454,29 +469,14 @@
                   "unread messages",
                 )}
           </span>
-          <div class="messages-catchup-actions">
-            <Button
-              variant="quiet"
-              onclick={() => {
-                void store.markConversationRead();
-                document.getElementById(`${id}-text`)?.focus();
-              }}
-            >
-              Mark read
-            </Button>
-            {#if !store.atEnd || store.state?.after}
-              <Button variant="secondary" onclick={goToNewest}>
-                Go to newest
-              </Button>
-            {/if}
-          </div>
-        </div>
-      {:else if !store.atEnd || store.state?.after}
-        <div class="messages-catchup">
-          <Button onclick={goToNewest}>
-            {store.waiting
-              ? `Go to ${pluralize(store.waiting, "new message", "new messages")}`
-              : "Go to newest"}
+          <Button
+            variant="quiet"
+            onclick={() => {
+              void store.markConversationRead();
+              document.getElementById(`${id}-text`)?.focus();
+            }}
+          >
+            Mark read
           </Button>
         </div>
       {/if}

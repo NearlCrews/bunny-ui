@@ -42,8 +42,8 @@ test("keys change the width of the message panel, and this browser keeps it", as
   expect(await panel(page)).toBe(NORMAL + 32);
 
   await page.reload();
-  await settled(page);
-  expect(await panel(page)).toBe(NORMAL + 32);
+  // The width comes with the code of the message page.
+  await expect.poll(() => panel(page)).toBe(NORMAL + 32);
   // Another wide page keeps its width.
   await page.goto("/rules");
   await settled(page);

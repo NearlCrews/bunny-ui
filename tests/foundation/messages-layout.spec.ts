@@ -1,7 +1,8 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { renewedSignIn } from "./fixture-auth";
 import {
   CHANNEL,
+  DIRECT,
   delivery,
   MessageService,
   message,
@@ -222,5 +223,78 @@ for (const height of [70, 150]) {
           .map((write) => write.body),
       )
       .toEqual([{ sequence: 60 }]);
+  });
+}
+
+for (const viewport of [
+  { width: 1440, height: 1000 },
+  { width: 390, height: 844 },
+  { width: 320, height: 700 },
+]) {
+  test(`keeps the way to replies and to the end over the list at ${viewport.width} pixels`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const service = new MessageService();
+    // An unread message in another conversation, and two replies that wait here.
+    service.update(CHANNEL, {
+      unread: 0,
+      read_sequence: 60,
+      replies_to_you: {
+        count: 2,
+        next_id: "message-36",
+        next_sequence: 36,
+        reviewed_sequence: 0,
+      },
+    });
+    service.update(DIRECT, { unread: 1 });
+    await open(page, service);
+    const list = page.locator(".messages-scroll");
+    const replies = page.getByRole("button", { name: "2 replies to you" });
+    const newest = page.getByRole("button", { name: "Go to newest" });
+    const box = async (target: Locator) => {
+      const found = await target.boundingBox();
+      if (!found) throw new Error("This element has no place on the page.");
+      return { ...found, end: found.y + found.height };
+    };
+
+    // At the end, nothing covers the last message, and the round button is gone.
+    await expect(replies).toBeVisible();
+    await expect(newest).toHaveCount(0);
+    expect((await box(row(page, 60))).end).toBeLessThanOrEqual(
+      (await box(replies)).y,
+    );
+    const height = (await box(list)).height;
+
+    await list.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await expect(newest).toBeVisible();
+    const [left, right, room] = [
+      await box(replies),
+      await box(newest),
+      await box(list),
+    ];
+    expect(room.height).toBe(height);
+    expect(Math.abs(left.y - right.y)).toBeLessThan(1);
+    expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+    expect(right.end).toBeLessThan(room.end);
+
+    // The title and its buttons share one row.
+    const title = await box(page.locator("h1#page-heading"));
+    const next = await box(
+      page.getByRole("button", { name: "Next unread", exact: true }),
+    );
+    expect(next.y).toBeLessThan(title.end);
+    expect(next.end).toBeGreaterThan(title.y);
+    expect(next.x + next.width).toBeLessThanOrEqual(viewport.width);
+    await expectAccessible(page);
+
+    await newest.click();
+    await expect(newest).toHaveCount(0);
+    await expect
+      .poll(async () => (await box(row(page, 60))).end)
+      .toBeLessThanOrEqual((await box(replies)).y);
+    await expect(list).toBeFocused();
   });
 }

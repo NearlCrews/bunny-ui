@@ -135,7 +135,6 @@ export function createThreadStore(
         ? undefined
         : shown.find((message) => isNew(message, readBefore ?? 0))?.id),
   );
-  const waiting = $derived(atEnd ? 0 : Math.max(conversation?.unread ?? 0, 0));
   const byId = $derived(indexById(shown));
 
   function fail(failure: unknown): string {
@@ -821,9 +820,6 @@ export function createThreadStore(
     },
     get endVisible() {
       return endVisible;
-    },
-    get waiting() {
-      return waiting;
     },
     get shown() {
       return shown;

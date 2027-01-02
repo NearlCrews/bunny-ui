@@ -57,7 +57,6 @@ export interface ThreadStore {
   readonly firstNew: string | undefined;
   readonly atEnd: boolean;
   readonly endVisible: boolean;
-  readonly waiting: number;
   readonly shown: readonly Message[];
   readonly byId: ReadonlyMap<string, Message>;
   readonly highlightedId: string | null;

@@ -433,12 +433,10 @@
     {#if conversationId !== null}
       <section class="page-column messages-thread" aria-label={title}>
         <div class="messages-thread-head">
-          <div>
-            <h1 id="page-heading" class="messages-title" tabindex="-1">
-              <bdi>{title}</bdi>
-            </h1>
-            <p class="metadata messages-readers">{readers}</p>
-          </div>
+          <h1 id="page-heading" class="messages-title" tabindex="-1">
+            <bdi>{title}</bdi>
+          </h1>
+          <p class="metadata messages-readers">{readers}</p>
           <div class="messages-thread-actions">
             {#if searchBridge.openedFromSearch}
               <!-- On a wide screen the open results are beside the conversation. -->
@@ -464,7 +462,7 @@
             </button>
             {#if nextUnread}
               <Button onclick={() => onvisit(`/messages/${nextUnread.id}`)}>
-                Next unread
+                Next<span class="messages-wide-only">&nbsp;unread</span>
               </Button>
             {/if}
           </div>

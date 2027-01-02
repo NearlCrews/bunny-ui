@@ -6,20 +6,18 @@
   padding-block: var(--space-2);
 }
 .messages-thread-head {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
+  column-gap: var(--space-3);
   padding-block: var(--space-3) var(--space-4);
   border-block-end: 1px solid var(--color-border-subtle);
 }
-.messages-thread-head > :first-child {
-  flex: 1 1 12rem;
-  min-inline-size: 0;
+.messages-thread-actions {
+  grid-area: 1 / 2 / span 2;
+  justify-content: end;
 }
 .messages-thread-actions,
-.messages-catchup-actions,
 .message-who-actions,
 .message-drawer-actions {
   display: flex;
@@ -34,6 +32,19 @@
 }
 .messages-readers {
   min-block-size: 1lh;
+}
+/* On a phone, the buttons stand beside the title, and the line below has the whole width. */
+@media (max-width: 29.999rem) {
+  .messages-thread-actions {
+    grid-row: 1;
+  }
+  .messages-readers {
+    grid-column: 1 / -1;
+  }
+  .messages-wide-only {
+    position: absolute;
+    clip-path: inset(50%);
+  }
 }
 .messages-catchup {
   display: flex;
@@ -78,6 +89,8 @@
   padding-inline: var(--space-5);
 }
 .messages-scroll {
+  /* The buttons of a message stay below those that lie over the list. */
+  isolation: isolate;
   flex: 1 1 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -101,15 +114,42 @@
   }
 }
 .messages-below {
+  position: relative;
   gap: var(--space-3);
 }
-.messages-replies {
-  display: inline-flex;
-  align-items: center;
-  justify-self: center;
+/* The buttons lie over the end of the list and take no room from it. */
+.messages-jumps {
+  position: absolute;
+  inset: auto 0 calc(100% + var(--space-5));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(min-content, 1fr);
   gap: var(--space-2);
+  pointer-events: none;
+}
+.messages-jumps > * {
   border-radius: var(--radius-round);
   box-shadow: var(--shadow-raised);
+  pointer-events: auto;
+}
+.messages-replies {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.messages-newest {
+  grid-column: 3;
+  justify-self: end;
+  border-color: var(--color-border-control);
+  background: var(--color-background-raised);
+  color: var(--color-text-primary);
+}
+/* At its end, the list keeps the last message clear of the replies button. */
+.messages-scroll:has(+ .messages-below .messages-replies) {
+  padding-block-end: calc(var(--size-controlTouch) + var(--space-5));
+}
+.messages-scroll:has(+ .messages-below .messages-jumps > *) {
+  scroll-padding-block-end: calc(var(--size-controlTouch) + var(--space-5));
 }
 /* On a phone or a very short window, or with open storage controls, the panel content can scroll. */
 @media (max-width: 47.999rem), (max-height: 31.999rem) {
