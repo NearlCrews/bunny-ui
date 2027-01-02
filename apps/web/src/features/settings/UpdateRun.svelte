@@ -19,8 +19,8 @@
   let long = $state(false);
 
   // The app sees only this much of the update: it answers as the old version, then not at
-  // all, and then as the new version.
-  // A page that opened after the restart only sees that nothing newer is left.
+  // all, and then as the new version. A page that opened after the restart only sees that
+  // nothing newer is left.
   const step = $derived(
     silentSince
       ? 1

@@ -53,12 +53,18 @@ class PostgresUpdateRepository:
             apply,
         )
 
-    def record_start(self, version: str, actor: str, request_key: str) -> None:
-        """Write down who starts an update, unless that would cut off a change of a radio."""
+    def record_start(self, version: str, actor: str, request_key: str) -> bool:
+        """Write down who starts an update, unless that would cut off a change of a radio.
+
+        A repeated request checks nothing, so it must not start anything. It returns false.
+        """
+        fresh = False
 
         def apply(session: Session, now: datetime) -> tuple[str, str]:
+            nonlocal fresh
             if is_any_active(session, now):
                 raise UpdateError("update_radio_busy", 409)
+            fresh = True
             return "version", f"asked for {version}"
 
         change_once(
@@ -71,3 +77,4 @@ class PostgresUpdateRepository:
             [version],
             apply,
         )
+        return fresh

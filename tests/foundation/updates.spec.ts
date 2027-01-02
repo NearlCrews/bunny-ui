@@ -160,17 +160,26 @@ const shot = (page: Page, name: string, width: number, theme: string) =>
     false,
   );
 
-/** Take pictures of a state that only a sequence of steps can reach. */
-async function shots(page: Page, name: string): Promise<void> {
-  for (const width of [390, 1440]) {
+async function eachWindow(
+  page: Page,
+  widths: number[],
+  look: (width: number, theme: string) => Promise<void>,
+): Promise<void> {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
     for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: theme });
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      await shot(page, name, width, theme);
+      await look(width, theme);
     }
   }
 }
+
+/** Take pictures of a state that only a sequence of steps can reach. */
+const shots = (page: Page, name: string) =>
+  eachWindow(page, [390, 1440], (width, theme) =>
+    shot(page, name, width, theme),
+  );
 
 test("a badge leads to the changes, and a skip takes it away", async ({
   page,
@@ -370,23 +379,44 @@ test("only an administrator sees updates", async ({ page }) => {
   expect(server.reads).toBe(0);
 });
 
-test("the button updates, waits for the restart, and offers the new version", async ({
-  page,
-}) => {
+/** Open a page whose clock stands still, and whose button starts an update. */
+async function openButton(page: Page) {
   await page.clock.install();
-  const { panel, server } = await open(page, withButton, "/settings/updates");
+  const opened = await open(page, withButton, "/settings/updates");
   const starts: unknown[] = [];
-  let down = false;
   await page.route("**/api/v1/updates/start", (route) => {
     starts.push(route.request().postDataJSON());
     expect(route.request().headers()["idempotency-key"]).toBeTruthy();
-    server.state = { ...withButton, run: running };
-    return route.fulfill({ status: 202, json: server.state });
+    opened.server.state = { ...withButton, run: running };
+    return route.fulfill({ status: 202, json: opened.server.state });
   });
+  const button = { name: "Update", exact: true };
+  return {
+    ...opened,
+    starts,
+    update: opened.panel.getByRole("button", button),
+    confirm: page.getByRole("dialog").getByRole("button", button),
+    step: opened.panel.locator("[aria-current=step]"),
+  };
+}
+
+async function press(page: Page) {
+  const opened = await openButton(page);
+  await opened.update.click();
+  await opened.confirm.click();
+  await expect(opened.step).toBeVisible();
+  return opened;
+}
+
+test("the button updates, waits for the restart, and offers the new version", async ({
+  page,
+}) => {
+  const { panel, server, starts, update, confirm, step } =
+    await openButton(page);
+  let down = false;
   await page.route("**/api/v1/updates", (route) =>
     down ? route.abort() : route.fulfill({ json: server.state }),
   );
-  const update = panel.getByRole("button", { name: "Update", exact: true });
   await expect(panel.getByText(COMMAND)).toHaveCount(0);
   const dialog = page.getByRole("dialog", { name: "Update to BunnyUI 0.1.8?" });
   await update.click();
@@ -398,11 +428,8 @@ test("the button updates, waits for the restart, and offers the new version", as
   await update.press("Enter");
   await expectAccessible(page);
   await shots(page, "dialog");
-  await dialog.getByRole("button", { name: "Update", exact: true }).click();
-  const current = panel.locator("[aria-current=step]");
-  await expect(current).toHaveText(
-    "Get the new version, and check that it fits",
-  );
+  await confirm.click();
+  await expect(step).toHaveText("Get the new version, and check that it fits");
   await expect(update).toHaveCount(0);
   await expect(
     panel.getByRole("button", { name: "Skip this version" }),
@@ -412,7 +439,7 @@ test("the button updates, waits for the restart, and offers the new version", as
 
   down = true;
   await page.clock.runFor(6_000);
-  await expect(current).toHaveText("Save the data if needed, and restart");
+  await expect(step).toHaveText("Save the data if needed, and restart");
   await shots(page, "restarting");
   await expect(panel.getByText(COMMAND)).toHaveCount(0);
   await page.clock.fastForward(16 * 60_000);
@@ -434,7 +461,7 @@ test("the button updates, waits for the restart, and offers the new version", as
     run: running,
   };
   await page.clock.runFor(6_000);
-  await expect(current).toHaveText("Start the connections to the radios");
+  await expect(step).toHaveText("Start the connections to the radios");
   server.state = { ...server.state, run: null };
   await page.clock.runFor(6_000);
   await expect(panel.getByText("BunnyUI 0.1.8 is running")).toBeVisible();
@@ -449,39 +476,21 @@ test("the button updates, waits for the restart, and offers the new version", as
   expect(starts).toHaveLength(1);
 });
 
-/** Press the button in a page whose clock stands still. */
-async function press(page: Page) {
-  await page.clock.install();
-  const opened = await open(page, withButton, "/settings/updates");
-  await page.route("**/api/v1/updates/start", (route) => {
-    opened.server.state = { ...withButton, run: running };
-    return route.fulfill({ status: 202, json: opened.server.state });
-  });
-  const update = { name: "Update", exact: true };
-  await opened.panel.getByRole("button", update).click();
-  await page.getByRole("dialog").getByRole("button", update).click();
-  await expect(opened.panel.locator("[aria-current=step]")).toBeVisible();
-  return opened;
-}
-
 test("an update that found nothing newer says so", async ({ page }) => {
-  const { panel, server } = await press(page);
+  const { panel, server, update } = await press(page);
   server.state = withButton;
   await page.clock.runFor(6_000);
   await expect(panel.getByText("This is still BunnyUI 0.1.7")).toBeVisible();
-  await expect(
-    panel.getByRole("button", { name: "Update", exact: true }),
-  ).toBeVisible();
+  await expect(update).toBeVisible();
 });
 
 test("a release that appears during the update changes nothing about it", async ({
   page,
 }) => {
-  const { panel, server } = await press(page);
+  const { panel, server, step } = await press(page);
   const next = { ...NEWEST, version: "0.1.9" };
   const after = { ...withButton, installed: "0.1.8", releases: [next] };
   server.state = { ...after, run: running };
-  const step = panel.locator("[aria-current=step]");
   for (let poll = 0; poll < 2; poll += 1) {
     await page.clock.runFor(6_000);
     await expect(step).toHaveText("Start the connections to the radios");
@@ -575,15 +584,10 @@ for (const [name, state] of Object.entries(STATES)) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const { panel } = await open(page, state, "/settings/updates");
     await expect(panel.getByRole("switch")).toBeVisible();
-    for (const width of [1440, 390, 320]) {
-      await page.setViewportSize({ width, height: 900 });
-      for (const theme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme: theme });
-        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-        await expectAccessible(page, ".app-panel-content");
-        if (width > 320) await shot(page, name, width, theme);
-      }
-    }
+    await eachWindow(page, [1440, 390, 320], async (width, theme) => {
+      await expectAccessible(page, ".app-panel-content");
+      if (width > 320) await shot(page, name, width, theme);
+    });
     if (name === "several") await expectLargeText(page);
   });
 }

@@ -11,27 +11,29 @@ from uuid import uuid4
 import pytest
 from bunnyui.domain.auth import AuthError, Principal
 from bunnyui.domain.updates import UpdateError, UpdateProblem, UpdateRun
-from bunnyui.runtime.updater_link import LONGEST_RUN, MAX_STATUS_BYTES, STOPPED, HostUpdater
+from bunnyui.runtime.updater_link import (
+    LONGEST_RUN,
+    MAX_STATUS_BYTES,
+    MAX_TEXT,
+    STOPPED,
+    HostUpdater,
+)
 
-from .test_updates import ADMIN, NOW, ORIGIN, Repository, Source, client, listed, principal, service
+from .support import (
+    ADMIN,
+    NOW,
+    ORIGIN,
+    FakeUpdater,
+    Repository,
+    Source,
+    client,
+    listed,
+    principal,
+    service,
+)
 
 BOOT = "11111111-2222-3333-4444-555555555555"
-
-
-class FakeUpdater:
-    def __init__(self) -> None:
-        self.last: UpdateRun | None = None
-        self.refusal: str | None = None
-        self.starts = 0
-
-    def run(self) -> UpdateRun | None:
-        return self.last
-
-    def start(self) -> None:
-        if self.refusal is not None:
-            raise UpdateError(self.refusal, 409)
-        self.starts += 1
-        self.last = UpdateRun("running", NOW, None, None, False)
+STARTED = NOW - timedelta(minutes=5)
 
 
 KEY = str(uuid4())
@@ -189,8 +191,8 @@ def test_without_a_helper_nothing_starts(tmp_path: Path) -> None:
 
 
 def status(directory: Path, **values: object) -> None:
-    started = int((NOW - timedelta(minutes=5)).timestamp())
-    lines = {"state": "failed", "started": started, "boot": BOOT, **values}
+    started = int(STARTED.timestamp())
+    lines = {"state": "failed", "started": started, "written": started, "boot": BOOT, **values}
     (directory / "status").write_text("".join(f"{k}={v}\n" for k, v in lines.items()))
 
 
@@ -198,15 +200,16 @@ def test_the_page_learns_how_an_update_ended(
     host: tuple[HostUpdater, Callable[..., list[bytes]]], tmp_path: Path
 ) -> None:
     updater, _ = host
-    started = NOW - timedelta(minutes=5)
     status(tmp_path, state="running")
-    assert updater.run() == UpdateRun("running", started, None, None, False)
+    assert updater.run() == UpdateRun("running", STARTED, None, None, False)
     status(tmp_path, reason="It did not start.", back="cd /x && A=b ./deploy/compose.sh up")
     assert updater.run() == UpdateRun(
-        "failed", started, "It did not start.", "cd /x && A=b ./deploy/compose.sh up", False
+        "failed", STARTED, "It did not start.", "cd /x && A=b ./deploy/compose.sh up", False
     )
     status(tmp_path, reason="It did not work.", returned="true")
-    assert updater.run() == UpdateRun("failed", started, "It did not work.", None, True)
+    assert updater.run() == UpdateRun("failed", STARTED, "It did not work.", None, True)
+    status(tmp_path, reason="It did not work.", returned="false")
+    assert updater.run() == UpdateRun("failed", STARTED, "It did not work.", None, False)
 
 
 def test_an_update_that_nobody_ended_counts_as_failed(
@@ -217,7 +220,15 @@ def test_an_update_that_nobody_ended_counts_as_failed(
     run = updater.run()
     assert run is not None and (run.state, run.reason) == ("failed", STOPPED)
     old = int((NOW - LONGEST_RUN).timestamp())
+    status(tmp_path, state="running", started=old, written=old)
+    run = updater.run()
+    assert run is not None and run.state == "failed"
+    # The power was off for a long time, and the update goes on now.
     status(tmp_path, state="running", started=old)
+    run = updater.run()
+    assert run is not None and run.state == "running" and run.started_at == NOW - LONGEST_RUN
+    # A damaged time must not stop the page, and must not run for ever.
+    status(tmp_path, state="running", written=int(datetime(9999, 12, 31, tzinfo=UTC).timestamp()))
     run = updater.run()
     assert run is not None and run.state == "failed"
     status(tmp_path, state="running")
@@ -231,10 +242,10 @@ def test_an_update_that_nobody_ended_counts_as_failed(
         b"",
         b"state=running\n",
         b"no equals sign",
-        b"state=other\nstarted=1\nboot=x\n",
-        b"state=failed\nstarted=soon\nboot=x\n",
-        b"state=failed\nstarted=" + b"9" * 30 + b"\nboot=x\n",
-        b"state=failed\nstarted=1\nboot=x\nreason=" + b"x" * MAX_STATUS_BYTES,
+        b"state=other\nstarted=1\nwritten=1\nboot=x\n",
+        b"state=failed\nstarted=soon\nwritten=1\nboot=x\n",
+        b"state=failed\nstarted=1\nwritten=" + b"9" * 30 + b"\nboot=x\n",
+        b"state=failed\nstarted=1\nwritten=1\nboot=x\nreason=" + b"x" * MAX_STATUS_BYTES,
     ],
 )
 def test_a_damaged_result_shows_nothing(tmp_path: Path, content: bytes) -> None:
@@ -243,12 +254,9 @@ def test_a_damaged_result_shows_nothing(tmp_path: Path, content: bytes) -> None:
 
 
 def test_a_strange_reason_is_left_out(tmp_path: Path) -> None:
-    status(tmp_path, reason="a\x1b[31mb", back="x" * 3000)
-    run = HostUpdater(tmp_path).run()
-    assert run == UpdateRun(
-        "failed",
-        datetime.fromtimestamp(run.started_at.timestamp(), UTC) if run else NOW,
-        None,
-        None,
-        False,
-    )
+    updater = HostUpdater(tmp_path)
+    for reason in ("a\x1b[31mb", "x" * (MAX_TEXT + 1)):
+        status(tmp_path, reason=reason, back=reason)
+        assert updater.run() == UpdateRun("failed", STARTED, None, None, False)
+    status(tmp_path, reason="x" * MAX_TEXT)
+    assert updater.run() == UpdateRun("failed", STARTED, "x" * MAX_TEXT, None, False)

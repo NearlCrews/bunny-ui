@@ -122,10 +122,7 @@
               : (run.reason ?? "The messages say why.")}
           </p>
           {#if run.back}
-            <p>
-              To return to the version from before, run this command on the
-              computer that runs BunnyUI:
-            </p>
+            <p>Run this command on the computer that runs BunnyUI:</p>
             <CommandText command={run.back} />
           {/if}
           <p class="metadata">

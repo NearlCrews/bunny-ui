@@ -2,94 +2,41 @@
 
 import json
 import tomllib
-from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from threading import Event, Thread
-from typing import Any, cast
+from typing import Any
 from uuid import uuid4
 
 import pytest
-from bunnyui.api import updates as updates_api
-from bunnyui.api.context import Context
-from bunnyui.api.errors import DETAILS, install_handlers
-from bunnyui.api.middleware import RequestBoundary
-from bunnyui.domain.auth import Principal
+from bunnyui.api.errors import DETAILS
 from bunnyui.domain.release_notes import read_notes
 from bunnyui.domain.updates import (
     Release,
-    UpdateCheckError,
     UpdateError,
     UpdateProblem,
-    UpdateSettings,
     UpdateState,
     is_newer,
     release,
 )
 from bunnyui.domain.version import VERSION
-from bunnyui.services.auth import AuthService
-from bunnyui.services.observations import ObservationService
-from bunnyui.services.plugins import PluginLoader
 from bunnyui.services.updates import CHECK_EVERY, LIMITED_WAIT, RETRY_AFTER, UpdateService
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from .support import (
+    ADMIN,
+    INSTALLED,
+    NOW,
+    ORIGIN,
+    Source,
+    client,
+    listed,
+    principal,
+    service,
+)
+
 ROOT = Path(__file__).resolve().parents[3]
-NOW = datetime(2027, 1, 10, 12, tzinfo=UTC)
-ORIGIN = "https://bunny.invalid"
-INSTALLED = "0.1.7"
-
-
-def principal(*permissions: str) -> Principal:
-    return Principal("one", "session", "owner", frozenset(permissions))
-
-
-ADMIN = principal("admin")
-
-
-def listed(*versions: str) -> tuple[Release, ...]:
-    return tuple(release(version, NOW, read_notes("- Fictional")) for version in versions)
-
-
-class Source:
-    def __init__(self, found: tuple[Release, ...]) -> None:
-        self.found, self.error, self.asked = found, cast(UpdateProblem | None, None), 0
-
-    def releases(self) -> tuple[Release, ...]:
-        self.asked += 1
-        if self.error is not None:
-            raise UpdateCheckError(self.error)
-        return self.found
-
-
-class Repository:
-    def __init__(self) -> None:
-        self.stored = UpdateSettings()
-        self.started: list[str] = []
-
-    def settings(self) -> UpdateSettings:
-        return self.stored
-
-    def save(
-        self,
-        revision: int,
-        check_enabled: bool,
-        skipped_version: str | None,
-        actor: str,
-        request_key: str,
-    ) -> None:
-        assert revision == self.stored.revision
-        self.stored = UpdateSettings(revision + 1, check_enabled, skipped_version)
-
-    def record_start(self, version: str, actor: str, request_key: str) -> None:
-        self.started.append(version)
-
-
-def service(
-    source: Source | None, clock: Callable[[], datetime] = lambda: NOW, **options: Any
-) -> UpdateService:
-    return UpdateService(Repository(), source, clock=clock, installed=INSTALLED, **options)
 
 
 def read(target: UpdateService) -> UpdateState:
@@ -254,25 +201,6 @@ def test_a_skip_names_a_version(version: str) -> None:
 
 
 # The routes
-
-
-def client(caller: Principal, target: UpdateService | None) -> TestClient:
-    class Access:
-        def authenticate(self, _bearer: str | None, _cookie: str | None) -> Principal:
-            return caller
-
-    context = Context(
-        cast(AuthService, Access()),
-        cast(ObservationService, None),
-        PluginLoader({}),
-        lambda: True,
-        updates=target,
-    )
-    app = FastAPI()
-    app.add_middleware(RequestBoundary, origin=ORIGIN)
-    install_handlers(app)
-    app.include_router(updates_api.router(context))
-    return TestClient(app, base_url=ORIGIN, raise_server_exceptions=False)
 
 
 def save(web: TestClient, origin: str = ORIGIN, **changes: Any) -> Any:

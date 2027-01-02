@@ -183,8 +183,7 @@ def _link(
     if href is None:
         return None
     return tuple(
-        Span(span.text, span.strong, span.code, href)
-        for span in _spans(words.replace("[", ""), strong=strong)
+        Span(span.text, span.strong, span.code, href) for span in _spans(words, strong=strong)
     ), end + 1
 
 

@@ -13,7 +13,10 @@ button_boot=$state/updater.boot
 button_unit=bunny-ui-update-${state_hash:0:12}
 finish_unit=bunny-ui-finish-${state_hash:0:12}
 units=$HOME/.config/systemd/user
+# The page names these 10 minutes too, in the text of update_wait.
 button_pause=600
+# STOPPED in updater_link.py says the same.
+cut_off='The update stopped before its end.'
 # An update does not need these from the terminal: they are kept elsewhere, or come from here.
 known_names="BUNNY_UI_STATE_DIR BUNNY_UI_ENABLE_PUBLISHER BUNNY_UI_IMAGE BUNNY_UI_PUBLISHER_IMAGE"
 known_names+=" BUNNY_UI_REPORT BUNNY_UI_UPDATE_RUN BUNNY_UI_BUTTON_RUN"
@@ -70,6 +73,7 @@ write_unit() { # NAME
     units_changed=true
 }
 
+# Six hours are also the limit of the app: LONGEST_RUN in updater_link.py.
 install_button() {
     local run units_changed=false
     run="$(button_environment) $deploy_dir/compose.sh update-helper"
@@ -163,16 +167,11 @@ remove_button() {
 }
 
 # Keep only this choice, now that the units match it. The other settings of this start count after
-# it has worked. Without a file, those of an older container would be lost, so they go with it.
+# it has worked. Without a file, the next start reads them from the older containers, so make none.
 save_button() { # ON_OR_OFF
     local -A kept=()
-    if [[ -e $state/settings ]]; then
-        read_values "$state/settings" kept
-    elif [[ $1 == on ]]; then
-        copy_values settings kept
-    else
-        return 0
-    fi
+    [[ -e $state/settings ]] || return 0
+    read_values "$state/settings" kept
     unset 'kept[update_button]'
     # shellcheck disable=SC2034 # write_values reads it by its name.
     [[ $1 == off ]] || kept[update_button]=on
@@ -202,7 +201,11 @@ choose_button() { # ON_OR_OFF_OR_EMPTY
             return
             ;;
         on) ;;
-        *) [[ ${settings[update_button]:-} == on ]] || return 0 ;;
+        *)
+            # Without a file, an earlier start that failed has left only the units.
+            if [[ ! -e $state/settings && -e $units/$button_unit.socket ]]; then settings[update_button]=on; fi
+            [[ ${settings[update_button]:-} == on ]] || return 0
+            ;;
     esac
     if problem=$(button_problem); then
         [[ $1 != on ]] || fail "The update button cannot work here. $problem"
@@ -228,8 +231,8 @@ choose_button() { # ON_OR_OFF_OR_EMPTY
 # On a full disk, no result is better than an old one, which would say "running" for hours.
 write_status() { # STATE [REASON] [BACK] [RETURNED]
     local text
-    printf -v text 'state=%s\nstarted=%s\nboot=%s\n' "$1" "$(<"$button_last")" \
-        "$(</proc/sys/kernel/random/boot_id)"
+    printf -v text 'state=%s\nstarted=%s\nwritten=%s\nboot=%s\n' "$1" "$(<"$button_last")" \
+        "$(date +%s)" "$(</proc/sys/kernel/random/boot_id)"
     [[ -z ${2:-} ]] || printf -v text '%sreason=%.1500s\n' "$text" "$2"
     [[ -z ${3:-} ]] || printf -v text '%sback=%s\n' "$text" "$3"
     [[ -z ${4:-} ]] || text+=$'returned=true\n'
@@ -247,8 +250,16 @@ reported() { # NAME
     [[ ! -f $button_report ]] || sed -n "s/^$1=//p" "$button_report" | tail -n 1
 }
 
+in_folder() { # COMMAND
+    printf 'cd %q && %s' "$root" "$1"
+}
+
+up_command() {
+    in_folder "$self up"
+}
+
 # Run a command of this installer, and keep its end for the page.
-run_for_page() { # COMMAND
+run_for_page() { # COMMAND [LEADS_TO_OLD]
     local status=0 reason back
     rm -f -- "$button_report"
     note "$1 begins. Its messages follow."
@@ -257,7 +268,7 @@ run_for_page() { # COMMAND
     if (( status == 0 )); then
         # A start can end well because it returned to the version from before. An update that ends
         # well has the new version, also if it first finished an older return.
-        if [[ $1 == up && $(reported returned) == true ]]; then
+        if [[ $1 == up && ( $(reported returned) == true || ${2:-} == true ) ]]; then
             write_status failed '' '' true || true
         else
             rm -f -- "$button_dir/status"
@@ -273,10 +284,16 @@ run_for_page() { # COMMAND
         # The page shows this command on its own.
         reason=${reason%% To return to the *, run: *}
         reason=${reason%" Run: $back"}
-        printf -v back 'cd %q && %s' "$root" "$back"
+        back=$(in_folder "$back")
     fi
-    write_status failed "${reason:-The update stopped before its end.}" "$back" "$(reported returned)" || true
+    write_status failed "${reason:-$cut_off}" "$back" "$(reported returned)" || true
     note "$1 has ended with the code $status. ${reason:-It gave no reason.}"
+}
+
+# Without the lock, another helper works. It stays until this shell ends, or closes 7.
+take_lock() {
+    exec 7>"$button_lock"
+    flock --nonblock 7
 }
 
 # Talk to the app. Standard input is the connection, and everything else goes to the journal.
@@ -285,13 +302,13 @@ answer_button() {
     exec >&2
     trap '' PIPE
     printf 'ready\n' >&0
-    IFS= read -r -t 5 -n 16 word || true
+    # A word without its end counts as nothing.
+    IFS= read -r -t 5 -n 16 word || word=''
     if [[ $word != update ]]; then
         note 'A connection asked for nothing that the button knows.'
         return
     fi
-    exec 7>"$button_lock"
-    if ! flock --nonblock 7; then
+    if ! take_lock; then
         note 'Refused, because an update is running.'
         printf 'busy\n' >&0
         return
@@ -317,10 +334,6 @@ answer_button() {
     exec < /dev/null
     trap - PIPE
     run_for_page update
-}
-
-up_command() {
-    printf 'cd %q && %s up' "$root" "$self"
 }
 
 is_interrupted() {
@@ -349,15 +362,23 @@ is_finish_used() {
 # After a helper that was killed, nobody else tells the page, and BunnyUI can be off. So start the
 # unit that finishes an update, but not after that unit itself. A normal end left another result.
 after_button() {
-    exec 7>"$button_lock"
-    flock --nonblock 7 || return 0
+    take_lock || return 0
     grep -sqx 'state=running' "$button_dir/status" || return 0
-    note "The update was stopped before its end. If BunnyUI does not start again, run: $(up_command)"
-    write_status failed 'The update was stopped before its end.' || true
+    note "$cut_off If BunnyUI does not start again, run: $(up_command)"
+    write_status failed "$cut_off" || true
     is_interrupted && ! is_finish_used || return 0
     exec 7>&-
     # While this computer shuts down, systemd refuses this, and the next start of it does the same.
     systemctl --user start --no-block "$finish_unit.service" || true
+}
+
+wait_for_docker() {
+    local try
+    for (( try = 0; try < 120; try++ )); do
+        if docker info > /dev/null 2>&1; then return; fi
+        sleep 5
+    done
+    return 1
 }
 
 # The address for phones can come later than Docker. A unit of an account cannot wait for the
@@ -372,28 +393,28 @@ wait_for_address() {
 }
 
 # After a power failure in the middle of an update or a backup, or a helper that was killed, BunnyUI
-# can be off. Start it once.
+# can be off. Start it once. A wait for Docker that ends without it counts too, so nothing repeats.
 finish_update() {
-    local try unchanged=false
+    local to_old=false about_update=false
     is_interrupted || return 0
-    exec 7>"$button_lock"
-    flock --nonblock 7 || return 0
+    take_lock || return 0
     [[ -s $button_last ]] || date +%s > "$button_last"
     if is_finish_used; then return; fi
     finish_mark > "$button_boot"
-    for (( try = 0; try < 120; try++ )); do
-        if docker info > /dev/null 2>&1; then
-            wait_for_address
-            note "BunnyUI was interrupted. This starts it again. If it does not start, run: $(up_command)"
-            if leads_to_old; then unchanged=true; fi
-            if [[ -e $state/update || $unchanged == true ]]; then write_status running || true; fi
-            run_for_page up
-            if [[ $unchanged == true && ! -e $button_dir/status ]]; then
-                write_status failed '' '' true || true
-            fi
-            return
-        fi
-        sleep 5
-    done
-    note 'Docker did not answer for 10 minutes, so BunnyUI is not started again.'
+    if ! wait_for_docker; then
+        note "Docker did not answer for 10 minutes, so BunnyUI is not started again. Run: $(up_command)"
+        return
+    fi
+    wait_for_address
+    note "BunnyUI was interrupted. This starts it again. If it does not start, run: $(up_command)"
+    if leads_to_old; then to_old=true; fi
+    if [[ -e $state/update || $to_old == true ]]; then
+        about_update=true
+        write_status running || true
+    elif [[ -e $button_dir/status ]]; then
+        about_update=true
+    fi
+    run_for_page up "$to_old"
+    # Only a backup was cut off, so the page has nothing to say about an update.
+    [[ $about_update == true ]] || rm -f -- "$button_dir/status"
 }

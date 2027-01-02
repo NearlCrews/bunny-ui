@@ -1,7 +1,5 @@
 """The notes of a release become plain data, whatever they contain."""
 
-import json
-from pathlib import Path
 from time import monotonic
 
 import pytest
@@ -15,8 +13,7 @@ from bunnyui.domain.release_notes import (
     read_notes,
 )
 
-# The public releases of January 1, 2027, with their notes as GitHub returned them.
-PUBLISHED = json.loads((Path(__file__).parent / "releases.json").read_text())
+from .support import PUBLISHED
 
 
 def forms(text: str) -> list[tuple[BlockKind, str]]:
@@ -70,6 +67,8 @@ def test_the_forms_inside_a_line() -> None:
         Span("page", strong=True, href=link),
         Span("."),
     )
+    # The last bracket before the words begins the link.
+    assert spans(f"[a [b]({link})") == (Span("[a "), Span("b", href=link))
 
 
 @pytest.mark.parametrize(

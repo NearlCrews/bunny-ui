@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import pytest
 from bunnyui.domain.observations import utc_now
 from bunnyui.domain.updates import UpdateError, UpdateSettings
+from bunnyui.services.updates import UpdateService
 from bunnyui.storage.accounts import Account
 from bunnyui.storage.auth_tables import AuditRow
 from bunnyui.storage.command_tables import CommandRow
@@ -17,6 +18,8 @@ from sqlalchemy.exc import IntegrityError
 
 from backend.tests.data.test_migrations import empty_schema, schema_tables
 from backend.tests.evidence.support import downgrade
+
+from .support import ADMIN, FakeUpdater, Source, listed
 
 pytestmark = pytest.mark.integration
 BEFORE = "20270101_34"
@@ -129,3 +132,22 @@ def test_a_start_is_recorded_and_waits_for_a_radio(database: Database) -> None:
         repository.record_start("0.1.8", "session:one", "key-two")
     assert (error.value.code, error.value.status) == ("update_radio_busy", 409)
     assert audited(database) == [("session:one", "update.start", "version", "asked for 0.1.8")]
+
+
+def test_a_repeated_request_starts_nothing(database: Database) -> None:
+    updater = FakeUpdater()
+    target = UpdateService(
+        PostgresUpdateRepository(database),
+        Source(listed("0.1.8")),
+        installed="0.1.7",
+        updater=updater,
+    )
+    target.start(ADMIN, "0.1.8", "key-one")
+    # That update failed, and now a radio changes.
+    updater.last = None
+    radio_request(database, "owner_writing", utc_now() + timedelta(minutes=1))
+    state = target.start(ADMIN, "0.1.8", "key-one")
+    assert updater.starts == 1 and state.run is None
+    with pytest.raises(UpdateError, match="update_radio_busy"):
+        target.start(ADMIN, "0.1.8", "key-two")
+    assert updater.starts == 1 and len(audited(database)) == 1

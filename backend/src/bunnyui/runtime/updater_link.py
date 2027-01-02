@@ -12,20 +12,17 @@ from pathlib import Path
 
 from bunnyui.domain.observations import utc_now
 from bunnyui.domain.updates import UpdateError, UpdateRun
+from bunnyui.runtime.config import shown_line
 
 MAX_STATUS_BYTES = 8192
 MAX_TEXT = 2000
+# RuntimeMaxSec in the units of deploy/update-button.sh is the same.
 LONGEST_RUN = timedelta(hours=6)
 STOPPED = "The update stopped before its end."
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 _SECONDS = 5.0
 # What the helper can answer besides "started".
 _REFUSALS = {"busy": "update_running", "wait": "update_wait"}
-
-
-def _text(value: str | None) -> str | None:
-    """Accept one line to show. The page shows it as text, and nothing runs it."""
-    return value if value and len(value) <= MAX_TEXT and value.isprintable() else None
 
 
 class HostUpdater:
@@ -45,18 +42,20 @@ class HostUpdater:
             lines = raw.decode(errors="replace").splitlines()
             values = dict(line.split("=", 1) for line in lines)
             started = datetime.fromtimestamp(int(values["started"]), UTC)
+            # After a power failure, this is later than the start.
+            written = datetime.fromtimestamp(int(values["written"]), UTC)
             state, boot = values["state"], values["boot"]
         except OSError, ValueError, KeyError, OverflowError:
             return None
         if len(raw) > MAX_STATUS_BYTES or state not in ("running", "failed"):
             return None
-        reason, back = _text(values.get("reason")), _text(values.get("back"))
+        reason, back = (shown_line(values.get(name), MAX_TEXT) for name in ("reason", "back"))
         if state == "running":
-            if boot == self._this_boot() and self._clock() < started + LONGEST_RUN:
+            if boot == self._this_boot() and abs(self._clock() - written) < LONGEST_RUN:
                 return UpdateRun("running", started, None, None, False)
             # Nothing was left to write the end, such as after a power failure.
             reason, back = STOPPED, None
-        return UpdateRun("failed", started, reason, back, "returned" in values)
+        return UpdateRun("failed", started, reason, back, values.get("returned") == "true")
 
     def _this_boot(self) -> str | None:
         try:
