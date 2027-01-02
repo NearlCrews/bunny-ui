@@ -363,17 +363,20 @@ killed
 is "$(starts)" 0
 "$installer" update-helper finish
 is "$(runs) $(value state)" '1 failed'
-# At this stage, a start takes the version from before, and the page says so.
-echo stage=0 > "$state/update"
-echo 2 > "$state/updater.last"
+# From these stages, a start takes the version from before, and the page says so.
 # shellcheck disable=SC2016
 echo 'cp "$state/updater/status" "$state/during"' > "$state/behavior"
-"$installer" update-helper finish
-grep -Fxq state=running "$state/during"
-is "$(runs) $(value state) $(value returned)" '2 failed true'
+for stage in 0 2; do
+    echo "stage=$stage" > "$state/update"
+    : > "$state/runs"
+    rm "$state/updater.boot"
+    "$installer" update-helper finish
+    grep -Fxq state=running "$state/during"
+    is "$(runs) $(value state) $(value returned)" '1 failed true'
+done
 echo other-boot > "$state/updater.boot"
 echo 'exit 1' > "$state/behavior"
 "$installer" update-helper finish
-is "$(runs) $(value state) $(value returned)" '3 failed '
+is "$(runs) $(value state) $(value returned)" '2 failed '
 grep -Fq 'An administrator started an update from the page.' "$work/log"
 echo 'The update button works.'

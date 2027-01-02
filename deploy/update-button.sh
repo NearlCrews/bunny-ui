@@ -349,8 +349,9 @@ finish_update() {
     for (( try = 0; try < 120; try++ )); do
         if docker info > /dev/null 2>&1; then
             note 'An update was interrupted. This finishes it.'
-            # Before this stage ends, a start takes the version from before.
-            if grep -Fxq stage=0 "$state/update"; then unchanged=true; fi
+            # At stage 0, nothing has changed. At stage 2, the return was cut off. From both, a start
+            # that works leads to the version from before, and that is no success of the update.
+            if grep -Exq 'stage=[02]' "$state/update"; then unchanged=true; fi
             write_status running || true
             run_for_page up
             if [[ $unchanged == true && ! -e $button_dir/status ]]; then
