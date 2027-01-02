@@ -60,7 +60,7 @@ case "\$1" in
         [[ -e $work/images ]]
         ;;
     # An installation from before the settings file.
-    ps) [[ ! -e $work/older ]] || echo older ;;
+    ps) [[ ! -e $work/older ]] || echo older bunny-ui-app-1 ;;
     inspect) [[ "\$*" != *PortBindings* ]] || echo 4199 ;;
     run) exit 1 ;;
     volume) exit 0 ;;
