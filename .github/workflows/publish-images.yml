@@ -116,10 +116,37 @@ jobs:
             printf -- '- %s (amd64 and arm64)\n' "$image" >> "$GITHUB_STEP_SUMMARY"
           done
 
-  # A check that a release must pass before people get it goes here. Then "promote" needs it too.
+  # Nobody gets a release that the present one cannot update to, or that loses data on the way.
+  update:
+    name: Update the present release to this one
+    needs: [names, join]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0 # The update goes forward from the commit of the present release.
+          persist-credentials: false
+
+      - name: Update, fail, return, and compare all data
+        shell: bash
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP_IMAGE: ${{ needs.names.outputs.app }}:${{ github.ref_name }}
+          PUBLISHER_IMAGE: ${{ needs.names.outputs.publisher }}:${{ github.ref_name }}
+        run: |
+          printf '%s\n' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          ./deploy/test_update.sh "$APP_IMAGE" "$PUBLISHER_IMAGE"
+
   promote:
     name: Make this release the stable one
-    needs: [names, join]
+    needs: [names, join, update]
     if: ${{ needs.names.outputs.stable == 'true' }}
     concurrency:
       group: release-images-latest
