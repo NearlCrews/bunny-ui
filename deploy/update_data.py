@@ -248,6 +248,17 @@ def settle(here: Installation, seconds: int = 300) -> None:
     raise Failure("the worker did not finish")
 
 
+def cancel_waiting(here: Installation) -> None:
+    """End the messages of an earlier step. They would expire after ten minutes, in any step."""
+    for command in here.value("SELECT command_id FROM radio_command_text").split():
+        here.call("POST", f"/commands/{command}/cancel")
+    deadline = time.monotonic() + 120
+    while here.value("SELECT count(*) FROM radio_command WHERE NOT outcome_seen") != "0":
+        if time.monotonic() > deadline:
+            raise Failure("the messages of an earlier step did not end")
+        time.sleep(1)
+
+
 def fill(here: Installation, count: int) -> None:
     token = (here.state / "secrets" / "setup_token").read_text().strip()
     _me, headers = here.request("POST", "/setup", OWNER | {"setup_token": token})
@@ -355,6 +366,7 @@ def send(here: Installation) -> None:
     source = here.note()["source"]
     here.docker("stop", here.container("connectors"))
     here.docker("start", here.container("worker"))
+    cancel_waiting(here)
     here.records(action="connect", source_id=source)
     settle(here)
     # A new installation, and a restored one, does not send before a person allows it.
@@ -367,7 +379,7 @@ def send(here: Installation) -> None:
         body = {"source_id": source, "text": text, "epoch": epoch}
         here.call("POST", f"/conversations/{channel}/messages", body)
     waiting = int(here.value("SELECT count(*) FROM radio_command_text"))
-    if waiting < 2:
+    if waiting != 2:
         raise Failure(f"{waiting} messages wait instead of 2")
 
 
