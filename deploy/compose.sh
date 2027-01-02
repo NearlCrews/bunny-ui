@@ -45,7 +45,7 @@ read_space() {
     free=${BASH_REMATCH[3]}
 }
 
-# The size of the database in KiB, as soon as an update knows it.
+# The size of the database in KiB, as soon as an update knows that it changes the data.
 data_size=0
 # Whether the disk of one of these directories is full, and the words for that.
 full_disk() { # DIRECTORY...
@@ -1231,14 +1231,19 @@ need_space() { # PLACE KIB_FOR_DATA KIB_TO_SPARE
     [[ ${owners[$disk]:-Docker} != Docker ]] || owners[$disk]=$1
 }
 
-check_space() {
-    local disk place need
+# Before the download, the images need room. Before a change of the data, the backup and the full
+# copy need the size of the database at most, and the change itself needs twice that.
+check_space() { # images|data
+    local disk place need spare_docker=$(( 2 * 1024 * 1024 ))
     local -A rooms=() data=() spare=() owners=()
-    data_size=$(query "SELECT pg_database_size('bunnyui') / 1024") || fail 'The database does not answer. Nothing has changed.'
-    need_space Docker $(( 3 * data_size )) $(( 2 * 1024 * 1024 )) \
+    if [[ $1 == data ]]; then
+        data_size=$(query "SELECT pg_database_size('bunnyui') / 1024") || fail 'The database does not answer. Nothing has changed.'
+        spare_docker=$(( 512 * 1024 ))
+    fi
+    need_space Docker $(( 2 * data_size )) "$spare_docker" \
         < <("${compose[@]}" exec -T database df -Pk /var/lib/postgresql)
     for place in "$HOME" "$state"; do
-        need_space "$place" $(( 2 * data_size )) $(( 512 * 1024 )) < <(df -Pk -- "$place")
+        need_space "$place" "$data_size" $(( 512 * 1024 )) < <(df -Pk -- "$place")
     done
     need_space "$root" 0 $(( 512 * 1024 )) < <(df -Pk -- "$root")
     for disk in "${!rooms[@]}"; do
@@ -1390,7 +1395,7 @@ update() {
         read_data_state || fail 'The database does not answer. Nothing has changed.'
     fi
     [[ -n $schema ]] || fail "The database is empty. Nothing has changed. First run: $self up"
-    check_space
+    check_space images
 
     keep_images
     if [[ $unfinished == true ]]; then
@@ -1430,6 +1435,7 @@ update() {
     grep -Fxq -- "$schema" <<< "$facts" || fail 'The new version cannot read the data of this installation. Nothing has changed.'
     check_files "$commit"
     if [[ -n $from ]]; then check_new_installer "$commit"; else check_new_installer HEAD; fi
+    if is_change_due "$facts"; then check_space data; fi
 
     # Stop, and save the data if the new version changes it.
     rm -f -- "$state/update.first"

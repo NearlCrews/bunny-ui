@@ -220,11 +220,11 @@ case " \$* " in
 esac
 exec $(command -v docker) "\$@"
 EOT
-# A disk that is full while the file "full" exists, and a move of files that fills it.
+# A disk that has the free MiB that the file "full" names, and a move of files that fills it.
 cat > "$work/bin/df" <<EOT
 #!/usr/bin/env bash
 [[ -e $work/full ]] || exec $(command -v df) "\$@"
-printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/test 100 100 0 100%% /\n'
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/test 9999999 9 %s 99%% /\n' "\$((\$(< "$work/full") * 1024))"
 EOT
 cat > "$work/bin/git" <<EOT
 #!/usr/bin/env bash
@@ -572,9 +572,12 @@ part_return() {
 
     step 'With a full disk, the one command that is named is enough after there is room'
     release 6
-    touch "$work/full"
-    PATH=$work/bin:$PATH refused 'of free space for a safe update, and has 0 MiB. Nothing has changed.' update
-    settled 1 "$commit"
+    # Enough for the images, and not for the copies of the data, and then nothing at all.
+    for free in 520 0; do
+        echo "$free" > "$work/full"
+        PATH=$work/bin:$PATH refused "of free space for a safe update, and has $free MiB. Nothing has changed." update
+        settled 1 "$commit"
+    done
     mv "$work/full" "$work/fills"
     if PATH=$work/bin:$PATH update; then exit 1; fi
     says 'The disk is full: '
