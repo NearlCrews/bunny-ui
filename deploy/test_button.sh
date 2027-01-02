@@ -5,8 +5,11 @@ set -euo pipefail
 
 source_dir=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 work=$(realpath -- "$(mktemp -d "${TMPDIR:-/tmp}/bunny-button.XXXXXX")")
+# shellcheck source=deploy/test_helpers.sh
+source "$source_dir/deploy/test_helpers.sh"
 listener=
-trap '[[ -z $listener ]] || kill "$listener" 2>/dev/null || true; rm -rf -- "$work"' EXIT
+remove_all() { rm -rf -- "$work"; }
+trap cleanup EXIT
 mkdir -m 700 "$work"/{bin,home,state,calls,run}
 docker=$(command -v docker)
 export HOME=$work/home BUNNY_UI_STATE_DIR=$work/state XDG_RUNTIME_DIR=$work/run PATH=$work/bin:$PATH
@@ -85,7 +88,6 @@ fake systemd-run <<EOT
 [[ ! -e $work/no-docker ]]
 EOT
 
-says() { grep -Fq -- "$1" "$work/output" || { echo "Missing: $1" >&2; cat "$work/output" >&2; exit 1; }; }
 # The stand-in for Docker gets no image, so each start ends there or before.
 up() { if "$installer" up "$@" > "$work/output" 2>&1; then exit 1; fi; }
 no_units() {
@@ -93,7 +95,7 @@ no_units() {
     [[ -z $(find "$state" -name 'updater*') ]]
 }
 
-echo '== Every reason against the button stops the start before any change'
+step 'Every reason against the button stops the start before any change'
 for reason in no-systemd:'does not run systemd' no-linger:'sudo loginctl enable-linger' \
     no-docker:'systemd cannot use Docker' ; do
     touch "$work/${reason%%:*}"
@@ -122,7 +124,7 @@ up --build --usb extra --update-button
 says 'Put --update-button directly after up.'
 if [[ $(id -u) != 0 ]]; then [[ ! -e $state/installed ]]; fi
 
-echo '== The units belong to this installation, and are valid'
+step 'The units belong to this installation, and are valid'
 rm -rf "$units" "$state/updater"
 up --update-button
 says 'could not get'
@@ -148,7 +150,7 @@ if command -v systemd-analyze > /dev/null; then
         "$units/bunny-ui-update-$id@.service" "$units/bunny-ui-finish-$id.service"
 fi
 
-echo '== A remembered button stays, and a later problem only leaves it out'
+step 'A remembered button stays, and a later problem only leaves it out'
 mkdir "$state/secrets"
 printf false > "$state/secrets/fixture_mode"
 echo update_button=on > "$state/settings"
@@ -203,19 +205,19 @@ if grep -Fq 'The update button is left out' "$work/output"; then exit 1; fi
 BUNNY_UI_FICTIONAL=1 up
 says 'would not know BUNNY_UI_FICTIONAL'
 
-echo '== An update that finds nothing newer forgets the result of the last one'
+step 'An update that finds nothing newer forgets the result of the last one'
 touch "$work/images"
 echo "app=$image" > "$state/installed"
 mkdir -p "$state/updater"
 echo state=failed > "$state/updater/status"
-BUNNY_UI_BUTTON_RUN=true "$installer" update > "$work/output" 2>&1 || { cat "$work/output" >&2; exit 1; }
+BUNNY_UI_BUTTON_RUN=true "$installer" update > "$work/output" 2>&1
 says 'already has the newest version, v0.1.7'
 [[ -e $state/updater/status ]]
-"$installer" update > "$work/output" 2>&1 || { cat "$work/output" >&2; exit 1; }
+"$installer" update > "$work/output" 2>&1
 [[ ! -e $state/updater/status ]]
 rm "$work/images" "$state/installed"
 
-echo '== Off and down leave nothing behind, and keep the units of another installation'
+step 'Off and down leave nothing behind, and keep the units of another installation'
 other=$units/bunny-ui-update-000000000000.socket
 touch "$other"
 gone() {
@@ -247,8 +249,11 @@ up
 [[ -f $units/bunny-ui-update-$id.socket && -d $state/updater ]]
 # Docker failed, so its containers stay, and the button too.
 touch "$work/no-down"
+echo returned > "$state/stopped"
 if "$installer" down > "$work/output" 2>&1; then exit 1; fi
 rm "$work/no-down"
+# So the next start of the computer still finishes what was open.
+[[ -e $state/stopped ]]
 [[ -f $units/bunny-ui-update-$id.socket && -d $state/updater ]]
 "$installer" down > /dev/null 2>&1
 rm "$state/settings"
@@ -256,7 +261,7 @@ rm "$state/settings"
 "$installer" down > /dev/null 2>&1
 [[ ! -s $work/calls/systemctl ]]
 
-echo '== A first start that fails keeps the button, and nothing else that it was to change'
+step 'A first start that fails keeps the button, and nothing else that it was to change'
 touch "$work/older"
 fake ip <<< 'echo "2: eth0 inet 192.168.9.9/24 scope global eth0"'
 BUNNY_UI_APP_PORT=4198 up --phones 192.168.9.9 --update-button
@@ -272,7 +277,7 @@ up
 rm "$work/older" "$work/bin/ip" "$work/calls/ip"
 
 command -v systemd-socket-activate > /dev/null || { echo 'No systemd here: the helper was not tried.'; exit; }
-echo '== The helper: one word starts one command, and its end is kept'
+step 'The helper: one word starts one command, and its end is kept'
 # A stand-in for the installer runs the real helper, and a command that the test chooses.
 cat > "$installer" <<EOT
 #!/usr/bin/env bash
@@ -296,11 +301,7 @@ echo 'echo working; sleep 2' > "$state/behavior"
 systemd-socket-activate --accept --inetd --listen="$state/updater/socket" \
     -E HOME -E PATH "$installer" update-helper 2> "$work/log" &
 listener=$!
-for _ in {1..100}; do
-    [[ ! -S $state/updater/socket ]] || break
-    sleep 0.1
-done
-[[ -S $state/updater/socket ]] || { cat "$work/log" >&2; exit 1; }
+wait_for -S "$state/updater/socket"
 talk() { # WORD [WAIT]
     python3 - "$state/updater/socket" "$1" "${2:-0}" <<'EOT'
 import socket, sys, time
@@ -316,7 +317,6 @@ with socket.socket(socket.AF_UNIX) as connection, connection.makefile("rb") as a
         print("nothing")
 EOT
 }
-is() { [[ $1 == "$2" ]] || { echo "Expected $2, and got $1" >&2; exit 1; }; }
 value() { sed -n "s/^$1=//p" "$state/updater/status"; }
 runs() { wc -l < "$state/runs"; }
 ended() { # Wait until no update runs.
@@ -392,7 +392,7 @@ rmdir "$state/updater/status.new"
 echo true > "$state/behavior"
 echo 1 > "$state/updater.last"
 
-echo '== A helper that was killed, and a start after a power failure'
+step 'A helper that was killed, and a start after a power failure'
 "$installer" update-helper ended
 [[ ! -e $state/updater/status ]]
 killed() {
@@ -478,7 +478,7 @@ echo 'exit 1' > "$state/behavior"
 "$installer" update-helper finish
 is "$(runs) $(value state) $(value returned)" '1 failed '
 
-echo '== A start after a power failure waits for the address of the phones, but not for ever'
+step 'A start after a power failure waits for the address of the phones, but not for ever'
 echo true > "$state/behavior"
 rm "$state/update"
 touch "$state/stopped"
@@ -503,7 +503,7 @@ fake ip <<< 'echo "1: lo inet 127.0.0.1/8 scope host lo"'
 finish
 is "$(wc -l < "$work/calls/sleep")" 30
 
-echo '== A backup that was cut off is no update, and Docker can be missing'
+step 'A backup that was cut off is no update, and Docker can be missing'
 echo 'exit 1' > "$state/behavior"
 finish
 # The update was cut off before it changed anything, so its end stays on the page.
