@@ -28,8 +28,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: returns, name: failed and killed updates }
-          - { part: radios, name: radios that do not start }
+          - part: returns
+            name: failed and killed updates
+          - part: radios
+            name: radios that do not start
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

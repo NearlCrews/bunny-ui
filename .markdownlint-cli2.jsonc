@@ -1,0 +1,16 @@
+{
+  // The rules for Markdown: run `markdownlint-cli2 "**/*.md"`.
+  "config": {
+    "default": true,
+    // One paragraph is one line.
+    "MD013": false,
+    // A changelog repeats its headings in each version.
+    "MD024": { "siblings_only": true },
+    "MD033": false,
+    // The pull request template starts below the title of the pull request.
+    "MD041": false,
+    "MD060": false
+  },
+  "gitignore": true,
+  "ignores": ["**/vendor/**"]
+}

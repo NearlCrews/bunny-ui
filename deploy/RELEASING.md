@@ -20,7 +20,8 @@ The [workflow](../.github/workflows/publish-images.yml) has these steps:
 
 1. **Build.** Linux AMD64 and ARM64 each have their own GitHub runner. It builds both images from the release commit, pushes them with the suffix `-amd64` or `-arm64`, and starts them with the installer.
 2. **Join.** After both passed, the release tag gets the images for both processors. Docker picks the right one for a computer. Keep the tags with a suffix, because the release tag refers to their images.
-3. **Promote.** Both images get the `latest` tag, and the release is marked as stable. This happens only for an exact `vX.Y.Z` tag that is not older than what `latest` has now.
+3. **Update.** A real installation of the present release updates to this one. Updates that fail or are killed must return with all data.
+4. **Promote.** Both images get the `latest` tag, and the release is marked as stable. This happens only for an exact `vX.Y.Z` tag that is not older than what `latest` has now.
 
 Any other tag, such as `v1.2.3-rc1`, stays a prerelease, and only people who choose it get it. A tag can have up to 122 characters, and it cannot be `latest`.
 

@@ -269,7 +269,7 @@ parts=$(sed -n 's/^parts=(\(.*\))$/\1/p' "$(dirname -- "$0")/test_restore.sh")
 grep -Fq "part: [${parts// /, }]" "$workflows/verify.yml"
 parts=$(sed -n 's/.*part =~ ^(\(.*\)|all).*/\1/p' "$(dirname -- "$0")/test_update.sh")
 [[ -n $parts ]]
-for part in ${parts//|/ }; do grep -Fq "{ part: $part, " "$workflows/update-release.yml"; done
+for part in ${parts//|/ }; do grep -Fxq "          - part: $part" "$workflows/update-release.yml"; done
 for file in verify publish-images; do
     grep -Fxq '    uses: ./.github/workflows/update-release.yml' "$workflows/$file.yml"
 done

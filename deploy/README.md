@@ -34,7 +34,7 @@ The installer pulls the published app and publisher images without a registry lo
 | Variable | Use |
 | --- | --- |
 | `BUNNY_UI_APP_PORT` | Another port on this computer, if 4180 is taken |
-| `BUNNY_UI_IMAGE` | Another image, such as `ghcr.io/nearlcrews/bunny-ui:v0.1.6` to stay on one version |
+| `BUNNY_UI_IMAGE` | Another image, such as `ghcr.io/nearlcrews/bunny-ui:v0.1.7` to stay on one version |
 | `BUNNY_UI_STATE_DIR` | The directory with the secrets and private files. The default is `$XDG_STATE_HOME/bunny-ui`, or `~/.local/state/bunny-ui`. Each directory is a separate installation with its own database |
 
 The installer remembers the ports, the browser origin, the trusted proxies, and the address for phones in the file `settings` of the state directory, after a start that worked. Set a variable to an empty value to forget it. The file `installed` names the version that runs, and `up` stays on that version until you update. Both are plain lists of names and values, and nothing in them is executed.
@@ -46,7 +46,7 @@ The app answers only on this computer. For access from others, add [a name in Ta
 BunnyUI should work on a 64-bit Raspberry Pi 4 or 5 with 4 GB of memory. It has not been tested on one yet, so [tell us how it went](https://github.com/NearlCrews/bunny-ui/issues).
 
 - **System.** Use the 64-bit version of Raspberry Pi OS, and install Docker with [Docker's steps for Debian](https://docs.docker.com/engine/install/debian/). The installer stops on a 32-bit system.
-- **Release.** Releases up to v0.1.6 are only for x86-64. Until a newer one is out, `./deploy/compose.sh up --build` builds BunnyUI on the Pi. This can take long.
+- **Release.** Use v0.1.7 or later. Earlier releases are only for x86-64.
 - **Memory limits.** Raspberry Pi OS turns off the memory limits of containers, and Docker then warns that it ignores them. To turn them on, add `cgroup_enable=memory` to the end of the one line in `/boot/firmware/cmdline.txt`, and restart the Pi.
 - **Radios.** BunnyUI finds radios on a USB cable. It does not find a radio board on the GPIO pins.
 
@@ -68,7 +68,7 @@ The update asks nothing. It changes the files of this folder to those of the new
 
 During an update, the state directory also has `update` and, for a change of the database, `update.dump`. The second one is a full copy with text that waits to be sent. Both are removed after the update. If two state directories use this folder, an update of one also changes the files of the other.
 
-For one exact version, use `BUNNY_UI_IMAGE=ghcr.io/nearlcrews/bunny-ui:v0.1.6 ./deploy/compose.sh up`. An older version can only start with data that it knows.
+For one exact version, use `BUNNY_UI_IMAGE=ghcr.io/nearlcrews/bunny-ui:v0.1.7 ./deploy/compose.sh up`. An older version can only start with data that it knows.
 
 ### A button for updates
 

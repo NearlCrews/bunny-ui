@@ -2,7 +2,7 @@
 
 What changed for people who run BunnyUI. Each version has container images on the [releases page](https://github.com/NearlCrews/bunny-ui/releases), except 0.1.0. To update, follow the [Docker deployment guide](deploy/README.md).
 
-## Unreleased
+## 0.1.7 (2027-01-02)
 
 ### Messages
 
