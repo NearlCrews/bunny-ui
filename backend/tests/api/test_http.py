@@ -99,6 +99,8 @@ def test_readiness_and_protocol_error_have_the_documented_responses(harness: Har
     assert ready["503"]["content"] == ready["200"]["content"]
     missing = endpoints["/api/v1/snapshot"]["get"]["responses"]["404"]["content"]
     assert list(missing) == ["application/problem+json"]
+    timeout = endpoints["/api/v1/setup"]["post"]["responses"]["408"]["content"]
+    assert timeout == missing
     response = harness.client.post("/healthz", headers={"Origin": ORIGIN})
     assert response.status_code == 405
     assert response.headers["allow"] == "GET, HEAD"

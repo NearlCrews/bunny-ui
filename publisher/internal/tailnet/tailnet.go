@@ -115,16 +115,22 @@ func Start(address string) (*Tailnet, error) {
 	if err != nil {
 		return nil, err
 	}
+	authority, err := newIssuer()
+	if err != nil {
+		return nil, err
+	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return nil, err
 	}
 	dir, err := os.MkdirTemp("", "fictional-tailnet-")
 	if err != nil {
+		listener.Close()
 		return nil, err
 	}
 	quiet := func(string, ...any) {}
 	t := &Tailnet{
+		issuer:  authority,
 		cleanup: &noTest{}, keys: map[string]bool{}, labels: map[key.NodePublic]string{},
 		removed: map[key.NodePublic]bool{}, reserved: map[string]bool{},
 		refusals: map[string]bool{}, phones: map[string]*tsnet.Server{}, dir: dir,
@@ -132,9 +138,6 @@ func Start(address string) (*Tailnet, error) {
 		fresh: map[key.NodePublic]bool{}, machines: map[key.NodePublic]bool{},
 		person: map[key.NodePublic]string{}, settled: map[key.NodePublic]bool{},
 		users: map[string]tailcfg.UserID{},
-	}
-	if t.issuer, err = newIssuer(); err != nil {
-		return nil, err
 	}
 	t.control = &testcontrol.Server{
 		Logf:            quiet,

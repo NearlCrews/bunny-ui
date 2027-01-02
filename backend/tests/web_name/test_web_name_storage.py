@@ -24,6 +24,7 @@ from bunnyui.storage.auth_tables import AuditRow
 from bunnyui.storage.migrations import migrate
 from bunnyui.storage.models import RuntimeState
 from bunnyui.storage.web_name import PostgresWebNameRepository
+from bunnyui.storage.web_name_tables import WebNameStatusRow
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
@@ -32,6 +33,7 @@ from backend.tests.commands.test_command_repository import Bench, bench
 from backend.tests.data.test_migrations import empty_schema, schema_tables
 from backend.tests.evidence.support import downgrade
 from backend.tests.publications.conftest import Names, names
+from backend.tests.sql_workspace.test_limits import recorded_statements
 
 __all__ = ["bench", "names"]
 pytestmark = pytest.mark.integration
@@ -135,16 +137,24 @@ def test_a_private_name_never_leaves_for_a_model(
     bench: Bench, repository: PostgresWebNameRepository
 ) -> None:
     def known() -> set[str]:
-        with bench.database.session() as session:
-            return {item.name for item in read_names(session)}
+        with (
+            recorded_statements(bench.database.engine) as queries,
+            bench.database.session() as session,
+        ):
+            found = {item.name for item in read_names(session)}
+        assert len([query for query in queries if "FROM web_name" in query]) == 1
+        return found
 
     save(repository)
     repository.report(
         1, replace(WAITING, full_name=FULL, account="owner@example.com"), bench.clock.now
     )
     # The usual label is the name of this program, and hides nothing.
-    assert known() >= {FULL, "owner@example.com"} and "bunnyui" not in known()
+    found = known()
+    assert found >= {FULL, "owner@example.com"} and "bunnyui" not in found
     save(repository, 1, "smith-house")
+    with bench.database.session() as session:
+        session.delete(session.get_one(WebNameStatusRow, 1))
     assert "smith-house" in known()
 
 
@@ -190,7 +200,9 @@ def test_the_page_gets_the_link_and_a_program_does_not(
     saved = api.call("PUT", "/web-name", pressed)
     assert saved.status_code == 200 and saved.json()["step"] == "wait"
     repository.report(1, WAITING, bench.clock.now)
-    assert api.call("GET", "/web-name").json()["link"]["url"] == LINK
+    link = api.call("GET", "/web-name")
+    assert link.json()["link"]["url"] == LINK
+    assert link.headers["cache-control"] == "no-store"
 
     program = api.credential("admin")
     for method, path, value in (
@@ -207,6 +219,7 @@ def test_the_page_gets_the_link_and_a_program_does_not(
     repository.report(1, WebNameReport("ready", None, FULL), bench.clock.now)
     code = api.call("GET", "/web-name/qr")
     assert code.status_code == 200 and code.headers["content-type"] == "image/svg+xml"
+    assert code.headers["cache-control"] == "no-store"
     assert api.call("GET", "/web-name").json()["address"] == f"https://{FULL}"
     assert api.call("PUT", "/web-name", pressed).json()["code"] == "revision_conflict"
     left = api.call("DELETE", "/web-name?revision=1").json()

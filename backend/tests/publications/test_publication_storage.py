@@ -5,6 +5,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
+from bunnyui.domain.pages import selection_fingerprint
 from bunnyui.domain.publications import (
     MAX_PUBLICATIONS,
     Binding,
@@ -21,9 +22,9 @@ from bunnyui.storage.accounts import Account
 from bunnyui.storage.auth_tables import AuditRow
 from bunnyui.storage.migrations import migrate
 from bunnyui.storage.models import RuntimeState
-from bunnyui.storage.source_tables import SourceConfigurationRow
+from bunnyui.storage.source_tables import RequestRow, SourceConfigurationRow
 from process_accounts import Accounts
-from sqlalchemy import select, text
+from sqlalchemy import Engine, select, text
 from sqlalchemy.exc import ProgrammingError
 
 from backend.tests.commands.test_command_repository import (
@@ -33,6 +34,7 @@ from backend.tests.commands.test_command_repository import (
     START,
 )
 from backend.tests.evidence.support import downgrade
+from backend.tests.sql_workspace.test_limits import recorded_statements
 
 from .conftest import ACTOR, Names
 from .support import TOKEN
@@ -86,8 +88,27 @@ def test_an_exact_retry_creates_one_name(names: Names) -> None:
     node, key = names.node(), uuid4().hex
     first = names.repository.create(node.id, "ht-one", None, ACTOR, key)
     assert names.repository.create(node.id, "ht-one", None, ACTOR, key) == first
+    # Replay the three-element request saved by 0.1.6.
+    with names.bench.database.session() as session:
+        row = session.get(RequestRow, "publication.create:" + selection_fingerprint([ACTOR, key]))
+        assert row is not None
+        row.fingerprint = selection_fingerprint([node.id, "ht-one", None])
+    assert names.repository.create(node.id, "ht-one", None, ACTOR, key) == first
+    with names.bench.database.session() as session:
+        created = select(AuditRow.target_id).where(AuditRow.action == "publication.create")
+        assert session.scalars(created).all() == [first.id]
     assert names.repository.publications() == (first,)
     assert first.binding == Binding(SOURCE, RADIO_NODE) and first.device_id is None
+
+
+@pytest.mark.integration
+def test_ordinary_names_skip_the_web_account(names: Names, app_engine: Engine) -> None:
+    item = names.add(names.node())
+    with recorded_statements(app_engine) as queries:
+        assert names.repository.publications() == (item,)
+        assert len(queries) == 2  # The publication and its present binding.
+        names.save(item)
+    assert not any("web_name_status" in query for query in queries)
 
 
 @pytest.mark.integration

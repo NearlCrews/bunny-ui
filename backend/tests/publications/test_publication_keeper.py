@@ -4,7 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from bunnyui.domain.publications import Publication, publication_state
-from bunnyui.ports.publications import PortReport, SealedAccessKey
+from bunnyui.ports.publications import PortReport, PublicationPlan, SealedAccessKey
 from bunnyui.runtime import publication_keeper
 from bunnyui.runtime.config import Config
 from bunnyui.runtime.publication_keeper import Keeper, PublicationKeeper, follow
@@ -198,6 +198,25 @@ def play(names: Names, scenario: Scenario, *, publisher: bool = True, answers: b
             await scenario(subject)
 
     asyncio.run(run())
+
+
+def test_the_phone_port_prefers_the_first_active_shared_name(names: Names) -> None:
+    class Plans(Keeper):
+        def phone(self, *items: Publication) -> dict[str, object]:
+            self._plan = PublicationPlan("fixture", items)
+            return self._phone_port()
+
+    keeper = Plans(names.repository, lambda _: "")
+    ordinary = names.add(names.node())
+    account = "owner@example.com"
+    active = replace(ordinary, id="active", web_account=account)
+    retiring = replace(active, id="old", retiring_since=names.bench.clock.now)
+    port = {"account": account, "revision": 1}
+    assert keeper.phone() == {}
+    assert keeper.phone(ordinary, retiring) == {"phone": port | {"id": "old", "state": "retire"}}
+    assert keeper.phone(retiring, active, replace(active, id="later")) == {
+        "phone": port | {"id": "active", "state": "open"}
+    }
 
 
 def test_a_new_name_receives_one_key_and_is_published(names: Names) -> None:

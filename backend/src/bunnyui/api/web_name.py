@@ -32,9 +32,7 @@ def router(context: Context) -> APIRouter:
     admin = Depends(context.require("admin"))
 
     @routes.get("", response_model=WebName, openapi_extra=policy("admin"))
-    def web_name(principal: Annotated[Principal, admin], response: Response) -> WebName:
-        # The link adds BunnyUI to the network of whoever opens it.
-        response.headers["Cache-Control"] = "no-store"
+    def web_name(principal: Annotated[Principal, admin]) -> WebName:
         return service(context).web_name(principal)
 
     @routes.put("", response_model=WebName, openapi_extra=mutation_policy("admin"))
@@ -64,7 +62,6 @@ def router(context: Context) -> APIRouter:
         return Response(
             service(context).qr_code(principal),
             media_type="image/svg+xml",
-            headers={"Cache-Control": "no-store"},
         )
 
     return routes

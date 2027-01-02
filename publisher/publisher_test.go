@@ -8,14 +8,17 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"bunnyui/publisher/internal/tailnet"
+	"tailscale.com/client/local"
 )
 
 const patience = 40 * time.Second
@@ -44,6 +47,7 @@ type bench struct {
 	finished chan struct{}
 	log      bytes.Buffer
 	signIn   time.Duration
+	failPath atomic.Value
 }
 
 func newBench(t *testing.T) *bench {
@@ -144,6 +148,18 @@ func (b *bench) echo(apps net.Listener) {
 	}
 }
 
+type faultTransport struct {
+	*http.Transport
+	failPath *atomic.Value
+}
+
+func (f faultTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if f.failPath.Load() == r.URL.Path {
+		return nil, errors.New("no answer")
+	}
+	return f.Transport.RoundTrip(r)
+}
+
 func (b *bench) start() {
 	b.t.Helper()
 	lock, err := b.state.lock()
@@ -151,6 +167,9 @@ func (b *bench) start() {
 		b.t.Fatal(err)
 	}
 	p, err := newPublisher(b.state, options{
+		wrapClient: func(c *local.Client) *local.Client {
+			return &local.Client{Transport: faultTransport{&http.Transport{DialContext: c.Dial}, &b.failPath}}
+		},
 		controlPath: filepath.Join(b.sockets, "control.sock"),
 		appsPath:    filepath.Join(b.sockets, "apps.sock"),
 		pagePath:    filepath.Join(b.sockets, "web.sock"),

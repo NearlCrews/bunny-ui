@@ -86,13 +86,16 @@ def _names(session: Session) -> Iterator[KnownName]:
 
 def _web_name(session: Session) -> Iterator[KnownName]:
     """The label of most installations is the name of this program, which hides nothing."""
-    label = session.scalar(select(WebNameRow.label))
-    if label is not None and label != DEFAULT_LABEL:
-        yield KnownName(label)
-    report = session.scalar(select(WebNameStatusRow.report)) or {}
-    for field in "full_name", "account":
-        if report.get(field):
-            yield KnownName(str(report[field]))
+    report = WebNameStatusRow.report
+    query = select(
+        WebNameRow.label, report["full_name"].astext, report["account"].astext
+    ).outerjoin(WebNameStatusRow)
+    for label, full_name, account in session.execute(query):
+        if label != DEFAULT_LABEL:
+            yield KnownName(label)
+        for name in full_name, account:
+            if name:
+                yield KnownName(name)
 
 
 def _node_names(session: Session) -> Iterator[KnownName]:

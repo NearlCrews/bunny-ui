@@ -83,10 +83,15 @@ def test_a_name_that_works_only_shows_its_address(capsys: pytest.CaptureFixture[
     assert capsys.readouterr().out == "https://bunnyui.fictional.ts.net\n" * 3
 
 
-def test_another_name_keeps_the_sign_in() -> None:
-    tailnet = Tailnet(READY, stored=replace(STORED, report=READY))
+def test_another_name_keeps_the_sign_in(capsys: pytest.CaptureFixture[str]) -> None:
+    pending = replace(READY, state="connecting", code="rename_failed")
+    renamed = replace(READY, full_name="ridge.fictional.ts.net")
+    tailnet = Tailnet(pending, renamed, stored=replace(STORED, report=READY))
     assert tailnet.join("ridge") == 0
     assert tailnet.saved == [(3, "ridge", False, "local-installer")]
+    printed = capsys.readouterr()
+    assert "could not change the name" in printed.err
+    assert printed.out == "https://ridge.fictional.ts.net\n"
 
 
 @pytest.mark.parametrize("code", ["expired", "removed", "late", None])

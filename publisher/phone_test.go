@@ -87,6 +87,26 @@ func TestThePhonePortIsOnlyForTheAccountThatApprovedBunnyUI(t *testing.T) {
 	}
 }
 
+func TestUnreadableStatusClosesThePhonePort(t *testing.T) {
+	b := newBench(t)
+	b.app(func(http.ResponseWriter, *http.Request) {})
+	account := b.ready().Account
+	b.askPhone(1, wantOpen, account)
+	b.phoneIs(stateConnected, "", true, 1)
+	conn := b.connect("phone", "bunnyui")
+
+	b.failPath.Store("/localapi/v0/status")
+	b.askPhone(2, wantOpen, account)
+	got := b.sees(radio, "has checked again", func(r nameReport) bool { return r.Revision == 2 })
+	if got.Listening || !got.Drained || got.Code != phoneNotConnected || !ended(conn) {
+		t.Fatalf("lost status but kept access: %+v", got)
+	}
+	b.refused("phone")
+	b.failPath.Store("")
+	b.phoneIs(stateConnected, "", true, 2)
+	b.connect("phone", "bunnyui")
+}
+
 func TestATagOnBunnyUIClosesThePhonePort(t *testing.T) {
 	b := newBench(t)
 	b.app(func(http.ResponseWriter, *http.Request) {})

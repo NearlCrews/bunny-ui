@@ -7,6 +7,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"tailscale.com/client/local"
 )
 
 const (
@@ -21,6 +23,7 @@ type options struct {
 	pagePath string
 	log      func(event string, values ...string)
 	// Only tests set these. They are empty for the real Tailscale.
+	wrapClient  func(*local.Client) *local.Client
 	controlURL  string
 	certificate certificateSource
 	signInTime  time.Duration

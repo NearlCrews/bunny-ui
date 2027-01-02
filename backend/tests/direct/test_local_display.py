@@ -1,5 +1,7 @@
 """Fictional responses to the display timeout reader and writer. Nothing opens a radio link."""
 
+from unittest.mock import Mock
+
 import pytest
 from bunnyui.domain.display_timeouts import ALWAYS_ON, MAX_DISPLAY_SECONDS, valid_display_timeout
 from bunnyui_meshtastic.generated.meshtastic import admin_pb2, config_pb2, mesh_pb2
@@ -58,13 +60,19 @@ def changed(seconds: int) -> tuple[LocalDisplayExchange, Display]:
 
 
 @pytest.mark.parametrize("seconds", [0, 45, MAX_DISPLAY_SECONDS, ALWAYS_ON])
-def test_a_change_keeps_every_other_field_and_waits_for_the_restart(seconds: int) -> None:
+def test_a_change_keeps_every_other_field_and_waits_for_the_restart(
+    seconds: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     edit, expected = changed(seconds)
     assert edit.result
     check = LocalDisplayExchange(
         NODE, revision_key=b"n" * 32, value=seconds, expected_section=edit.result.section
     )
-    assert check.receive(response(check.start(), report(expected))) == ()
+    answer = response(check.start(), report(expected))
+    constructor = Mock(wraps=Display)
+    monkeypatch.setattr(config_pb2.Config, "DisplayConfig", constructor)
+    assert check.receive(answer) == ()
+    constructor.assert_not_called()
     assert check.result and (check.result.state, check.result.value) == ("verified", seconds)
     assert not check.write_started
 

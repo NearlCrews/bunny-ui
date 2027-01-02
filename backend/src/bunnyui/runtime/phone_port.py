@@ -13,6 +13,7 @@ from contextlib import suppress
 
 CONNECTORS = "connectors"
 CONNECT_SECONDS = 10
+CLOSE_SECONDS = 1
 # A virtual node accepts fewer apps than this. The limit only bounds the memory.
 MAX_CONNECTIONS = 64
 CHUNK = 65536
@@ -22,6 +23,14 @@ async def _copy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
     while data := await reader.read(CHUNK):
         writer.write(data)
         await writer.drain()
+
+
+async def _wait_closed(writer: asyncio.StreamWriter) -> None:
+    try:
+        await writer.wait_closed()
+    except OSError, asyncio.CancelledError:
+        writer.transport.abort()
+        raise
 
 
 async def open_port(
@@ -54,10 +63,16 @@ async def open_port(
             # Nothing listens there while no phone connection is on.
             return
         finally:
-            connections.discard(writer)
-            for side in (writer, upstream):
-                if side is not None:
-                    side.close()
+            sides = (writer,) if upstream is None else (writer, upstream)
+            for side in sides:
+                side.close()
+            try:
+                async with asyncio.timeout(CLOSE_SECONDS):
+                    await asyncio.gather(*map(_wait_closed, sides), return_exceptions=True)
+            except TimeoutError:
+                pass
+            finally:
+                connections.discard(writer)
 
     return await asyncio.start_server(
         forward, listen_host, port if listen_port is None else listen_port

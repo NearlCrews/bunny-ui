@@ -282,9 +282,17 @@ func TestATakenNameWorksUnderAnotherAndCanChange(t *testing.T) {
 		t.Fatalf("unexpected name: %+v", got)
 	}
 	device := b.tailnet.Devices()[0].ID
+	b.failPath.Store("/localapi/v0/prefs")
 	b.askWeb("db", "ridge", 2, 1)
+	pending := b.seesWeb("tried the new name", func(r webReport) bool { return r.Revision == 2 })
+	if pending.State != stateConnecting || pending.Code != "rename_failed" || pending.Account == "" {
+		t.Fatalf("unexpected rename report: %+v", pending)
+	}
+	b.failPath.Store("")
 	renamed := "ridge." + tailnet.Domain
-	b.seesWeb("has the other name", func(r webReport) bool { return r.State == stateReady && r.FullName == renamed })
+	if got := b.webIs(stateReady, ""); got.FullName != renamed || got.Revision != 2 {
+		t.Fatalf("unexpected address after retry: %+v", got)
+	}
 	if b.tailnet.Devices()[0].ID != device {
 		t.Fatal("the name moved to another device")
 	}
@@ -349,8 +357,22 @@ func TestASimilarNumberFromAnotherDatabaseIsANewPress(t *testing.T) {
 	b.start()
 	b.askWeb("db", "bunnyui", 1, 1)
 	b.webIs(stateSignIn, "late")
-	b.askWeb("other", "bunnyui", 1, 1)
-	b.link()
+	b.askWeb("other", "bunnyui", 2, 1)
+	link := b.link()
+	b.stop()
+	b.start()
+	b.askWeb("restored", "bunnyui", 3, 0)
+	got := b.seesWeb("follows the restored plan", func(r webReport) bool { return r.Revision == 3 })
+	if got.State != stateSignIn || got.SignInURL != "" {
+		t.Fatal("a sign-in resumed without a press")
+	}
+	if _, err := os.Stat(b.state.path("names", webID, "tailscale")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the unapproved identity stayed")
+	}
+	b.askWeb("restored", "bunnyui", 4, 1)
+	if b.link() == link {
+		t.Fatal("the old sign-in link returned")
+	}
 }
 
 func TestNothingOpensToThePublicInternet(t *testing.T) {

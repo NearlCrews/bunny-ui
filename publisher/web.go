@@ -45,6 +45,7 @@ type webName struct {
 	device     *device
 	site       *site
 	label      string
+	oldName    string
 	askedAt    time.Time
 	startAfter time.Time
 	outage     outage
@@ -100,6 +101,7 @@ func (w *webName) step() bool {
 	wanted, epoch := w.wanted, w.epoch
 	w.mu.Unlock()
 	var report webReport
+	w.running = nil
 	switch {
 	case wanted == nil:
 		w.stop()
@@ -131,6 +133,9 @@ func (w *webName) step() bool {
 }
 
 func (w *webName) open(wanted wantedWeb, epoch string) webReport {
+	if w.memory.Pending && w.memory.Epoch != epoch {
+		w.endSignIn("")
+	}
 	if wanted.SignIn != 0 && (w.memory.Epoch != epoch || w.memory.Press != wanted.SignIn) {
 		w.memory.Epoch, w.memory.Press = epoch, wanted.SignIn
 		w.memory.Pending, w.memory.PressedAt = true, time.Now().Unix()
@@ -140,7 +145,7 @@ func (w *webName) open(wanted wantedWeb, epoch string) webReport {
 		}
 	}
 	if w.memory.Pending && time.Since(time.Unix(w.memory.PressedAt, 0)) > w.signInTime() {
-		w.late()
+		w.endSignIn("late")
 	}
 	if !w.memory.Pending && (!w.memory.Joined || w.memory.Lost != "") {
 		w.stop()
@@ -152,9 +157,22 @@ func (w *webName) open(wanted wantedWeb, epoch string) webReport {
 		}
 	}
 	if w.label != wanted.Label && w.device.rename(wanted.Label) == nil {
-		w.label = wanted.Label
+		w.label, w.oldName = wanted.Label, w.report.FullName
 	}
-	return w.observe()
+	report := w.observe()
+	if report.State != stateReady {
+		return report
+	}
+	switch {
+	case w.label != wanted.Label:
+		report.State, report.Code = stateConnecting, "rename_failed"
+	case report.FullName == w.oldName && !strings.HasPrefix(report.FullName, w.label+"."):
+		// The new preference can reach the device before the DNS name changes.
+		report.State = stateConnecting
+	default:
+		w.oldName = ""
+	}
+	return report
 }
 
 func (w *webName) signInTime() time.Duration {
@@ -164,15 +182,15 @@ func (w *webName) signInTime() time.Duration {
 	return signInTime
 }
 
-// late ends a sign-in that nobody finished. A device that never joined loses its identity, so
+// endSignIn cancels an unfinished sign-in. A device that never joined loses its identity, so
 // that a later approval of the old link adds nothing that works.
-func (w *webName) late() {
+func (w *webName) endSignIn(reason string) {
 	w.memory.Pending = false
 	if w.memory.Joined {
 		return
 	}
 	w.stop()
-	w.memory.Lost = "late"
+	w.memory.Lost = reason
 	os.RemoveAll(w.deviceDir())
 }
 
@@ -184,6 +202,7 @@ func (w *webName) start(label string) error {
 		return err
 	}
 	w.device, w.label, w.askedAt = device, label, time.Now()
+	w.oldName = ""
 	w.wasRunning, w.linked, w.outage = false, false, outage{}
 	w.site = &site{pagePath: w.options.pagePath, certificates: certificates{source: w.options.certificate}}
 	if w.site.certificates.source == nil {
@@ -197,7 +216,6 @@ func (w *webName) observe() webReport {
 	if err != nil {
 		return webReport{State: stateConnecting}
 	}
-	w.running = nil
 	switch status.BackendState {
 	case ipn.Running.String():
 		if status.Self == nil || status.Self.DNSName == "" {
