@@ -690,8 +690,8 @@ grep -Fq 'The version from before did not start, so BunnyUI did not look for a n
 if grep -q ':latest' "$state/pulls"; then exit 1; fi
 rm "$phone/state/stopped"
 
-# Git uses no folder of another account.
-GIT_TEST_ASSUME_DIFFERENT_OWNER=1 with_addresses '' update
+# Git uses no folder of another account, unless the settings of the computer allow every folder.
+GIT_CONFIG_NOSYSTEM=1 GIT_TEST_ASSUME_DIFFERENT_OWNER=1 with_addresses '' update
 grep -Fq "The folder $phone/checkout belongs to another account, so Git does not use it. Nothing has changed." "$state/error"
 
 # Only one installation at a time moves the files that two of them share, also when it goes on
