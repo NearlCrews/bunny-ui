@@ -349,8 +349,22 @@ func TestASimilarNumberFromAnotherDatabaseIsANewPress(t *testing.T) {
 	b.start()
 	b.askWeb("db", "bunnyui", 1, 1)
 	b.webIs(stateSignIn, "late")
-	b.askWeb("other", "bunnyui", 1, 1)
-	b.link()
+	b.askWeb("other", "bunnyui", 2, 1)
+	link := b.link()
+	b.stop()
+	b.start()
+	b.askWeb("restored", "bunnyui", 3, 0)
+	got := b.seesWeb("follows the restored plan", func(r webReport) bool { return r.Revision == 3 })
+	if got.State != stateSignIn || got.SignInURL != "" {
+		t.Fatal("a sign-in resumed without a press")
+	}
+	if _, err := os.Stat(b.state.path("names", webID, "tailscale")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the unapproved identity stayed")
+	}
+	b.askWeb("restored", "bunnyui", 4, 1)
+	if b.link() == link {
+		t.Fatal("the old sign-in link returned")
+	}
 }
 
 func TestNothingOpensToThePublicInternet(t *testing.T) {
