@@ -135,6 +135,44 @@ export function createSearchBridge(
     loadingMore = false;
   }
 
+  function forgetKeptMatch(): void {
+    preservedSelectedId = null;
+    preservedTargetCount = SEARCH_PAGE_LIMIT;
+  }
+
+  /** Leave the last search, with everything that still runs for it. */
+  function endSearch(): void {
+    abortVisible();
+    backgroundRefresh.reset();
+    deferredRefresh = false;
+    staleWhileHidden = false;
+    forgetKeptMatch();
+    submitted = null;
+    hasSearched = false;
+    error = "";
+  }
+
+  /** Read the results again now, or when they are next in use. */
+  function refreshResults(): void {
+    if (inUse) backgroundRefresh.requestPriority("refresh", "refresh", "queue");
+    else if (submitted) staleWhileHidden = true;
+  }
+
+  /** Handle a failure that ends more than one search. */
+  function accessLost(failure: unknown): boolean {
+    if (isUnauthorized(failure)) options.onexpired();
+    else if (isPermissionDenied(failure)) clear();
+    else return false;
+    return true;
+  }
+
+  const focusLater = (id: string): void =>
+    void tick().then(() => document.getElementById(id)?.focus());
+
+  const canStepNext = (): boolean =>
+    session.search.selectedIndex >= 0 &&
+    session.search.selectedIndex < hits.length - 1;
+
   function applyResults(
     page: MessageSearchPage | null,
     found: readonly MessageSearchHit[],
@@ -195,16 +233,13 @@ export function createSearchBridge(
         const { hits: collected, lastPage } = result;
         const selectedId = keptMatch();
         staleWhileHidden = false;
-        preservedSelectedId = null;
-        preservedTargetCount = SEARCH_PAGE_LIMIT;
+        forgetKeptMatch();
         error = "";
         applyResults(lastPage, collected, selectedId);
         hasSearched = true;
       } catch (failure) {
         if (signal.aborted) return;
-        if (isUnauthorized(failure)) options.onexpired();
-        else if (isPermissionDenied(failure)) clear();
-        else if (wasStale) {
+        if (!accessLost(failure) && wasStale) {
           preservedSelectedId = keptMatch();
           preservedTargetCount = targetCount;
           staleWhileHidden = false;
@@ -258,8 +293,7 @@ export function createSearchBridge(
         );
         if (nextController.signal.aborted || !result) return;
         const selectedId = keptMatch();
-        preservedSelectedId = null;
-        preservedTargetCount = SEARCH_PAGE_LIMIT;
+        forgetKeptMatch();
         applyResults(result.lastPage, result.hits, selectedId);
       } else {
         const page = await searchMessages(
@@ -268,10 +302,7 @@ export function createSearchBridge(
         );
         if (nextController.signal.aborted) return;
         const selectedId = mode === "submit" ? null : keptMatch();
-        if (mode !== "more") {
-          preservedSelectedId = null;
-          preservedTargetCount = SEARCH_PAGE_LIMIT;
-        }
+        if (!append) forgetKeptMatch();
         applyResults(
           page,
           append ? [...hits, ...page.hits] : page.hits,
@@ -282,13 +313,7 @@ export function createSearchBridge(
       error = "";
     } catch (failure) {
       if (nextController.signal.aborted) return;
-      if (isUnauthorized(failure)) {
-        options.onexpired();
-      } else if (isPermissionDenied(failure)) {
-        clear();
-      } else {
-        error = searchErrorMessage(failure);
-      }
+      if (!accessLost(failure)) error = searchErrorMessage(failure);
     } finally {
       if (visibleController === nextController) {
         visibleController = null;
@@ -311,19 +336,13 @@ export function createSearchBridge(
       return;
     }
     const input = buildFormInput();
-    submitted = input;
-    preservedSelectedId = null;
-    preservedTargetCount = SEARCH_PAGE_LIMIT;
     if (!input) {
-      abortVisible();
-      backgroundRefresh.reset();
-      deferredRefresh = false;
-      staleWhileHidden = false;
-      hasSearched = false;
-      error = "";
+      endSearch();
       applyResults(null, [], null);
       return;
     }
+    submitted = input;
+    forgetKeptMatch();
     await executeVisible(input, "submit");
   }
 
@@ -376,26 +395,9 @@ export function createSearchBridge(
   }
 
   function clear(): void {
-    abortVisible();
-    backgroundRefresh.reset();
-    deferredRefresh = false;
-    staleWhileHidden = false;
-    preservedSelectedId = null;
-    preservedTargetCount = SEARCH_PAGE_LIMIT;
+    endSearch();
     session.search = createSearchState();
-    submitted = null;
     jumpTarget = null;
-    hasSearched = false;
-    error = "";
-  }
-
-  function noteChanged(): void {
-    if (!submitted) return;
-    if (inUse) {
-      backgroundRefresh.requestPriority("refresh", "refresh", "queue");
-    } else {
-      staleWhileHidden = true;
-    }
   }
 
   // Refresh stored search hits only when messages change, and only while results or the match bar are in use.
@@ -419,23 +421,11 @@ export function createSearchBridge(
 
   // Catch up when results or the match bar become visible after a change occurred while hidden.
   $effect(() => {
-    if (inUse && staleWhileHidden) {
-      untrack(() => {
-        if (submitted) {
-          backgroundRefresh.requestPriority("refresh", "refresh", "queue");
-        }
-      });
-    }
+    if (inUse && staleWhileHidden) untrack(refreshResults);
   });
 
   $effect(() => {
-    const stopRefreshRequests = onRefreshRequested(() => {
-      if (submitted && inUse) {
-        backgroundRefresh.requestPriority("refresh", "refresh", "queue");
-      } else if (submitted) {
-        staleWhileHidden = true;
-      }
-    });
+    const stopRefreshRequests = onRefreshRequested(refreshResults);
     return () => {
       stopRefreshRequests();
       abortVisible();
@@ -484,10 +474,7 @@ export function createSearchBridge(
       return session.search.selectedIndex > 0;
     },
     get canStepNext() {
-      return (
-        session.search.selectedIndex >= 0 &&
-        session.search.selectedIndex < hits.length - 1
-      );
+      return canStepNext();
     },
     get matchLabel() {
       if (session.search.selectedIndex < 0 || !hits.length) return "";
@@ -534,17 +521,10 @@ export function createSearchBridge(
         deferredRefresh = false;
         if (unfinished) staleWhileHidden = true;
       }
-      void tick().then(() => {
-        document.getElementById("messages-search-open")?.focus();
-      });
+      focusLater("messages-search-open");
     },
     reset() {
-      abortVisible();
-      backgroundRefresh.reset();
-      deferredRefresh = false;
-      staleWhileHidden = false;
-      preservedSelectedId = null;
-      preservedTargetCount = SEARCH_PAGE_LIMIT;
+      endSearch();
       const { scope, scopeConversationId } = session.search;
       session.search = {
         ...createSearchState(),
@@ -552,33 +532,21 @@ export function createSearchBridge(
         scope,
         scopeConversationId,
       };
-      submitted = null;
-      hasSearched = false;
-      error = "";
-      void tick().then(() => {
-        document.getElementById("messages-search-query")?.focus();
-      });
+      focusLater("messages-search-query");
     },
     runSearch,
     selectHit,
     stepPrev() {
-      if (session.search.selectedIndex > 0) {
-        selectHit(session.search.selectedIndex - 1);
-      }
+      selectHit(session.search.selectedIndex - 1);
     },
     stepNext() {
-      if (
-        session.search.selectedIndex >= 0 &&
-        session.search.selectedIndex < hits.length - 1
-      ) {
-        selectHit(session.search.selectedIndex + 1);
-      }
+      if (canStepNext()) selectHit(session.search.selectedIndex + 1);
     },
     clearJump(nonce) {
       if (jumpTarget?.nonce === nonce) jumpTarget = null;
     },
     clearCopies,
     clear,
-    noteChanged,
+    noteChanged: refreshResults,
   };
 }

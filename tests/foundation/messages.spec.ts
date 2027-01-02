@@ -259,7 +259,8 @@ test("sends once, keeps a draft across pages, and shows what became of it", asyn
 
   // An equal text is another message.
   await composer(page).fill("On my way 👍");
-  await page.keyboard.press("Tab");
+  // The buttons for what goes into the text stand between the field and Send.
+  for (let stop = 0; stop < 3; stop += 1) await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: /^Send\b/ })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(announced(page)).toHaveText("Message queued.");
@@ -318,7 +319,7 @@ test("replies and sends a tapback with the keyboard", async ({ page }) => {
   await button(page, "Send reply").click();
   await expect(
     item(page, "Understood").getByRole("button", {
-      name: /^Reply to Fictional Ridge, .*Fictional report 1$/,
+      name: /^Reply to Fictional Ridge Fictional report 1$/,
     }),
   ).toBeVisible();
   await expect(page.locator(".messages-reply")).toHaveCount(0);

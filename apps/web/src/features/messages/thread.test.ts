@@ -4,6 +4,7 @@ import type {
   ConversationList,
   Message,
   MessagePage,
+  RepliesToYou,
 } from "../../shared/messages-api";
 import type { MessageSearchHit } from "../../shared/messages-search-api";
 import { emptyDraft, type MessageDrafts } from "./draft";
@@ -46,6 +47,7 @@ const message = (
     id: "fictional-ridge",
     name: "Fictional Ridge",
     native_id: "!00000001",
+    short_name: null,
     own: false,
   },
   outgoing: false,
@@ -62,6 +64,7 @@ const message = (
   receptions: [reception("live")],
   packet_id: null,
   reply_preview: null,
+  to_you: false,
   reactions: [],
   ...changes,
 });
@@ -193,7 +196,6 @@ describe("a conversation's messages", () => {
       latest_sequence: 70,
       unread: 60,
       peer_wrote_last: true,
-      unread_replies_to_own: 2,
     } as Conversation;
     const partial = withRead(conv, 12, [message(11), message(12), message(13)]);
     expect(partial.unread).toBe(58);
@@ -202,8 +204,34 @@ describe("a conversation's messages", () => {
       read_sequence: 70,
       unread: 0,
       peer_wrote_last: false,
-      unread_replies_to_own: 0,
     });
+  });
+
+  it("takes only replies to this person that are at least as new as the known ones", () => {
+    const waiting = (count: number, reviewed: number): RepliesToYou => ({
+      count,
+      next_id: count ? `message-${reviewed + 1}` : null,
+      next_sequence: count ? reviewed + 1 : null,
+      reviewed_sequence: reviewed,
+    });
+    const at = (read: number, replies: RepliesToYou): Conversation =>
+      ({
+        read_sequence: read,
+        unread: 0,
+        replies_to_you: replies,
+      }) as Conversation;
+    const known = at(9, waiting(1, 6));
+    // Reading goes on without a review, so each position decides alone.
+    expect(preserveRead(at(4, waiting(0, 8)), known)).toMatchObject(
+      at(9, waiting(0, 8)),
+    );
+    expect(preserveRead(at(12, waiting(3, 4)), known)).toMatchObject(
+      at(12, waiting(1, 6)),
+    );
+    // Another reply can arrive without a review.
+    expect(preserveRead(at(9, waiting(2, 6)), known).replies_to_you.count).toBe(
+      2,
+    );
   });
 
   it("keeps a confirmed read position when an older list arrives", () => {
@@ -211,11 +239,13 @@ describe("a conversation's messages", () => {
       read_sequence: 4,
       unread: 0,
       stores_text: true,
+      replies_to_you: { reviewed_sequence: 0 },
     } as Conversation;
     const stale = {
       read_sequence: 3,
       unread: 1,
       stores_text: false,
+      replies_to_you: { reviewed_sequence: 0 },
     } as Conversation;
     expect(preserveRead(stale, known)).toMatchObject({
       read_sequence: 4,
@@ -464,7 +494,7 @@ describe("a conversation's messages", () => {
           read_sequence: 38,
           unread: 2,
           peer_wrote_last: true,
-          unread_replies_to_own: 1,
+          replies_to_you: { count: 1, next_id: "a", reviewed_sequence: 30 },
         },
         {
           id: "c2",
@@ -472,7 +502,7 @@ describe("a conversation's messages", () => {
           read_sequence: 47,
           unread: 3,
           peer_wrote_last: true,
-          unread_replies_to_own: 0,
+          replies_to_you: { count: 0 },
         },
       ],
     } as unknown as ConversationList;
@@ -480,11 +510,20 @@ describe("a conversation's messages", () => {
     const partial = applyMarkAllRead(list, 50);
     expect(partial.unread_total).toBe(3);
     expect(partial.conversations[0]).toMatchObject({
-      read_sequence: 40,
       unread: 0,
       peer_wrote_last: false,
-      unread_replies_to_own: 0,
+      replies_to_you: { count: 0, next_id: null },
     });
+    // The service stored the newest received message, which is before an own one at 40.
+    const later = {
+      ...partial.conversations[0],
+      latest_sequence: 42,
+      read_sequence: 39,
+      unread: 1,
+      peer_wrote_last: true,
+      replies_to_you: { count: 1, next_id: "b", reviewed_sequence: 39 },
+    } as Conversation;
+    expect(preserveRead(later, partial.conversations[0])).toEqual(later);
     expect(partial.conversations[1]).toMatchObject({
       read_sequence: 47,
       unread: 3,

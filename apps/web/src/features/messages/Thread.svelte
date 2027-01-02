@@ -31,8 +31,11 @@
     conversationTitle,
     nodeName,
     readersLine,
+    repliesLabel,
     textLabel,
   } from "./labels";
+  import { provideNames, useNames, withNodes } from "./mentions";
+  import MessageIcon from "./MessageIcon.svelte";
   import MessageList from "./MessageList.svelte";
   import type { DeletedCopyTarget } from "./thread";
   import { createThreadStore } from "./thread-store.svelte";
@@ -49,6 +52,7 @@
     isAdmin,
     canTurnOn,
     place,
+    readers = $bindable(),
     scrollTops,
     searchBridge,
     drafts = $bindable(),
@@ -68,6 +72,8 @@
     canTurnOn: boolean;
     /** The network and the radio of this conversation, or nothing with only one. */
     place: string;
+    /** Who can read this conversation, for the heading of the page. */
+    readers: string;
     scrollTops?: Record<string, number>;
     searchBridge?: SearchBridge;
     drafts: MessageDrafts;
@@ -92,6 +98,16 @@
     ondeleted: (target) => ondeleted(target),
     onexpired: () => onexpired(),
   });
+
+  const pageNames = useNames();
+  /** The sender of a loaded message can be missing on the map. */
+  const names = $derived(
+    withNodes(
+      pageNames(store.conversation?.network_id),
+      store.shown.map((message) => message.sender),
+    ),
+  );
+  provideNames(() => names);
 
   let sending = $state(false);
   let asking = $state<"store" | "delete" | null>(null);
@@ -210,6 +226,16 @@
     store.senders?.senders.find((item) => item.source_id === current.sourceId),
   );
   const overMqtt = $derived(Boolean(radio?.over_mqtt));
+  $effect(() => {
+    readers = store.conversation
+      ? `${readersLine(store.conversation, overMqtt)} ${place}`
+      : "";
+  });
+  const replies = $derived(
+    store.conversation ? repliesLabel(store.conversation) : "",
+  );
+  /** An opened match has newer messages after it, and a bar that says so. */
+  const afterMatch = $derived(searchBridge?.active && store.state?.after);
   const readDraft = (): MessageDraft =>
     disposed ? (drafts[own] ?? emptyDraft()) : current;
   const canAct = $derived(
@@ -348,10 +374,6 @@
         Loading messages…
       </p>{/if}
   {:else}
-    <p class="lede messages-readers">
-      {readersLine(store.conversation, overMqtt)}
-      {place}
-    </p>
     {#if !store.conversation.stores_text}
       <Notice title="New messages appear without their text">
         {#if store.conversation.kind === "direct"}
@@ -401,7 +423,33 @@
       bind:region
     />
     <div class="page-column messages-below">
-      {#if searchBridge?.active && store.state?.after}
+      <div class="messages-jumps">
+        {#if replies}
+          <Button
+            variant="primary"
+            class="messages-replies"
+            onclick={() => {
+              // A target outside the shown exchange would stay hidden.
+              view.setChain(null);
+              void store.showReply();
+            }}
+          >
+            <MessageIcon name="reply" />{replies}
+          </Button>
+        {/if}
+        {#if !afterMatch && (!store.atEnd || store.state.after)}
+          <button
+            type="button"
+            class="messages-icon-btn messages-newest"
+            aria-label="Go to newest"
+            data-tip="Go to newest"
+            onclick={goToNewest}
+          >
+            <MessageIcon name="down" />
+          </button>
+        {/if}
+      </div>
+      {#if afterMatch}
         <div class="messages-catchup">
           <span class="metadata">
             Showing messages before and after this match.
@@ -421,29 +469,14 @@
                   "unread messages",
                 )}
           </span>
-          <div class="messages-catchup-actions">
-            <Button
-              variant="quiet"
-              onclick={() => {
-                void store.markConversationRead();
-                document.getElementById(`${id}-text`)?.focus();
-              }}
-            >
-              Mark read
-            </Button>
-            {#if !store.atEnd || store.state?.after}
-              <Button variant="secondary" onclick={goToNewest}>
-                Go to newest
-              </Button>
-            {/if}
-          </div>
-        </div>
-      {:else if !store.atEnd || store.state?.after}
-        <div class="messages-catchup">
-          <Button onclick={goToNewest}>
-            {store.waiting
-              ? `Go to ${pluralize(store.waiting, "new message", "new messages")}`
-              : "Go to newest"}
+          <Button
+            variant="quiet"
+            onclick={() => {
+              void store.markConversationRead();
+              document.getElementById(`${id}-text`)?.focus();
+            }}
+          >
+            Mark read
           </Button>
         </div>
       {/if}

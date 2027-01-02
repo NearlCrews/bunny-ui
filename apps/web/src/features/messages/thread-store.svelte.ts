@@ -6,7 +6,7 @@ import {
   isUnauthorized,
   mayHaveArrived,
 } from "../../shared/api";
-import { keepFocus } from "../../shared/focus";
+import { elementById, keepFocus } from "../../shared/focus";
 import { pluralize } from "../../shared/format";
 import {
   type Conversation,
@@ -16,6 +16,7 @@ import {
   type MessageReaction,
   type MessageSenders,
   messagesApi,
+  type ReadPosition,
 } from "../../shared/messages-api";
 import {
   CoalescedRefresh,
@@ -38,11 +39,12 @@ import {
   withNewer,
   withoutText,
   withRead,
+  withReplies,
 } from "./thread";
 import type { ThreadStore } from "./thread-store-types";
 
 /** A reader this close to the end follows new messages. */
-export const END_DISTANCE = 96;
+const END_DISTANCE = 96;
 /** After a key, the wheel, or a finger moved the list, nothing pulls it back this long. */
 const MOVING_MS = 500;
 const HIGHLIGHT_MS = 1600;
@@ -60,6 +62,13 @@ export interface CreateThreadStoreOptions {
   onexpired: () => void;
 }
 
+/** The list shows its end, or nearly so. */
+export const nearEnd = (list: HTMLElement): boolean =>
+  list.scrollHeight - list.scrollTop - list.clientHeight < END_DISTANCE;
+
+const isGone = (failure: unknown): boolean =>
+  failure instanceof ApiError && failure.code === "message_not_found";
+
 const reactionKey = (messageId: string, emoji: string): string =>
   JSON.stringify([messageId, emoji]);
 
@@ -75,6 +84,8 @@ function withEntry<T>(
 export interface ManagedThreadStore extends ThreadStore {
   refreshSenders(priority?: boolean): void;
   markConversationRead(): Promise<boolean>;
+  /** Go to the oldest reply that waits for this person, and count it as reviewed. */
+  showReply(): Promise<void>;
 }
 
 export function createThreadStore(
@@ -104,6 +115,9 @@ export function createThreadStore(
   let depth = 1;
   let loadedEarlier = false;
   let reading = 0;
+  let reviewing = 0;
+  /** A message that the service does not have any more. */
+  let lost = "";
   let movedAt = -MOVING_MS;
   let anchoredAt = 0;
   let anchoredScrollTop = 0;
@@ -121,7 +135,6 @@ export function createThreadStore(
         ? undefined
         : shown.find((message) => isNew(message, readBefore ?? 0))?.id),
   );
-  const waiting = $derived(atEnd ? 0 : Math.max(conversation?.unread ?? 0, 0));
   const byId = $derived(indexById(shown));
 
   function fail(failure: unknown): string {
@@ -155,11 +168,7 @@ export function createThreadStore(
   }
 
   function scrolled(): void {
-    if (region)
-      setAtEnd(
-        region.scrollHeight - region.scrollTop - region.clientHeight <
-          END_DISTANCE,
-      );
+    if (region) setAtEnd(nearEnd(region));
   }
 
   function stay(): void {
@@ -199,16 +208,22 @@ export function createThreadStore(
     }
     anchoredAt = performance.now();
     anchoredScrollTop = region.scrollTop;
-    const visibleEnd =
-      !state?.after &&
-      region.clientHeight > 0 &&
-      region.scrollHeight - region.scrollTop - region.clientHeight <
-        END_DISTANCE;
-    atEnd = visibleEnd;
-    if (visibleEnd) {
+    atEnd = !state?.after && region.clientHeight > 0 && nearEnd(region);
+    if (atEnd) {
       openedUnread = false;
+      // No person moved the list, so it stays at its end when its height changes.
+      movedAt = -MOVING_MS;
       markRead();
     }
+  }
+
+  /** Take an answer of the service, which can be older than the last confirmed positions. */
+  function accepted(
+    next: Conversation,
+    messages: readonly Message[],
+  ): Conversation {
+    const read = withRead(next, conversation?.read_sequence ?? 0, messages);
+    return conversation ? withReplies(read, conversation.replies_to_you) : read;
   }
 
   /** Show another part of the conversation. Messages between two parts are never missing. */
@@ -220,18 +235,16 @@ export function createThreadStore(
       const page = await messagesApi.page(own, part, controller.signal);
       if (disposed || controller.signal.aborted) return false;
       state = fromPages(page.messages, page.next_before, null, page.next_after);
-      conversation = withRead(
-        page.conversation,
-        conversation?.read_sequence ?? 0,
-        state.messages,
-      );
+      conversation = accepted(page.conversation, state.messages);
       depth = 1;
       loadedEarlier = false;
       error = "";
       options.onchanged(conversation);
       return true;
     } catch (failure) {
-      if (!disposed && !controller.signal.aborted) error = fail(failure);
+      if (disposed || controller.signal.aborted) return false;
+      if (isGone(failure)) lost = part?.around ?? "";
+      error = fail(failure);
       return false;
     } finally {
       if (replaceController === controller) replaceController = null;
@@ -379,11 +392,7 @@ export function createThreadStore(
         } else if (firstUnread && !firstUnreadId) {
           firstUnreadId = firstUnread;
         }
-        const known = withRead(
-          newest,
-          conversation?.read_sequence ?? 0,
-          next.messages,
-        );
+        const known = accepted(newest, next.messages);
         const arrived =
           lastSequence(next.messages) !== lastSequence(state?.messages ?? []);
         const height = region?.scrollHeight;
@@ -418,10 +427,7 @@ export function createThreadStore(
           stay();
       } catch (failure) {
         if (signal.aborted) return;
-        if (
-          failure instanceof ApiError &&
-          failure.code === "message_not_found"
-        ) {
+        if (isGone(failure)) {
           // The message in the middle expired. The newest part always exists.
           if (state === before) void follow();
         } else if (failure instanceof ApiError && failure.status === 404) {
@@ -454,6 +460,18 @@ export function createThreadStore(
     else sendersRefresh.requestBackground("senders");
   }
 
+  const confirmed = (
+    known: Conversation,
+    position: ReadPosition,
+  ): Conversation =>
+    withReplies(
+      {
+        ...withRead(known, position.sequence, state?.messages ?? []),
+        replies_to_you: position.replies_to_you,
+      },
+      known.replies_to_you,
+    );
+
   function markRead(force = false): void {
     if (!conversation || !state || state.after) return;
     if (
@@ -472,11 +490,7 @@ export function createThreadStore(
     void messagesApi.read(own, sequence).then(
       (position) => {
         if (disposed || !conversation) return;
-        conversation = withRead(
-          conversation,
-          position.sequence,
-          state?.messages ?? [],
-        );
+        conversation = confirmed(conversation, position);
         if (conversation.unread === 0) openedUnread = false;
         options.onchanged(conversation);
       },
@@ -493,19 +507,18 @@ export function createThreadStore(
       lastSequence(state?.messages ?? []),
     );
     openedUnread = false;
-    if (sequence <= conversation.read_sequence) {
+    if (
+      sequence <= conversation.read_sequence &&
+      !conversation.replies_to_you.count
+    ) {
       status = `Marked ${conversationTitle(conversation)} as read.`;
       return true;
     }
     reading = sequence;
     try {
-      const position = await messagesApi.read(own, sequence);
+      const position = await messagesApi.read(own, sequence, sequence);
       if (disposed || !conversation) return false;
-      conversation = withRead(
-        conversation,
-        position.sequence,
-        state?.messages ?? [],
-      );
+      conversation = confirmed(conversation, position);
       status = `Marked ${conversationTitle(conversation)} as read.`;
       options.onchanged(conversation);
       return true;
@@ -514,6 +527,46 @@ export function createThreadStore(
       if (!disposed) error = fail(failure);
       return false;
     }
+  }
+
+  /** The oldest reply that waits for this person was on the screen, or is gone. */
+  async function reviewReply(
+    target = conversation?.replies_to_you,
+  ): Promise<void> {
+    const { next_id, next_sequence } = target ?? {};
+    if (!conversation || !next_sequence || next_sequence <= reviewing) return;
+    reviewing = next_sequence;
+    try {
+      const position = await messagesApi.read(
+        own,
+        conversation.read_sequence,
+        next_sequence,
+      );
+      if (disposed || !conversation) return;
+      const next = confirmed(conversation, position);
+      await keepFocus(() => {
+        conversation = next;
+        options.onchanged(next);
+      }, [elementById(`msg-${next_id}`), () => region]);
+    } catch (failure) {
+      reviewing = 0;
+      if (!disposed) error = fail(failure);
+    }
+  }
+
+  async function showReply(): Promise<void> {
+    // An answer during the jump can name the next reply, which was not on the screen.
+    const target = conversation?.replies_to_you;
+    const id = target?.next_id;
+    if (!id) return;
+    const found = await jumpTo(id);
+    if (!found) {
+      if (lost !== id) return;
+      error = "";
+    }
+    await reviewReply(target);
+    // The next one takes the place of a reply that is gone.
+    if (!found && !error && !disposed) await showReply();
   }
 
   async function loadEarlier(): Promise<void> {
@@ -704,7 +757,7 @@ export function createThreadStore(
     element.focus({ preventScroll: true });
     scrolled();
     highlightedId = messageId;
-    if (highlightTimer !== undefined) clearTimeout(highlightTimer);
+    clearTimeout(highlightTimer);
     highlightTimer = setTimeout(() => {
       if (highlightedId === messageId) highlightedId = null;
     }, HIGHLIGHT_MS);
@@ -735,7 +788,7 @@ export function createThreadStore(
     sendersRefresh.dispose();
     endObserver?.disconnect();
     endObserver = null;
-    if (highlightTimer !== undefined) clearTimeout(highlightTimer);
+    clearTimeout(highlightTimer);
   }
 
   return {
@@ -772,9 +825,6 @@ export function createThreadStore(
     get endVisible() {
       return endVisible;
     },
-    get waiting() {
-      return waiting;
-    },
     get shown() {
       return shown;
     },
@@ -806,6 +856,8 @@ export function createThreadStore(
     loadAround,
     markRead,
     markConversationRead,
+    reviewReply,
+    showReply,
     send,
     react,
     cancel,

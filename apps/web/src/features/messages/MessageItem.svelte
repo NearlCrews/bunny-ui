@@ -7,7 +7,11 @@
     CONFLICT_NOTE,
     deliveryLabel,
     moveIndex,
+    nodeMark,
     nodeName,
+    nodeTone,
+    receivedSignal,
+    RELAYED,
     textLabel,
   } from "./labels";
   import MessageChainChip from "./MessageChainChip.svelte";
@@ -16,6 +20,7 @@
   import MessageIcon, { type MessageIconName } from "./MessageIcon.svelte";
   import MessageQuote from "./MessageQuote.svelte";
   import MessageReactions from "./MessageReactions.svelte";
+  import MessageText from "./MessageText.svelte";
   import type { MessageContext, ThreadStore } from "./thread-store-types";
 
   let {
@@ -39,26 +44,22 @@
     store?: ThreadStore;
   } = $props();
 
+  type Panel = "react" | "details";
   let selected = $state(false);
-  let trayOpen = $state(false);
-  let detailsOpen = $state(false);
+  let panel = $state<Panel | null>(null);
   let copied = $state(false);
-  let activeToolIndex = $state(0);
-  let bubbleEl = $state<HTMLDivElement>();
   let toolbarEl = $state<HTMLDivElement>();
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
-  onDestroy(() => {
-    if (copyTimer !== undefined) clearTimeout(copyTimer);
-  });
+  onDestroy(() => clearTimeout(copyTimer));
 
   const name = $derived(nodeName(message.sender));
   const delivery = $derived(message.delivery);
-  const reactionError = $derived(store?.reactionError(message.id) ?? "");
-  const timeText = $derived(clockTime(message.at));
-  const metaLine = $derived(
-    delivery ? `${deliveryLabel(delivery)} · ${timeText}` : timeText,
+  const reactionError = $derived(store?.reactionError(message.id));
+  const signal = $derived(
+    message.outgoing ? null : receivedSignal(message.receptions),
   );
+  const status = $derived(delivery ? deliveryLabel(delivery) : signal?.text);
   // Others know a message only by its packet, which one that never left does not have.
   const answerable = $derived(
     context.canAct &&
@@ -67,158 +68,73 @@
           delivery.state,
         )),
   );
-  interface ToolItem {
-    kind: "react" | "reply" | "copy" | "details";
-    label: string;
-    icon: MessageIconName;
-    active?: boolean;
-    expanded?: boolean;
-    disabled?: boolean;
-    onclick: () => void;
-  }
-  const tools = $derived.by<ToolItem[]>(() => {
-    const list: ToolItem[] = [];
-    if (answerable) {
-      list.push(
-        {
-          kind: "react",
-          label: "React",
-          icon: "smile",
-          expanded: trayOpen,
-          onclick: () => {
-            trayOpen = !trayOpen;
-            if (trayOpen) detailsOpen = false;
-          },
-        },
-        {
-          kind: "reply",
-          label: "Reply",
-          icon: "reply",
-          disabled: context.sending,
-          onclick: () => context.onreply?.(message),
-        },
-      );
-    }
-    if (message.text !== null) {
-      list.push({
-        kind: "copy",
-        label: copied ? "Copied" : "Copy",
-        icon: copied ? "check" : "copy",
-        active: copied,
-        onclick: () => void copyMessage(),
-      });
-    }
-    list.push({
-      kind: "details",
-      label: "Details",
-      icon: "info",
-      expanded: detailsOpen,
-      onclick: () => {
-        detailsOpen = !detailsOpen;
-        if (detailsOpen) trayOpen = false;
-      },
-    });
-    return list;
-  });
-  const clampedToolIndex = $derived(
-    Math.min(activeToolIndex, Math.max(0, tools.length - 1)),
-  );
-  const isExpanded = $derived(selected || trayOpen || detailsOpen);
-  const hasTags = $derived(
-    Boolean(message.verified || message.decoding || selectedMatch),
-  );
+  const expanded = $derived(selected || panel !== null);
 
-  const textParts = $derived.by(() => {
-    const text = message.text;
-    if (text === null) return [];
-    const terms = highlightTerms
-      .map((term) => term.trim())
-      .filter(Boolean)
-      .sort((a, b) => b.length - a.length);
-    if (!terms.length) return [{ text, hit: false }];
-    const escaped = terms.map((term) =>
-      term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-    );
-    const pattern = new RegExp(`(${escaped.join("|")})`, "gi");
-    const parts: Array<{ text: string; hit: boolean }> = [];
-    let last = 0;
-    for (const match of text.matchAll(pattern)) {
-      const start = match.index ?? 0;
-      if (start > last)
-        parts.push({ text: text.slice(last, start), hit: false });
-      parts.push({ text: match[0], hit: true });
-      last = start + match[0].length;
-    }
-    if (last < text.length) parts.push({ text: text.slice(last), hit: false });
-    return parts.length ? parts : [{ text, hit: false }];
-  });
+  function toggle(kind: Panel): void {
+    panel = panel === kind ? null : kind;
+  }
 
   function toggleSelected(): void {
-    if (selected) {
-      selected = false;
-      trayOpen = false;
-      detailsOpen = false;
-    } else {
-      selected = true;
-    }
+    selected = !selected;
+    if (!selected) panel = null;
   }
 
-  function onBubbleClick(event: MouseEvent): void {
-    const target = event.target;
+  function onBubbleClick({
+    currentTarget,
+    target,
+  }: MouseEvent & { currentTarget: HTMLElement }): void {
     if (target instanceof Element && target.closest("button, a")) return;
-    const selection = window.getSelection();
-    if (selection && !selection.isCollapsed && selection.toString().trim()) {
-      const anchor = selection.anchorNode;
-      const focus = selection.focusNode;
-      if (
-        (anchor && bubbleEl?.contains(anchor)) ||
-        (focus && bubbleEl?.contains(focus))
-      ) {
-        return;
-      }
-    }
+    const selection = getSelection();
+    // Who selects text wants to copy a part of it.
+    if (
+      selection?.toString().trim() &&
+      selection.containsNode(currentTarget, true)
+    )
+      return;
     toggleSelected();
   }
 
   function onToolbarKeyDown(event: KeyboardEvent): void {
-    if (event.key === "Escape" && detailsOpen) {
+    if (event.key === "Escape" && panel) {
       event.preventDefault();
       event.stopPropagation();
-      closeDetails();
+      close();
       return;
     }
-    if (!toolbarEl) return;
     const buttons = [
-      ...toolbarEl.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+      ...(toolbarEl?.querySelectorAll<HTMLButtonElement>(
+        "button:not(:disabled)",
+      ) ?? []),
     ];
-    const current = buttons.indexOf(
-      document.activeElement as HTMLButtonElement,
+    const next = moveIndex(
+      event.key,
+      buttons.indexOf(document.activeElement as HTMLButtonElement),
+      buttons.length,
+      true,
     );
-    const next = moveIndex(event.key, current, buttons.length, true);
     if (next < 0) return;
     event.preventDefault();
-    const targetBtn = buttons[next];
-    if (!targetBtn) return;
-    activeToolIndex = Number(targetBtn.dataset.toolIndex ?? "0");
-    targetBtn.focus();
+    buttons[next]?.focus();
   }
 
-  function focusTool(kind: ToolItem["kind"]): void {
-    void tick().then(() => {
+  /** Close what a tool opened, and go back to that tool. */
+  function close(): void {
+    const kind = panel;
+    panel = null;
+    void tick().then(() =>
       toolbarEl
         ?.querySelector<HTMLButtonElement>(`[data-tool="${kind}"]`)
-        ?.focus();
-    });
+        ?.focus(),
+    );
   }
 
   async function copyMessage(): Promise<void> {
-    if (message.text === null) return;
     try {
-      if (!navigator.clipboard?.writeText) throw new Error("unavailable");
-      await navigator.clipboard.writeText(message.text);
+      // Without a secure connection there is no clipboard, which ends here as well.
+      await navigator.clipboard.writeText(message.text ?? "");
       copied = true;
       store?.setStatus("Message copied.");
-      if (copyTimer !== undefined) clearTimeout(copyTimer);
+      clearTimeout(copyTimer);
       copyTimer = setTimeout(() => {
         copied = false;
       }, 1800);
@@ -233,26 +149,32 @@
     await tick();
     if (row.offsetHeight > height) row.scrollIntoView({ block: "nearest" });
   }
-
-  function closeDetails(): void {
-    detailsOpen = false;
-    focusTool("details");
-  }
 </script>
 
-{#snippet messageTags()}
-  {#if message.verified}
-    <span class="message-tag">
-      <MessageIcon name="shield" size="small" />
-      Verified <span class="sr-only">sender</span>
-    </span>
-  {/if}
-  {#if message.decoding}
-    <span class="message-tag">Decoded later</span>
-  {/if}
-  {#if selectedMatch}
-    <span class="message-tag message-tag-selected">Selected match</span>
-  {/if}
+{#snippet tool(
+  kind: string,
+  label: string,
+  icon: MessageIconName,
+  onclick: () => void,
+  first = false,
+  disabled = false,
+)}
+  <button
+    type="button"
+    class={["message-act-btn", { "is-chosen": icon === "check" }]}
+    data-tool={kind}
+    aria-label={label}
+    data-tip={label}
+    tabindex={first ? 0 : -1}
+    aria-expanded={kind === "react" || kind === "details"
+      ? panel === kind
+      : undefined}
+    {disabled}
+    {onclick}
+  >
+    <MessageIcon name={icon} size="small" />
+    <span class="message-act-label">{label}</span>
+  </button>
 {/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (only follows what the controls inside do) -->
@@ -265,27 +187,42 @@
     {
       "message-own": message.outgoing,
       "message-grouped": grouped,
+      "message-to-you": message.to_you,
       "message-highlighted": highlighted,
-      "is-selected": isExpanded,
+      "is-selected": expanded,
     },
   ]}
 >
-  {#if message.outgoing || grouped}
-    <p class="sr-only"><bdi>{name}</bdi></p>
-    {#if hasTags}
-      <div class="message-header">
-        {@render messageTags()}
-      </div>
-    {/if}
-  {:else}
-    <div class="message-header">
-      <p class="message-sender"><bdi>{name}</bdi></p>
-      {@render messageTags()}
-    </div>
+  {#if !message.outgoing && !grouped}
+    <span
+      class="message-mark"
+      data-tone={nodeTone(message.sender)}
+      aria-hidden="true"
+    >
+      {nodeMark(message.sender)}
+    </span>
   {/if}
+  <div class="message-header">
+    <p class={["message-sender", { "sr-only": message.outgoing || grouped }]}>
+      <bdi>{name}</bdi>
+    </p>
+    {#if message.to_you}<span class="sr-only">To you</span>{/if}
+    {#if message.verified}
+      <span class="message-tag">
+        <MessageIcon name="shield" size="small" />
+        Verified <span class="sr-only">sender</span>
+      </span>
+    {/if}
+    {#if message.decoding}
+      <span class="message-tag">Decoded later</span>
+    {/if}
+    {#if selectedMatch}
+      <span class="message-tag message-tag-selected">Selected match</span>
+    {/if}
+  </div>
 
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (keyboard users use the toolbar and Actions button) -->
-  <div bind:this={bubbleEl} class="message-bubble" onclick={onBubbleClick}>
+  <div class="message-bubble" onclick={onBubbleClick}>
     <MessageQuote
       {message}
       {answered}
@@ -295,29 +232,45 @@
       <p class="metadata">{textLabel(message)}</p>
     {:else}
       <p class="message-text" dir="auto">
-        {#each textParts as part, index (index)}{#if part.hit}<mark
-              class="messages-hit"
-            >
-              {part.text}
-            </mark>{:else}{part.text}{/if}{/each}
+        <MessageText text={message.text} terms={highlightTerms} />
       </p>
     {/if}
   </div>
 
-  <div class="message-foot">
+  <MessageReactions
+    {message}
+    trayOpen={panel === "react"}
+    {context}
+    {store}
+    onclosetray={close}
+  >
     <div class="message-meta">
-      <time class="message-time" datetime={message.at}>{metaLine}</time>
+      <div class="message-info">
+        {#if signal && signal.strength !== "unknown"}
+          <span
+            class="message-bars"
+            data-strength={signal.strength}
+            aria-hidden="true"
+          ></span>
+        {/if}
+        <span class="message-time">
+          {#if status}{status}{#if signal?.relayed}<span class="sr-only">
+                &nbsp;{RELAYED}
+              </span>{/if}&nbsp;·{/if}
+          <time datetime={message.at}>{clockTime(message.at)}</time>
+        </span>
+        <MessageChainChip {message} {store} />
+      </div>
       <button
         type="button"
         class="message-more-trigger"
-        aria-expanded={isExpanded}
+        aria-expanded={expanded}
         aria-label={`Actions for message from ${name}`}
         onclick={toggleSelected}
       >
         …
       </button>
     </div>
-
     <div
       bind:this={toolbarEl}
       class="message-actions"
@@ -326,44 +279,42 @@
       aria-label={`Actions for message from ${name}`}
       onkeydown={onToolbarKeyDown}
     >
-      {#each tools as tool, index (tool.kind)}
-        <button
-          type="button"
-          class={["message-act-btn", { "is-active": tool.active }]}
-          data-tool={tool.kind}
-          data-tool-index={index}
-          aria-label={tool.label}
-          data-tip={tool.label}
-          tabindex={clampedToolIndex === index ? 0 : -1}
-          aria-expanded={tool.expanded}
-          disabled={tool.disabled}
-          onfocus={() => (activeToolIndex = index)}
-          onclick={tool.onclick}
-        >
-          <MessageIcon name={tool.icon} size="small" />
-          <span class="message-act-label">{tool.label}</span>
-        </button>
-      {/each}
+      {#if answerable}
+        {@render tool("react", "React", "smile", () => toggle("react"), true)}
+        {@render tool(
+          "reply",
+          "Reply",
+          "reply",
+          () => context.onreply?.(message),
+          false,
+          context.sending,
+        )}
+      {/if}
+      {#if message.text !== null}
+        {@render tool(
+          "copy",
+          copied ? "Copied" : "Copy",
+          copied ? "check" : "copy",
+          () => void copyMessage(),
+          !answerable,
+        )}
+      {/if}
+      {@render tool(
+        "details",
+        "Details",
+        "info",
+        () => toggle("details"),
+        !answerable && message.text === null,
+      )}
     </div>
-  </div>
+  </MessageReactions>
 
-  <MessageReactions
-    {message}
-    reactions={message.reactions}
-    bind:trayOpen
-    {context}
-    {store}
-    onclosereact={() => focusTool("react")}
-  />
-
-  <MessageChainChip {message} {store} />
-
-  {#if detailsOpen}
+  {#if panel === "details"}
     <MessageDetails
       {message}
       canDelete={context.canDelete}
       ondelete={(target) => context.ondelete?.(target)}
-      onclose={closeDetails}
+      onclose={close}
     />
   {/if}
 

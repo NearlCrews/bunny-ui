@@ -64,6 +64,8 @@ import "maplibre-gl/dist/maplibre-gl.css";
 const CLUSTER_MAX_ZOOM = 17;
 const MAX_ZOOM = 18;
 const FRAME_MAX_ZOOM = 14;
+/** One own radio, or several in one place, still show what is around them. */
+const OWN_MAX_ZOOM = 12;
 const FRAME_PADDING = 70;
 /** A mesh this small gets a new frame when more radios arrive. */
 const FRAME_AGAIN_BELOW = 4;
@@ -422,7 +424,7 @@ export function createMap(
     return watched.length ? watched : prepared.nodes;
   }
 
-  function frameNodes(targets: Scene["nodes"]): void {
+  function frameNodes(targets: Scene["nodes"], maxZoom = FRAME_MAX_ZOOM): void {
     const bounds = shortestArcBounds(
       targets.flatMap((node) => (node.position ? [node.position] : [])),
     );
@@ -438,7 +440,7 @@ export function createMap(
     );
     map.fitBounds(bounds, {
       padding: Math.min(FRAME_PADDING, Math.max(0, room / 4)),
-      maxZoom: FRAME_MAX_ZOOM,
+      maxZoom,
       duration: 0,
     });
   }
@@ -1346,6 +1348,14 @@ export function createMap(
     reset() {
       takeCamera();
       if (!progress.failed) frameNodes(prepared.nodes);
+    },
+    frameOwn() {
+      takeCamera();
+      if (!progress.failed)
+        frameNodes(
+          prepared.nodes.filter((node) => node.own),
+          OWN_MAX_ZOOM,
+        );
     },
     center(point) {
       takeCamera();

@@ -15,6 +15,7 @@ Components consume semantic roles under `color`, not palette primitives or inlin
 | Action and selection | Jade identifies the primary action, focus, and selected objects. Add shape, border, and text state. |
 | Attention | Amber, for something that needs a look. Always with a word, such as `Battery is low`. |
 | Protocol | No color of its own. A circle marks Meshtastic, a diamond marks MeshCore, and the page of the radio says which one it is. |
+| Radio 1 to 6 | The circle beside the messages of a radio, with its short name. The ID of the radio chooses the color, which has no meaning. Always with the name of the radio. |
 | Own radio | White on a dark map and black on a light one, with its name. |
 | Danger | Red for an error or destructive action, with an explicit label and icon. |
 | Other status | Neutral text and distinct icons for success, pending, stale, and unknown. Do not use jade to say that something is healthy. |

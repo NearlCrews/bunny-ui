@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type {
   Conversation,
   DecodingJob,
+  Message,
   MessageDelivery,
   MessageNode,
 } from "../../shared/messages-api";
@@ -10,15 +11,20 @@ import {
   deliveryDetail,
   deliveryLabel,
   jobProgress,
+  nodeMark,
+  nodeTone,
   previewLine,
   readersLine,
   reasonLabel,
+  receivedSignal,
+  receptionLine,
 } from "./labels";
 
 const node = (name: string | null, own: boolean): MessageNode => ({
   id: `node-${name}`,
   name,
   native_id: "!00000001",
+  short_name: null,
   own,
 });
 const conversation = (changes: Partial<Conversation>): Conversation => ({
@@ -36,7 +42,12 @@ const conversation = (changes: Partial<Conversation>): Conversation => ({
   unread: 0,
   latest_sequence: 0,
   peer_wrote_last: false,
-  unread_replies_to_own: 0,
+  replies_to_you: {
+    count: 0,
+    next_id: null,
+    next_sequence: null,
+    reviewed_sequence: 0,
+  },
   ...changes,
 });
 const delivery = (changes: Partial<MessageDelivery>): MessageDelivery => ({
@@ -184,5 +195,110 @@ describe("message labels", () => {
     expect(jobProgress(job({}))).toBe(0);
     expect(jobProgress(job({ reached: "2026-12-23T00:00:00Z" }))).toBe(75);
     expect(jobProgress(job({ state: "finished" }))).toBe(100);
+  });
+});
+
+describe("the circle of a radio", () => {
+  it("shows the short name, then the start of the name, and then the ID", () => {
+    const named = node("Pine Ridge Relay", false);
+    expect(nodeMark({ ...named, short_name: "PINE" })).toBe("PINE");
+    expect(nodeMark({ ...named, short_name: "🦆" })).toBe("🦆");
+    expect(nodeMark(named)).toBe("PR");
+    expect(nodeMark(node("🌲 Ridge", false))).toBe("🌲R");
+    expect(nodeMark(node("Solo", false))).toBe("S");
+    expect(nodeMark({ ...node(null, false), native_id: "!0000a1b2" })).toBe(
+      "a1b2",
+    );
+  });
+
+  it("keeps one of six colors for each radio", () => {
+    const tone = (native_id: string) =>
+      nodeTone({ ...node(null, false), native_id });
+    expect(tone("!0000a101")).toBe(tone("!0000a101"));
+    const found = ["00", "01", "02", "03", "04", "05", "06", "ff"].map((end) =>
+      tone(`!000000${end}`),
+    );
+    expect(new Set(found)).toEqual(new Set([0, 1, 2, 3, 4, 5]));
+    expect(tone("another kind")).toBe(0);
+  });
+});
+
+describe("how a message came in", () => {
+  type Reception = Message["receptions"][number];
+  const heard = (changes: Partial<Reception> = {}): Reception => ({
+    source_id: "fictional-radio",
+    source_name: "Fictional radio",
+    received_at: "2026-12-24T12:00:00Z",
+    hops_away: 0,
+    via_mqtt: false,
+    snr_db: -6,
+    rssi_dbm: -92,
+    ingest_class: "live",
+    ...changes,
+  });
+
+  it("names the strength of a direct reception by radio", () => {
+    expect(receivedSignal([heard()])).toEqual({
+      text: "−6 dB · direct",
+      strength: "good",
+      relayed: false,
+    });
+    expect(receivedSignal([heard({ snr_db: 0 })]).strength).toBe("strong");
+    expect(receivedSignal([heard({ snr_db: -15.25 })]).strength).toBe("faint");
+  });
+
+  it("says first how many radios passed the message on", () => {
+    expect(receivedSignal([heard({ hops_away: 2, snr_db: -11 })])).toEqual({
+      text: "2 hops · −11 dB",
+      strength: "good",
+      relayed: true,
+    });
+  });
+
+  it("prefers a direct reception, then fewer hops, and then the stronger one", () => {
+    const text = (...items: Reception[]) => receivedSignal(items).text;
+    const far = heard({ hops_away: 3, snr_db: 9 });
+    const near = heard({ hops_away: 1, snr_db: -3 });
+    const unknown = heard({ hops_away: null, snr_db: 12 });
+    expect(text(far, near, unknown, heard({ snr_db: -14 }))).toBe(
+      "−14 dB · direct",
+    );
+    expect(text(far, near, unknown)).toBe("1 hop · −3 dB");
+    expect(text(far, near, heard({ hops_away: 1, snr_db: 2 }))).toBe(
+      "1 hop · 2 dB",
+    );
+  });
+
+  it("gives no strength for MQTT or for an old reception", () => {
+    const mqtt = heard({ via_mqtt: true, snr_db: 7 });
+    const none = { strength: "unknown", relayed: false };
+    expect(receivedSignal([mqtt])).toEqual({ text: "MQTT", ...none });
+    for (const ingest_class of ["cached", "delayed", "retained", "imported"])
+      expect(receivedSignal([heard({ ingest_class })])).toEqual({
+        text: "",
+        ...none,
+      });
+    expect(receivedSignal([])).toEqual({ text: "", ...none });
+    // A radio heard it as well, so its strength counts.
+    expect(receivedSignal([mqtt, heard()]).text).toBe("−6 dB · direct");
+  });
+
+  it("leaves out what is not known", () => {
+    expect(receivedSignal([heard({ snr_db: null })])).toEqual({
+      text: "direct",
+      strength: "unknown",
+      relayed: false,
+    });
+    expect(receivedSignal([heard({ hops_away: null })]).text).toBe("−6 dB");
+    expect(
+      receivedSignal([heard({ hops_away: null, snr_db: null })]).text,
+    ).toBe("");
+  });
+
+  it("says in the details whose signal was measured", () => {
+    expect(receptionLine(heard())).toBe("direct, SNR −6 dB, RSSI −92 dBm");
+    expect(receptionLine(heard({ hops_away: 2 }))).toBe(
+      "2 hops, SNR −6 dB, RSSI −92 dBm, from the last radio that passed it on",
+    );
   });
 });

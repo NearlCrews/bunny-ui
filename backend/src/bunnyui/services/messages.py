@@ -199,11 +199,14 @@ class MessageService:
             authority=cancel_authority(principal),
         )
 
-    def read(self, principal: Principal, conversation_id: str, sequence: int) -> ReadPosition:
+    def read(
+        self, principal: Principal, conversation_id: str, sequence: int, reviewed: int = 0
+    ) -> ReadPosition:
         require_permissions(principal, READ)
         identifier(conversation_id)
-        _range(sequence, 0, _MAX_SEQUENCE, "invalid_read_position")
-        return self._repository.read(conversation_id, account_id(principal), sequence)
+        for position in (sequence, reviewed):
+            _range(position, 0, _MAX_SEQUENCE, "invalid_read_position")
+        return self._repository.read(conversation_id, account_id(principal), sequence, reviewed)
 
     def read_all(
         self,

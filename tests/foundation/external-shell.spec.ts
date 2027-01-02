@@ -1030,6 +1030,8 @@ test("keeps the notice while a new attempt for live updates runs", async ({
   await expect(page.getByTestId("foundation-workspace")).toHaveAttribute(
     "data-stream-state",
     "connecting",
+    // The pause before an attempt grows to half a minute.
+    { timeout: 40_000 },
   );
   await expect(notice).toContainText(stopped);
   await expect(

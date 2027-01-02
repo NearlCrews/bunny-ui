@@ -1,6 +1,6 @@
 import { getContext, setContext } from "svelte";
 import type { Message } from "../../shared/messages-api";
-import { filterChainMessages } from "./chains";
+import { findExchanges } from "./chains";
 
 const THREAD_VIEW = Symbol("messages-thread-view");
 
@@ -33,7 +33,7 @@ export function provideThreadView(): ThreadView {
     },
     visible(messages) {
       if (!activeChainId) return messages;
-      return filterChainMessages(messages, activeChainId);
+      return findExchanges(messages).get(activeChainId) ?? messages;
     },
     noteJumpFrom(replyId) {
       returnFromId = replyId;

@@ -32,6 +32,8 @@ Open **Filters and time** to change the radios or time period. These filters als
 
 ## Choose which lines to show
 
+To find your own radios again after you moved the map, open **Map legend** and select **Center on my radios**.
+
 Open **Map legend** and turn on **All known connections** to see the lines between other radios too. They cover the time period and filters you chose. Turn it off to see only the lines of your own radios, the radio you open, and reports you asked for. Until you use the switch, a map of up to 25 lines shows all of them, and a larger one shows only the near ones. **Graph legend** has the same switch, and there the limit is 500 lines. BunnyUI draws at most 5,000 lines, with yours first.
 
 Switch **Radio lines** and **MQTT lines** on or off independently. The choices apply to network links and ordinary packet paths. Radio markers and traceroute playback stay visible with both switches off. A route you opened stays on the map after its animation while you inspect it. BunnyUI remembers your choices in this browser. Select **Reset** to return to the first settings. Move your pointer over a toolbar button or focus it with the keyboard for a short description.

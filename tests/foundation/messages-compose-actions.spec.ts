@@ -59,6 +59,14 @@ test("grows composer without moving page, normalizes pasted CRLF and tabs, and t
   await composer(page).click();
   const initialEdge = await lowerEdge();
   const initialHeight = (await composer(page).boundingBox())?.height ?? 0;
+  // Two lines are there from the start, with equal space inside the frame.
+  expect(
+    await composer(page).evaluate(
+      (field) =>
+        field.clientHeight /
+        Number.parseFloat(getComputedStyle(field).lineHeight),
+    ),
+  ).toBeCloseTo(2, 1);
 
   // Paste text with CRLF, CR, and tabs, and confirm normalization + growth without moving the page.
   await composer(page).fill(
@@ -73,18 +81,16 @@ test("grows composer without moving page, normalizes pasted CRLF and tabs, and t
   await expect.poll(lowerEdge).toBe(initialEdge);
   expect(await panel.evaluate((el) => el.scrollTop)).toBe(0);
 
-  // Quiet below half limit (99 bytes), then shows remaining bytes at 100 bytes.
-  await composer(page).fill("a".repeat(99));
-  await expect(page.locator(".messages-byte-count")).toBeEmpty();
+  // What is left always stands beside Send.
+  const left = page.locator(".messages-byte-count");
+  await composer(page).fill("");
+  await expect(left).toHaveText("200 left");
   await composer(page).fill("a".repeat(140));
-  await expect(page.locator(".messages-byte-count")).toHaveText(
-    "60 bytes left",
-  );
+  await expect(left).toHaveText("60 left");
+  await expect(left).not.toHaveClass(/is-warn/);
   await composer(page).fill("a".repeat(175));
-  await expect(page.locator(".messages-byte-count")).toHaveText(
-    "25 bytes left",
-  );
-  await expect(page.locator(".messages-byte-count")).toHaveClass(/is-warn/);
+  await expect(left).toHaveText("25 left");
+  await expect(left).toHaveClass(/is-warn/);
 
   // Truncates compound ZWJ family emoji (25 bytes) as a whole grapheme cluster.
   const family = "👨‍👩‍👧‍👦";
@@ -93,7 +99,8 @@ test("grows composer without moving page, normalizes pasted CRLF and tabs, and t
 
   // Full at 200 bytes shows the plain explanation.
   await composer(page).fill("é".repeat(100));
-  await expect(page.locator(".messages-byte-count")).toHaveText(
+  await expect(left).toHaveText("0 left");
+  await expect(page.locator(".messages-composer")).toContainText(
     "Message is full. Emoji and accented letters use more bytes than plain letters.",
   );
   await expectAccessible(page);
@@ -167,6 +174,17 @@ test("inserts emoji, quick replies, and @mentions from the + popover and closes 
   await expect(popover).toHaveCount(0);
   await expect(composer(page)).toHaveValue("⛵");
   await expect(composer(page)).toBeFocused();
+
+  // The button for emoji opens that tab from any other one, and closes it.
+  const emojiBtn = button(page, "Insert emoji");
+  await moreBtn.click();
+  await popover.getByRole("tab", { name: "Mention" }).click();
+  await emojiBtn.click();
+  await expect(emojiBtn).toHaveAttribute("aria-expanded", "true");
+  await expect(moreBtn).toHaveAttribute("aria-expanded", "false");
+  await expect(popover.getByRole("button", { name: "Sailboat" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(emojiBtn).toBeFocused();
 
   // Insert a quick reply from the Quick replies tab.
   await moreBtn.click();

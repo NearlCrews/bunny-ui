@@ -6,24 +6,24 @@
   padding-block: var(--space-2);
 }
 .messages-thread-head {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+  column-gap: var(--space-3);
+  padding-block: var(--space-3) var(--space-4);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+.messages-thread-actions {
+  grid-area: 1 / 2 / span 2;
+  justify-content: end;
 }
 .messages-thread-actions,
-.messages-catchup-actions {
+.message-who-actions,
+.message-drawer-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-}
-.messages-thread-actions .button-quiet {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding-inline: var(--space-2);
 }
 @media (min-width: 48rem) {
   .messages-back-results {
@@ -31,7 +31,20 @@
   }
 }
 .messages-readers {
-  margin: 0;
+  min-block-size: 1lh;
+}
+/* On a phone, the buttons stand beside the title, and the line below has the whole width. */
+@media (max-width: 29.999rem) {
+  .messages-thread-actions {
+    grid-row: 1;
+  }
+  .messages-readers {
+    grid-column: 1 / -1;
+  }
+  .messages-wide-only {
+    position: absolute;
+    clip-path: inset(50%);
+  }
 }
 .messages-catchup {
   display: flex;
@@ -69,8 +82,15 @@
 }
 .messages-thread > * {
   flex: 0 0 auto;
+  margin-inline: var(--space-5);
+}
+.messages-thread > :is(.messages-thread-head, .messages-scroll) {
+  margin-inline: 0;
+  padding-inline: var(--space-5);
 }
 .messages-scroll {
+  /* The buttons of a message stay below those that lie over the list. */
+  isolation: isolate;
   flex: 1 1 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -78,8 +98,14 @@
   justify-items: start;
   gap: var(--space-4);
   min-block-size: 8rem;
+  padding-block: var(--space-3);
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+.messages-thread-head + .messages-scroll {
+  margin-block-start: calc(-1 * var(--space-3));
 }
 /* In a long conversation the touch scroll mark is a speck that looks like a control. */
 @media (pointer: coarse) {
@@ -88,13 +114,48 @@
   }
 }
 .messages-below {
+  position: relative;
   gap: var(--space-3);
 }
-/* On very short windows or when advanced storage controls open, let the panel content scroll. */
-@media (max-height: 31.999rem) {
+/* The buttons lie over the end of the list and take no room from it. */
+.messages-jumps {
+  position: absolute;
+  inset: auto 0 calc(100% + var(--space-5));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(min-content, 1fr);
+  gap: var(--space-2);
+  pointer-events: none;
+}
+.messages-jumps > * {
+  border-radius: var(--radius-round);
+  box-shadow: var(--shadow-raised);
+  pointer-events: auto;
+}
+.messages-replies {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.messages-newest {
+  grid-column: 3;
+  justify-self: end;
+  border-color: var(--color-border-control);
+  background: var(--color-background-raised);
+  color: var(--color-text-primary);
+}
+/* At its end, the list keeps the last message clear of these buttons. */
+.messages-scroll:has(+ .messages-below .messages-jumps > *) {
+  padding-block-end: calc(var(--size-controlTouch) + var(--space-5));
+  scroll-padding-block-end: calc(var(--size-controlTouch) + var(--space-5));
+}
+/* On a phone or a very short window, or with open storage controls, the panel content can scroll. */
+@media (max-width: 47.999rem), (max-height: 31.999rem) {
   .app-panel-content:has(.messages-page) {
     overflow-y: auto;
   }
+}
+@media (max-height: 31.999rem) {
   .messages-thread {
     block-size: auto;
   }
@@ -145,95 +206,12 @@
   font-size: var(--typography-role-caption-size);
   font-weight: 600;
 }
-.message {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: start;
-  inline-size: 100%;
-  overflow-wrap: anywhere;
-  scroll-margin-block: var(--space-4);
-}
-.message-own {
-  justify-items: end;
-}
-.message-grouped {
-  margin-block-start: calc(-1 * var(--space-2));
-}
-.message:has(.message-rx-bar, .message-rx-tray, .message-drawer)
-  + .message-grouped {
-  margin-block-start: 0;
-}
-.message-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  margin-block-end: var(--space-1);
-}
-.message-own > .message-header {
-  justify-content: flex-end;
-}
-.message-sender {
-  font-size: var(--typography-role-caption-size);
-  font-weight: 600;
-}
-.message-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-round);
-  background: var(--color-background-surface);
-  color: var(--color-text-secondary);
-  font-size: var(--typography-role-caption-size);
-  font-weight: 500;
-}
-.message-tag-selected {
-  border-color: var(--color-selection-indicator);
-  background: var(--color-selection-surface);
-  color: var(--color-text-primary);
-  font-weight: 600;
-}
-.message-bubble {
-  max-inline-size: 88%;
-  padding: var(--space-3) var(--space-4);
-  border: var(--stroke-hairline) solid transparent;
-  border-radius: var(--radius-panel);
-  background: var(--color-background-raised);
-}
-.message-own > .message-bubble {
-  background: var(--color-selection-surface);
-}
-.message-highlighted > .message-bubble {
-  outline: var(--stroke-selected) solid var(--color-selection-indicator);
-  /* The history clips what reaches past its edge. */
-  outline-offset: calc(-1 * var(--stroke-selected));
-}
-.message-quote {
-  display: -webkit-box;
-  margin-block-end: var(--space-2);
-  padding-inline-start: var(--space-3);
-  border-inline-start: 2px solid var(--color-border-control);
-  color: var(--color-text-secondary);
-  font-size: var(--typography-role-caption-size);
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-.message-text {
-  white-space: pre-wrap;
-}
 .message-verified {
   font-size: var(--typography-role-caption-size);
 }
 .message-warning {
   color: var(--color-text-danger);
   font-size: var(--typography-role-caption-size);
-}
-.message-reaction-error {
-  margin-block: var(--space-1) 0;
 }
 .message-drawer {
   display: grid;
@@ -279,19 +257,7 @@
   font-size: var(--typography-role-caption-size);
   font-weight: 600;
 }
-.message-who-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-.message-drawer-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
 @media (forced-colors: active) {
-  .message-bubble,
-  .message-tag,
   .message-drawer,
   .messages-new,
   .messages-catchup {

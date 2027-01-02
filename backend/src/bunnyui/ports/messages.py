@@ -72,7 +72,9 @@ class MessageRepository(Protocol):
         authority: CancelAuthority | None = None,
     ) -> MessageSearchPage: ...
 
-    def read(self, conversation_id: str, account: str, sequence: int) -> ReadPosition: ...
+    def read(
+        self, conversation_id: str, account: str, sequence: int, reviewed: int = 0
+    ) -> ReadPosition: ...
 
     def read_all(
         self,

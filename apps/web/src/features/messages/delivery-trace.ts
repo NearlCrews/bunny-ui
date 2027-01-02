@@ -82,13 +82,10 @@ function heardSources(
   message: MessageReaction,
   context: Pick<DeliveryViewContext, "radioName">,
 ): string[] {
-  const names: string[] = [];
-  for (const item of message.receptions) {
-    if (!isLiveRadioReception(item)) continue;
-    const name = item.source_name || context.radioName(item.source_id);
-    if (name && !names.includes(name)) names.push(name);
-  }
-  return names;
+  const names = message.receptions
+    .filter(isLiveRadioReception)
+    .map((item) => item.source_name || context.radioName(item.source_id));
+  return [...new Set(names)].filter(Boolean);
 }
 
 /** Plain explanation for an outgoing message's current delivery state. */
@@ -127,7 +124,7 @@ const isInconclusive = (code: string | null): boolean =>
 function evidenceStep(
   item: DeliveryEvidence,
   context: Pick<DeliveryViewContext, "target" | "radioName" | "gatewayName">,
-): TraceStep {
+): Omit<TraceStep, "at"> {
   const source = item.source_name || context.radioName(item.source_id);
   const gateway =
     item.gateway_name ||
@@ -136,10 +133,9 @@ function evidenceStep(
       : null);
   switch (item.kind) {
     case "broker_ack":
-      return { at: item.at, title: "Accepted by MQTT broker", detail: source };
+      return { title: "Accepted by MQTT broker", detail: source };
     case "broker_copy":
       return {
-        at: item.at,
         title: `Heard by ${gateway ?? source}`,
         detail: item.via_mqtt
           ? "Reported over MQTT."
@@ -147,33 +143,28 @@ function evidenceStep(
       };
     case "transmit_report":
       return {
-        at: item.at,
         title: `Sent by ${source}`,
         detail: "The radio reported transmitting the packet.",
       };
     case "routing_ack":
       return item.self_origin
         ? {
-            at: item.at,
             title: `Sent by ${source}`,
             detail: "The radio acknowledged handling the packet.",
           }
         : {
-            at: item.at,
             title: `Confirmed by ${context.target}`,
             detail: `Acknowledgment heard by ${source}.`,
           };
     case "routing_error":
       return isInconclusive(item.error_code)
         ? {
-            at: item.at,
             title: "Radio stopped retrying",
             detail: inconclusiveDetail(item.error_code),
             code: item.error_code ?? undefined,
             tone: "attention",
           }
         : {
-            at: item.at,
             title: "Refused by radio",
             detail: refusalDetail(item.error_code),
             code: item.error_code ?? undefined,
@@ -216,28 +207,24 @@ export function buildDeliveryTrace(
     });
   }
 
-  const timedEvents: Array<{ at: string; step: TraceStep }> = [];
-  let hasRefusalEvidence = false;
-  for (const item of delivery.evidence) {
-    const step = evidenceStep(item, context);
-    if (item.kind === "routing_error" && !isInconclusive(item.error_code))
-      hasRefusalEvidence = true;
-    timedEvents.push({ at: item.at, step });
-  }
-  for (const item of message.receptions) {
-    if (!isLiveRadioReception(item)) continue;
-    timedEvents.push({
+  const heard: TraceStep[] = [
+    ...delivery.evidence.map((item) => ({
+      at: item.at,
+      ...evidenceStep(item, context),
+    })),
+    ...message.receptions.filter(isLiveRadioReception).map((item) => ({
       at: item.received_at,
-      step: {
-        at: item.received_at,
-        title: `Heard by ${item.source_name || context.radioName(item.source_id)}`,
-        detail: receptionLine(item) || undefined,
-      },
-    });
-  }
-  timedEvents.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  for (const entry of timedEvents) steps.push(entry.step);
+      title: `Heard by ${item.source_name || context.radioName(item.source_id)}`,
+      detail: receptionLine(item) || undefined,
+    })),
+  ];
+  steps.push(
+    ...heard.sort((a, b) => Date.parse(a.at ?? "") - Date.parse(b.at ?? "")),
+  );
 
+  const refusedByRadio = delivery.evidence.some(
+    (item) => item.kind === "routing_error" && !isInconclusive(item.error_code),
+  );
   const note = deliveryNote(message, context);
   const tone = deliveryTone(delivery.state);
   if (delivery.state === "dispatched" && isSettled(delivery, context.now)) {
@@ -257,7 +244,7 @@ export function buildDeliveryTrace(
       detail: note,
       tone,
     });
-  } else if (delivery.state === "refused" && !hasRefusalEvidence) {
+  } else if (delivery.state === "refused" && !refusedByRadio) {
     steps.push({
       at: delivery.changed_at,
       title: delivery.dispatched_at

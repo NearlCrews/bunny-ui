@@ -8,7 +8,8 @@
 2. One paragraph explains the width, the color of the dots, the question mark, and the cross, or the broken lines of the graph.
 3. `Lines to show` has the switches `All known connections`, `Radio lines`, and `MQTT lines`. The last two are only on the map.
 4. A status says how many of the known lines are drawn, also when a switch hides some, what to do when there are none, and whether the server sent only a part of the reports. A screen reader hears it after a choice and not after each update.
-5. `Reset` returns every switch to its default, and `Done` closes the legend.
+5. `Center on my radios` moves the map to every own radio that has a position, not closer than zoom 12, and closes the legend. It is not there without such a radio, and not in the graph.
+6. `Reset` returns every switch to its default, and `Done` closes the legend.
 
 The legend loads at the first use. If that fails, it says so and offers `Try again`. It stays inside the window at every size, and scrolls.
 

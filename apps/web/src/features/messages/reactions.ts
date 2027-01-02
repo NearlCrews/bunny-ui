@@ -1,6 +1,6 @@
 import type { MessageReaction } from "../../shared/messages-api";
 import { byteLength } from "../../shared/text-limit";
-import { textLabel } from "./labels";
+import { deliveryFailed, textLabel } from "./labels";
 
 export const MAX_REACTION_BYTES = 16;
 
@@ -23,7 +23,8 @@ export interface ReactionGroup {
 
 const isFailedReaction = (item: MessageReaction): boolean =>
   item.outgoing &&
-  (item.delivery?.state === "refused" || item.delivery?.state === "expired");
+  item.delivery !== null &&
+  deliveryFailed(item.delivery.state);
 
 /** Group non-canceled reactions by text, separating own failed attempts. */
 export function groupReactions(
@@ -56,8 +57,7 @@ export function hasOwnReaction(
     (item) =>
       item.outgoing &&
       item.delivery?.state !== "canceled" &&
-      item.delivery?.state !== "refused" &&
-      item.delivery?.state !== "expired" &&
+      !isFailedReaction(item) &&
       item.text === emoji,
   );
 }

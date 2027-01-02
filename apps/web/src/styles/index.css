@@ -6,6 +6,7 @@
 @import "./shell/header.css";
 @import "./shell/page-layout.css";
 @import "./shell/panel.css";
+@import "./shell/panel-resize.css";
 @import "./shell/sheet.css";
 @import "./shell/keyboard.css";
 @import "./primitives/button.css";
@@ -44,6 +45,7 @@
 @import "./features/virtual-nodes/virtual-nodes.css";
 @import "./features/messages/layout.css";
 @import "./features/messages/thread.css";
+@import "./features/messages/message.css";
 @import "./features/messages/actions.css";
 @import "./features/messages/delivery.css";
 @import "./features/messages/composer.css";

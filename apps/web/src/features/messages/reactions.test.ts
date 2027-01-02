@@ -36,6 +36,7 @@ function makeReaction(id: string, changes: Partial<Message> = {}): Message {
       id: `sender-${id}`,
       name: `Radio ${id}`,
       native_id: "!00000001",
+      short_name: null,
       own: false,
     },
     outgoing: false,
@@ -52,6 +53,7 @@ function makeReaction(id: string, changes: Partial<Message> = {}): Message {
     receptions: [],
     packet_id: null,
     reply_preview: null,
+    to_you: false,
     reactions: [],
     ...changes,
   };

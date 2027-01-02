@@ -14,12 +14,12 @@
   import { conversationTitle, nodeName, textLabel } from "./labels";
   import MessageIcon from "./MessageIcon.svelte";
   import {
-    highlightSegments,
     hitConversationTitle,
     MAX_SEARCH_QUERY,
     shortConversationTitle,
     unsearchableSummary,
   } from "./search";
+  import MessageText from "./MessageText.svelte";
   import type { SearchController } from "./search-bridge.svelte";
   import type { SearchDateRange } from "./session";
 
@@ -267,7 +267,7 @@
     <div class="search-scope" role="group" aria-label="Search scope">
       <button
         type="button"
-        class={["search-scope-btn", { "is-active": search.scope === "all" }]}
+        class={["search-scope-btn", { "is-chosen": search.scope === "all" }]}
         aria-pressed={search.scope === "all"}
         onclick={() => setScope("all")}
       >
@@ -277,7 +277,7 @@
         type="button"
         class={[
           "search-scope-btn",
-          { "is-active": search.scope === "conversation" },
+          { "is-chosen": search.scope === "conversation" },
         ]}
         aria-pressed={search.scope === "conversation"}
         onclick={() => setScope("conversation")}
@@ -384,12 +384,16 @@
     <p class="search-summary" role="status">{summaryText}</p>
     <ol class="search-results">
       {#each hits as hit, index (hit.message.id)}
+        {const network = $derived(
+          conversations.find((item) => item.id === hit.conversation_id)
+            ?.network_id,
+        )}
         <li>
           <button
             type="button"
             class={[
               "search-hit",
-              { "is-selected": index === search.selectedIndex },
+              { "is-chosen": index === search.selectedIndex },
             ]}
             aria-current={index === search.selectedIndex ? "true" : undefined}
             onclick={() => searchBridge.selectHit(index)}
@@ -411,17 +415,16 @@
                   {nodeName(hit.message.reply_preview.sender)}
                 </bdi>:
                 <bdi>
-                  {hit.message.reply_preview.text ??
-                    textLabel(hit.message.reply_preview)}
+                  <MessageText
+                    text={hit.message.reply_preview.text ??
+                      textLabel(hit.message.reply_preview)}
+                    {network}
+                  />
                 </bdi>
               </span>
             {/if}
             <span class="search-hit-body" dir="auto">
-              {#each highlightSegments(hit.message.text ?? "", terms) as segment, partIndex (partIndex)}{#if segment.hit}<mark
-                    class="messages-hit"
-                  >
-                    {segment.text}
-                  </mark>{:else}{segment.text}{/if}{/each}
+              <MessageText text={hit.message.text ?? ""} {terms} {network} />
             </span>
           </button>
         </li>

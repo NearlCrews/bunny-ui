@@ -3,8 +3,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
-  padding-block-start: var(--space-2);
-  border-block-start: 1px solid var(--color-border-subtle);
   min-inline-size: 0;
 }
 .messages-blocked {
@@ -12,49 +10,26 @@
   font-size: var(--typography-role-bodySmall-size);
   font-weight: 500;
 }
-.messages-page .messages-blocked:empty,
-.messages-composer .field-hint:empty {
+.messages-composer > p:empty {
   display: none;
 }
-.messages-more-btn,
 .messages-emoji-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   min-inline-size: var(--size-controlTouch);
   min-block-size: var(--size-controlTouch);
   padding: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
   background: var(--color-background-raised);
   color: var(--color-text-primary);
-  cursor: pointer;
-  flex-shrink: 0;
-}
-.messages-more-btn {
-  border: 1px solid var(--color-border-control);
-}
-.messages-emoji-btn {
-  border: 1px solid var(--color-border-subtle);
   font-size: 1.25rem;
+  cursor: pointer;
 }
-.messages-more-btn:disabled,
 .messages-emoji-btn:disabled {
-  color: var(--color-text-disabled);
-  border-color: var(--color-border-disabled);
-  background: var(--color-background-surface);
+  opacity: 0.5;
   cursor: default;
 }
-.messages-more-btn[aria-expanded="true"] {
-  border-color: var(--color-selection-indicator);
-  background: var(--color-selection-surface);
-}
-.messages-more-btn:hover:not(:disabled),
 .messages-emoji-btn:hover:not(:disabled) {
   background: var(--color-background-hover);
-}
-.messages-more-btn[data-tip]::after {
-  inset-inline: 0 auto;
-  transform: none;
 }
 .messages-reply {
   display: grid;
@@ -113,62 +88,83 @@
   color: var(--color-attention-text);
   font-weight: 500;
 }
-.messages-composer-row {
+/* One frame holds the text and the buttons below it. What says something about the
+   field is at this frame: the focus, an error, and a full message. */
+.messages-frame {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
-  align-items: end;
-  min-inline-size: 0;
+  padding: var(--space-4) var(--space-3) var(--space-3);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-panel);
+  background: var(--color-background-inset);
 }
-.messages-input {
-  inline-size: 100%;
-  min-block-size: var(--size-controlTouch);
-  max-block-size: 10.5rem;
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--typography-role-body-size);
-  line-height: 1.4;
-  field-sizing: content;
-  resize: none;
-  overflow-y: auto;
+.messages-frame:has(.messages-input:focus-visible) {
+  outline: var(--stroke-focus) solid var(--color-focus-ring);
 }
-.messages-input.is-full {
+.messages-frame.is-full,
+.messages-frame:has(.messages-input[aria-invalid="true"]) {
   border-color: var(--color-border-danger);
 }
-.messages-send-btn {
-  min-inline-size: var(--size-controlTouch);
-  min-block-size: var(--size-controlTouch);
-  padding-inline: var(--space-3);
+.messages-frame:has(.messages-input:disabled) {
+  border-color: var(--color-border-disabled);
+}
+.messages-input {
+  box-sizing: content-box;
+  inline-size: auto;
+  min-block-size: 2lh;
+  max-block-size: 7lh;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--typography-role-body-size);
+  line-height: 1.4;
+  resize: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.messages-input:focus-visible {
+  outline: none;
+}
+.messages-input::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+.messages-composer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+.messages-composer-row > button {
+  min-inline-size: var(--size-controlDefault);
+  min-block-size: var(--size-controlDefault);
+}
+.messages-composer-row > [data-tip]:first-child::after {
+  inset-inline: 0 auto;
+}
+.messages-composer-row > .messages-send-btn {
+  padding-block: 0;
   white-space: nowrap;
 }
 .messages-send-btn[data-tip]::after {
   inset-inline: auto 0;
   transform: none;
 }
-.messages-composer-sub {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-3);
-  min-inline-size: 0;
-}
-.messages-composer-sub:not(:has(button, .messages-byte-count:not(:empty))) {
-  display: none;
-}
 .messages-radio-btn {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  min-inline-size: var(--size-controlTouch);
-  min-block-size: var(--size-controlTouch);
   padding: 0 var(--space-2);
-  margin-inline-start: calc(-1 * var(--space-2));
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-secondary);
   font-size: var(--typography-role-caption-size);
   font-weight: 500;
+  text-align: start;
   cursor: pointer;
 }
 .messages-radio-btn:hover:not(:disabled) {
@@ -180,25 +176,14 @@
   font-weight: 600;
 }
 .messages-byte-count {
-  margin-inline-start: auto;
-  font-size: var(--typography-role-caption-size);
+  margin-inline: auto var(--space-3);
   color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
   font-variant-numeric: tabular-nums;
-  text-align: end;
-}
-.messages-byte-count:empty {
-  display: none;
 }
 .messages-byte-count.is-warn {
   color: var(--color-attention-text);
   font-weight: 600;
-}
-.messages-byte-count.is-full {
-  color: var(--color-text-danger);
-  font-weight: 600;
-  text-align: start;
-  flex-basis: 100%;
-  margin-inline-start: 0;
 }
 .messages-popover {
   position: absolute;
@@ -239,8 +224,6 @@
   color: var(--color-text-primary);
 }
 .messages-pop-tab[aria-selected="true"] {
-  background: var(--color-selection-surface);
-  border-color: var(--color-selection-indicator);
   color: var(--color-text-primary);
 }
 .messages-emoji-grid {
@@ -268,7 +251,7 @@
   min-inline-size: var(--size-controlTouch);
   min-block-size: var(--size-controlTouch);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
   background: var(--color-background-raised);
   color: var(--color-text-primary);
@@ -278,10 +261,6 @@
 }
 .messages-pick-btn:hover:not(:disabled) {
   background: var(--color-background-hover);
-}
-.messages-pick-btn[aria-checked="true"] {
-  border-color: var(--color-selection-indicator);
-  background: var(--color-selection-surface);
 }
 .messages-pick-sub {
   font-size: var(--typography-role-caption-size);
@@ -295,5 +274,11 @@
   .messages-reply,
   .messages-retry-banner {
     border: 1px solid CanvasText;
+  }
+}
+/* A low window has more use for the messages. */
+@media (max-height: 31.999rem) {
+  .messages-input {
+    min-block-size: 1lh;
   }
 }

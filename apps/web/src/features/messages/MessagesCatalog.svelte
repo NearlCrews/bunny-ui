@@ -16,6 +16,7 @@
   const node = (id: string, name: string, own = false): MessageNode => ({
     id,
     name,
+    short_name: null,
     native_id: `!0000000${id.slice(-1)}`,
     own,
   });
@@ -73,6 +74,7 @@
     ],
     packet_id: 305_419_896,
     reply_preview: null,
+    to_you: false,
     reactions: [],
   };
   const rx = (
@@ -162,7 +164,12 @@
     unread: 0,
     latest_sequence: 1,
     peer_wrote_last: false,
-    unread_replies_to_own: 0,
+    replies_to_you: {
+      count: 0,
+      next_id: null,
+      next_sequence: null,
+      reviewed_sequence: 0,
+    },
   };
   let selected = $state(0);
   let draft = $state({

@@ -71,6 +71,18 @@
   --color-signal-4: #b0d0f2;
   --color-signal-5: #dcecfb;
   --color-overlay-scrim: rgb(0 0 0 / 0.56);
+  --color-radio-1-text: #8ab4e8;
+  --color-radio-1-surface: #313e4a;
+  --color-radio-2-text: #edb954;
+  --color-radio-2-surface: #453f2c;
+  --color-radio-3-text: #d7a1e0;
+  --color-radio-3-surface: #413b48;
+  --color-radio-4-text: #fb8a35;
+  --color-radio-4-surface: #483626;
+  --color-radio-5-text: #95cdbf;
+  --color-radio-5-surface: #334341;
+  --color-radio-6-text: #e7ece9;
+  --color-radio-6-surface: #444a4a;
   --shadow-raised: 0 8px 24px rgb(0 0 0 / 0.24);
   --shadow-modal: 0 16px 48px rgb(0 0 0 / 0.4);
 }

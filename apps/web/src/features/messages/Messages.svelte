@@ -27,10 +27,12 @@
   import NewConversation from "./NewConversation.svelte";
   import SearchPane from "./SearchPane.svelte";
   import StorageSettings from "./StorageSettings.svelte";
+  import PanelResize from "./PanelResize.svelte";
   import Thread from "./Thread.svelte";
   import { ensureMessageSession, type MessageSessionHolder } from "./session";
   import { createSearchBridge } from "./search-bridge.svelte";
   import { conversationTitle, nodeName } from "./labels";
+  import { namesByNetwork, provideNames } from "./mentions";
   import {
     applyMarkAllRead,
     MAX_UNREAD,
@@ -78,12 +80,16 @@
   let markedAll = false;
   let loadingMore = $state(false);
   let deletedRevision = $state(0);
+  /** Who can read the open conversation. */
+  let readers = $state("");
   const canRead = $derived(permissions.includes("messages:read"));
   const canSend = $derived(permissions.includes("messages:send"));
   const isAdmin = $derived(permissions.includes("admin"));
   const selected = $derived(
     list?.conversations.find((item) => item.id === conversationId),
   );
+  const names = $derived(namesByNetwork(snapshot, list?.conversations ?? []));
+  provideNames((networkId = "") => names.get(networkId));
   const title = $derived(
     selected ? conversationTitle(selected) : "Conversation",
   );
@@ -102,7 +108,7 @@
     );
     if (!unread.length) return null;
     const forYou = unread.find(
-      (item) => item.peer_wrote_last || item.unread_replies_to_own > 0,
+      (item) => item.peer_wrote_last || item.replies_to_you.count > 0,
     );
     if (forYou) return forYou;
     const currentIndex = items.findIndex((item) => item.id === conversationId);
@@ -235,7 +241,7 @@
   }
 
   async function markAllRead(): Promise<void> {
-    if (!canRead || !list || list.unread_total === 0 || markingAll) return;
+    if (!canRead || !list || markingAll) return;
     markingAll = true;
     error = "";
     listStatus = "";
@@ -247,8 +253,9 @@
       onunread?.(list.unread_total);
       markedAll = true;
       (
-        document.querySelector<HTMLElement>('[data-filter="all"]') ??
-        elementById("page-heading")()
+        document.querySelector<HTMLElement>(
+          "[data-filter][aria-pressed=true]",
+        ) ?? elementById("page-heading")()
       )?.focus();
       refresh.requestPriority("all");
     } catch (failure) {
@@ -334,23 +341,16 @@
           {:else}
             <h2 class="messages-pane-title">Messages</h2>
           {/if}
-          <div class="messages-list-actions">
-            <Button
-              id="messages-search-open"
-              variant="quiet"
-              onclick={() => searchBridge.openAll()}
-            >
-              Search
-            </Button>
-            <Button
-              variant="quiet"
-              pending={markingAll}
-              disabled={!list || list.unread_total === 0}
-              onclick={() => void markAllRead()}
-            >
-              Mark all read
-            </Button>
-          </div>
+          <button
+            id="messages-search-open"
+            type="button"
+            class="messages-icon-btn"
+            aria-label="Search"
+            data-tip="Search"
+            onclick={() => searchBridge.openAll()}
+          >
+            <MessageIcon name="search" />
+          </button>
         </div>
         {#if listStatus}<p class="action-status" role="status">
             {listStatus}
@@ -373,10 +373,12 @@
               subHeading={conversationId !== null}
               hasMore={Boolean(list.next_before)}
               {loadingMore}
+              marking={markingAll}
               {networkName}
               drafted={(id) => Boolean(messageState.drafts[id]?.text.trim())}
               {onnavigate}
               onloadmore={() => void loadMore()}
+              onmarkall={() => void markAllRead()}
             />
           {:else}
             <div class="empty-state">
@@ -434,6 +436,7 @@
           <h1 id="page-heading" class="messages-title" tabindex="-1">
             <bdi>{title}</bdi>
           </h1>
+          <p class="metadata messages-readers">{readers}</p>
           <div class="messages-thread-actions">
             {#if searchBridge.openedFromSearch}
               <!-- On a wide screen the open results are beside the conversation. -->
@@ -448,16 +451,18 @@
                 </Button>
               </span>
             {/if}
-            <Button variant="quiet" onclick={() => searchBridge.openInThread()}>
-              <MessageIcon name="search" size="small" />
-              Search this conversation
-            </Button>
+            <button
+              type="button"
+              class="messages-icon-btn is-filled"
+              aria-label="Search this conversation"
+              data-tip="Search this conversation"
+              onclick={() => searchBridge.openInThread()}
+            >
+              <MessageIcon name="search" />
+            </button>
             {#if nextUnread}
-              <Button
-                variant="secondary"
-                onclick={() => onvisit(`/messages/${nextUnread.id}`)}
-              >
-                Next unread
+              <Button onclick={() => onvisit(`/messages/${nextUnread.id}`)}>
+                Next<span class="messages-wide-only">&nbsp;unread</span>
               </Button>
             {/if}
           </div>
@@ -479,6 +484,7 @@
                     .join(" and ") || "every radio that has this channel"
                 }.`
               : ""}
+            bind:readers
             {searchBridge}
             scrollTops={messageState.scrollTops}
             bind:drafts={messageState.drafts}
@@ -503,4 +509,5 @@
       </section>
     {/if}
   </div>
+  <PanelResize />
 {/if}

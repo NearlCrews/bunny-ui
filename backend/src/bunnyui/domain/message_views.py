@@ -111,6 +111,8 @@ class MessageNode:
     native_id: str
     # Absent until a node record or a packet names the node.
     name: str | None
+    # The newest of its own short names, which a radio can show in up to four letters or a sign.
+    short_name: str | None
     # A radio that BunnyUI is configured to use.
     own: bool
 
@@ -142,6 +144,19 @@ class MessageRetention:
 
 
 @dataclass(frozen=True)
+class RepliesToYou:
+    """Received messages that answer an own message or mention an own radio, and wait for review."""
+
+    # Up to `MAX_UNREAD`.
+    count: int
+    # The oldest of them.
+    next_id: str | None
+    next_sequence: int | None
+    # Everything up to here was reviewed. Of two answers, the one with the higher number is newer.
+    reviewed_sequence: int
+
+
+@dataclass(frozen=True)
 class Conversation:
     id: str
     network_id: str
@@ -162,7 +177,7 @@ class Conversation:
     # Highest sequence of a non-tapback message in this conversation, or 0 when empty.
     latest_sequence: int
     peer_wrote_last: bool
-    unread_replies_to_own: int
+    replies_to_you: RepliesToYou
 
 
 @dataclass(frozen=True)
@@ -269,6 +284,8 @@ class Message:
     answers_packet: bool
     reply_to: str | None
     reply_preview: ReplyPreview | None
+    # It answers an own message or mentions an own radio, as in `RepliesToYou`.
+    to_you: bool
     tapback: bool
     verified: bool
     conflicting: bool
@@ -317,6 +334,7 @@ class MessageSenders:
 class ReadPosition:
     conversation_id: str
     sequence: int
+    replies_to_you: RepliesToYou
 
 
 @dataclass(frozen=True)

@@ -2678,6 +2678,9 @@
             "title": "Read Sequence",
             "type": "integer"
           },
+          "replies_to_you": {
+            "$ref": "#/components/schemas/RepliesToYou"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -2688,10 +2691,6 @@
           },
           "unread": {
             "title": "Unread",
-            "type": "integer"
-          },
-          "unread_replies_to_own": {
-            "title": "Unread Replies To Own",
             "type": "integer"
           }
         },
@@ -2710,7 +2709,7 @@
           "read_sequence",
           "latest_sequence",
           "peer_wrote_last",
-          "unread_replies_to_own"
+          "replies_to_you"
         ],
         "title": "Conversation",
         "type": "object"
@@ -5711,6 +5710,10 @@
           "text_state": {
             "$ref": "#/components/schemas/TextState"
           },
+          "to_you": {
+            "title": "To You",
+            "type": "boolean"
+          },
           "verified": {
             "title": "Verified",
             "type": "boolean"
@@ -5729,6 +5732,7 @@
           "answers_packet",
           "reply_to",
           "reply_preview",
+          "to_you",
           "tapback",
           "verified",
           "conflicting",
@@ -5892,12 +5896,24 @@
           "own": {
             "title": "Own",
             "type": "boolean"
+          },
+          "short_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short Name"
           }
         },
         "required": [
           "id",
           "native_id",
           "name",
+          "short_name",
           "own"
         ],
         "title": "MessageNode",
@@ -9875,6 +9891,13 @@
       "ReadInput": {
         "additionalProperties": false,
         "properties": {
+          "reviewed_sequence": {
+            "default": 0,
+            "exclusiveMaximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Reviewed Sequence",
+            "type": "integer"
+          },
           "sequence": {
             "exclusiveMaximum": 9.223372036854776e+18,
             "minimum": 0.0,
@@ -9894,6 +9917,9 @@
             "title": "Conversation Id",
             "type": "string"
           },
+          "replies_to_you": {
+            "$ref": "#/components/schemas/RepliesToYou"
+          },
           "sequence": {
             "title": "Sequence",
             "type": "integer"
@@ -9901,7 +9927,8 @@
         },
         "required": [
           "conversation_id",
-          "sequence"
+          "sequence",
+          "replies_to_you"
         ],
         "title": "ReadPosition",
         "type": "object"
@@ -10074,6 +10101,49 @@
           "revision"
         ],
         "title": "ReplacedInput",
+        "type": "object"
+      },
+      "RepliesToYou": {
+        "description": "Received messages that answer an own message or mention an own radio, and wait for review.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "next_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Id"
+          },
+          "next_sequence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Sequence"
+          },
+          "reviewed_sequence": {
+            "title": "Reviewed Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "next_id",
+          "next_sequence",
+          "reviewed_sequence"
+        ],
+        "title": "RepliesToYou",
         "type": "object"
       },
       "ReplyAction-Input": {

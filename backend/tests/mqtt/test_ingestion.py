@@ -619,7 +619,11 @@ def test_mqtt_downlink_unknown_hops_and_implicit_zero_never_create_local_rf_evid
         repository,
         delivery("unknown-hop", replace(data, packet_id=43, hop_start=0, hop_limit=0)),
     )
-    apply(database, repository, delivery("zero", replace(data, packet_id=44, snr_db=0)))
+    apply(
+        database,
+        repository,
+        delivery("zero", replace(data, packet_id=44, snr_db=0, rssi_dbm=None)),
+    )
     result = read(database)
     assert len(result.links) == 1 and result.links[0].evidence == "gateway_reported_reception"
     assert result.links[0].snr_db is None

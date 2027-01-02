@@ -198,7 +198,8 @@ def decode_packet(
             hop_start=packet.hop_start,
             hop_limit=packet.hop_limit,
             rssi_dbm=float(packet.rx_rssi) if packet.HasField("rx_rssi") else None,
-            snr_db=packet.rx_snr,
+            # A 0 counts only beside a signal strength. Without one, nothing was measured.
+            snr_db=packet.rx_snr if packet.rx_snr or packet.HasField("rx_rssi") else None,
             fingerprint=hashlib.sha256(fingerprint_bytes).hexdigest(),
             fingerprint_kind=fingerprint_kind,
             ciphertext=(

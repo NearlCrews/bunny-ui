@@ -1,7 +1,7 @@
 [
   {"name": "Primary text", "foreground": "text.primary", "backgrounds": ["background.canvas", "background.surface", "background.raised", "background.hover", "background.active", "background.inset", "selection.surface", "notice.surface", "marker.backplate"], "minimum": 4.5},
   {"name": "Secondary text", "foreground": "text.secondary", "backgrounds": ["background.canvas", "background.surface", "background.raised", "background.hover", "background.active", "background.inset", "selection.surface", "notice.surface"], "minimum": 4.5},
-  {"name": "Link", "foreground": "text.link", "backgrounds": ["background.canvas", "background.surface", "background.raised", "background.hover", "background.inset", "notice.surface"], "minimum": 4.5},
+  {"name": "Link", "foreground": "text.link", "backgrounds": ["background.canvas", "background.surface", "background.raised", "background.hover", "background.inset", "notice.surface", "selection.surface"], "minimum": 4.5},
   {"name": "Danger text", "foreground": "text.danger", "backgrounds": ["background.canvas", "background.surface", "background.raised", "danger.surface"], "minimum": 4.5},
   {"name": "Attention text", "foreground": "attention.text", "backgrounds": ["background.canvas", "background.surface", "background.raised", "attention.surface"], "minimum": 4.5},
   {"name": "Label on a main action", "foreground": "action.text", "backgrounds": ["action.fill", "action.hover", "action.active"], "minimum": 4.5},
@@ -34,5 +34,11 @@
   {"name": "Signal step 2", "foreground": "signal.2", "backgrounds": ["map.land", "map.green", "map.water"], "minimum": 3},
   {"name": "Signal step 3", "foreground": "signal.3", "backgrounds": ["map.land", "map.green", "map.water"], "minimum": 3},
   {"name": "Signal step 4", "foreground": "signal.4", "backgrounds": ["map.land", "map.green", "map.water"], "minimum": 3},
-  {"name": "Signal step 5", "foreground": "signal.5", "backgrounds": ["map.land", "map.green", "map.water"], "minimum": 3}
+  {"name": "Signal step 5", "foreground": "signal.5", "backgrounds": ["map.land", "map.green", "map.water"], "minimum": 3},
+  {"name": "Letters in circle 1 of a radio", "foreground": "radio.1.text", "backgrounds": ["radio.1.surface"], "minimum": 4.5},
+  {"name": "Letters in circle 2 of a radio", "foreground": "radio.2.text", "backgrounds": ["radio.2.surface"], "minimum": 4.5},
+  {"name": "Letters in circle 3 of a radio", "foreground": "radio.3.text", "backgrounds": ["radio.3.surface"], "minimum": 4.5},
+  {"name": "Letters in circle 4 of a radio", "foreground": "radio.4.text", "backgrounds": ["radio.4.surface"], "minimum": 4.5},
+  {"name": "Letters in circle 5 of a radio", "foreground": "radio.5.text", "backgrounds": ["radio.5.surface"], "minimum": 4.5},
+  {"name": "Letters in circle 6 of a radio", "foreground": "radio.6.text", "backgrounds": ["radio.6.surface"], "minimum": 4.5}
 ]

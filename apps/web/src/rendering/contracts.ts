@@ -134,6 +134,8 @@ export interface Renderer {
   zoom(direction: 1 | -1): void;
   pan(horizontal: number, vertical: number): void;
   reset(): void;
+  /** Frames every own radio that has a position. */
+  frameOwn?(): void;
   /** How many pixels at each edge the panel covers. A graph lies beside the panel. */
   cover?(edges: Edges): void;
   /** Radios within this many pixels become one group. */

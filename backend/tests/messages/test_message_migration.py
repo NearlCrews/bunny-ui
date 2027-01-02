@@ -9,6 +9,7 @@ from bunnyui.storage.message_paging import list_conversations
 from bunnyui.storage.message_tables import (
     TABLE_NAMES,
     ConversationRow,
+    MessageReadRow,
     MessageRow,
     MessageTextRow,
 )
@@ -30,7 +31,7 @@ from backend.tests.messages.support import (
     texts,
 )
 from backend.tests.messages.support import api as api
-from backend.tests.rules.bench import NETWORK, RADIO_A, RADIO_B, RADIO_NODES, RuleBench
+from backend.tests.rules.bench import BROKER, NETWORK, RADIO_A, RADIO_B, RADIO_NODES, RuleBench
 from backend.tests.rules.bench import bench as bench
 
 pytestmark = pytest.mark.integration
@@ -307,3 +308,32 @@ def test_upgrade_34_enables_only_unchosen_channels_and_keeps_existing_text(
     assert texts(bench) == [None]
     hear(bench, packet_id=9903, body="New channel text")
     assert texts(bench) == [None, "New channel text"]
+
+
+def test_upgrade_37_starts_the_review_of_replies_at_the_newest_message(bench: RuleBench) -> None:
+    own, quiet = RADIO_NODES[RADIO_A], ConversationKey.for_channel(NETWORK, "Fictional pier")
+    for key in (KEY, quiet):
+        store_channel(bench, key=key)
+        hear(bench, BROKER, sender=own, channel=key.channel, packet_id=9910, body="Mine")
+        hear(bench, channel=key.channel, packet_id=9911, body="Old answer", reply_to=9910)
+    first = messages(bench)[0]
+    read = {"account_id": "credential:one", "sequence": first.sequence}
+    bench.edit(lambda session: session.add(MessageReadRow(conversation_id=CHANNEL_ID, **read)))
+    downgrade(bench.database, "20270101_36")
+    migrate(bench.database)
+    assert bench.database.schema_ready()
+
+    def found(account: str) -> dict[str | None, tuple[int, int]]:
+        with bench.session() as session:
+            listed = list_conversations(session, account, bench.clock.now - TEXT_LIFETIME)
+        return {
+            item.channel: (item.unread, item.replies_to_you.count) for item in listed.conversations
+        }
+
+    # Nobody opened the quiet channel. Its old answers are still unread, and no news.
+    assert found("owner") == {KEY.channel: (1, 0), quiet.channel: (1, 0)}
+    assert found("credential:one") == {KEY.channel: (1, 0), quiet.channel: (1, 0)}
+    hear(bench, channel=quiet.channel, packet_id=9912, body="New answer", reply_to=9910)
+    assert found("owner") == {KEY.channel: (1, 0), quiet.channel: (2, 1)}
+    # An account that comes later starts with everything that is saved, as for unread messages.
+    assert found("credential:two") == {KEY.channel: (1, 1), quiet.channel: (2, 2)}

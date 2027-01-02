@@ -9,6 +9,8 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from bunnyui.domain.ingestion import NodeClaim
+from bunnyui.domain.message_views import MAX_UNREAD
 from bunnyui.domain.messages import ConversationKey, TextState
 from bunnyui.runtime.message_worker import MessageWorker
 from bunnyui.storage import message_views
@@ -755,7 +757,7 @@ def test_empty_conversations_sort_after_active_and_list_paginates_without_gaps(a
     assert set(seen_names[3:]) == {"QuietA", "QuietB"}
 
 
-def test_catch_up_flags_report_peer_wrote_last_and_unread_replies_to_own_accurately(
+def test_catch_up_flags_report_peer_wrote_last_and_replies_to_you_accurately(
     api: Api,
 ) -> None:
     own = RADIO_NODES[RADIO_A]
@@ -783,7 +785,7 @@ def test_catch_up_flags_report_peer_wrote_last_and_unread_replies_to_own_accurat
     direct = api.conversation(DIRECT_ID)
     direct_rows = [r for r in messages(api.bench, direct_key()) if not r.tapback]
     assert direct["peer_wrote_last"] is True
-    assert direct["unread_replies_to_own"] == 1
+    assert direct["replies_to_you"]["count"] == 1
     assert direct["latest_sequence"] == direct_rows[-1].sequence
 
     # Own reply clears peer_wrote_last while unread peer message remains.
@@ -791,16 +793,27 @@ def test_catch_up_flags_report_peer_wrote_last_and_unread_replies_to_own_accurat
     hear(api.bench, BROKER, sender=own, direct_to=SENDER, packet_id=9933, body="Own follow-up")
     assert api.conversation(DIRECT_ID)["peer_wrote_last"] is False
 
-    # Marking read clears unread_replies_to_own.
-    assert (
-        api.call(
-            "PUT",
-            f"/conversations/{DIRECT_ID}/read",
-            {"sequence": api.conversation(DIRECT_ID)["latest_sequence"]},
-        ).status_code
-        == 200
-    )
-    assert api.conversation(DIRECT_ID)["unread_replies_to_own"] == 0
+    # Reading alone leaves the reply for review.
+    path, last = f"/conversations/{DIRECT_ID}/read", direct_rows[-1].sequence
+    read = api.call("PUT", path, {"sequence": last}).json()
+    reply = direct_rows[1]
+    expected = {
+        "count": 1,
+        "next_id": reply.id,
+        "next_sequence": reply.sequence,
+        "reviewed_sequence": 0,
+    }
+    assert read == {"conversation_id": DIRECT_ID, "sequence": last, "replies_to_you": expected}
+    direct = api.conversation(DIRECT_ID)
+    assert (direct["unread"], direct["replies_to_you"]) == (0, expected)
+    reviewed = api.call("PUT", path, {"sequence": 0, "reviewed_sequence": last}).json()
+    assert reviewed["sequence"] == last
+    assert reviewed["replies_to_you"] == {
+        "count": 0,
+        "next_id": None,
+        "next_sequence": None,
+        "reviewed_sequence": last,
+    }
 
     # Channel conversation: peer replies to own (counts) and peer replies to peer (does not count).
     store_channel(api.bench)
@@ -811,7 +824,148 @@ def test_catch_up_flags_report_peer_wrote_last_and_unread_replies_to_own_accurat
     hear(api.bench, sender=SENDER + 1, packet_id=9942, body="Reply to peer", reply_to=9941)
     ch = api.conversation(CHANNEL_ID)
     assert ch["peer_wrote_last"] is False
-    assert ch["unread_replies_to_own"] == 1
+    assert ch["replies_to_you"]["count"] == 1
+
+
+def test_replies_to_you_are_reviewed_from_the_oldest_by_each_account(api: Api) -> None:
+    own, other = RADIO_NODES[RADIO_A], api.credential("messages:read")
+    store_channel(api.bench)
+    path = f"/conversations/{CHANNEL_ID}/read"
+
+    def waiting(headers: dict[str, str] | None = None) -> tuple[int, str | None]:
+        found = api.conversation(CHANNEL_ID, headers)["replies_to_you"]
+        return found["count"], found["next_id"]
+
+    hear(api.bench, BROKER, sender=own, packet_id=9950, body="Who can hear this?")
+    for index in range(3):
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9951 + index, body=f"Answer {index}", reply_to=9950)
+    # A message that took a long way has an old time. Its place in the order is the newest one.
+    hear(
+        api.bench,
+        packet_id=9954,
+        body="Late answer",
+        reply_to=9950,
+        received_at=api.bench.clock.now - timedelta(seconds=25),
+    )
+    answers = sorted(messages(api.bench), key=lambda row: row.sequence)[1:]
+    assert [row.packet_id for row in answers] == [9951, 9952, 9953, 9954]
+    assert waiting() == waiting(other) == (4, answers[0].id)
+
+    for left, answer in ((3, answers[1]), (2, answers[2])):
+        place = api.conversation(CHANNEL_ID)["replies_to_you"]["next_sequence"]
+        api.call("PUT", path, {"sequence": 0, "reviewed_sequence": place})
+        assert waiting() == (left, answer.id)
+    # A device that is behind takes nothing back, and the other account has its own position.
+    api.call("PUT", path, {"sequence": 0, "reviewed_sequence": answers[0].sequence})
+    assert waiting() == (2, answers[2].id)
+    assert waiting(other) == (4, answers[0].id)
+
+    # Nobody can read a deleted answer, so it does not wait either.
+    assert api.call("DELETE", f"/messages/{answers[2].id}/text").status_code == 204
+    assert waiting() == (1, answers[3].id)
+
+    # Everything can be read while a reply still waits.
+    api.call("PUT", path, {"sequence": answers[3].sequence})
+    assert api.conversation(CHANNEL_ID)["unread"] == 0 and waiting() == (1, answers[3].id)
+    assert api.call("PUT", "/conversations/read", {}).json()["updated"] == 1
+    assert waiting() == (0, None)
+
+
+def test_a_mention_of_an_own_radio_counts_as_a_reply_to_you(api: Api) -> None:
+    own = RADIO_NODES[RADIO_A]
+    store_channel(api.bench)
+    api.bench.introduce(own)
+    hear(api.bench, BROKER, sender=own, packet_id=9960, body="First")
+    name = f"Node {own:x}"
+    bodies = {
+        f"@{node(own)} can you hear me?": True,
+        f"Hello {name.upper()}, good morning": True,
+        f"{name}: yes": True,
+        f"{name}s are many": False,
+        f"x{node(own)}0": False,
+        f"Hello {node(SENDER)}": False,
+    }
+    for index, (body, counts) in enumerate(bodies.items()):
+        before = api.conversation(CHANNEL_ID)["replies_to_you"]["count"]
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9961 + index, body=body)
+        after = api.conversation(CHANNEL_ID)["replies_to_you"]["count"]
+        assert after - before == counts, body
+        newest = api.get(f"/conversations/{CHANNEL_ID}/messages")["messages"][0]
+        assert (newest["text"], newest["to_you"]) == (body, counts)
+
+
+def test_the_search_for_replies_reads_only_the_newest_messages(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    own = RADIO_NODES[RADIO_A]
+    store_channel(api.bench)
+    api.bench.introduce(own)
+    hear(api.bench, packet_id=9970, body=f"@{node(own)} first")
+    for index in range(3):
+        api.bench.clock.advance(10)
+        hear(api.bench, packet_id=9971 + index, body="Fictional report")
+
+    def counted() -> int:
+        return int(api.conversation(CHANNEL_ID)["replies_to_you"]["count"])
+
+    monkeypatch.setattr(message_views, "REPLY_SCAN", 4)
+    assert counted() == 1
+    monkeypatch.setattr(message_views, "REPLY_SCAN", 3)
+    assert counted() == 0
+
+
+def test_a_zero_signal_counts_only_beside_a_signal_strength(api: Api) -> None:
+    store_channel(api.bench)
+    for index, strength in enumerate((-90.0, None)):
+        api.bench.clock.advance(10)
+        hear(
+            api.bench,
+            packet_id=9980 + index,
+            snr_db=0.0,
+            rssi_dbm=strength,
+            notes=("snr_presence_implicit",),
+        )
+    missing, measured = api.get(f"/conversations/{CHANNEL_ID}/messages")["messages"]
+    assert [item["snr_db"] for item in measured["receptions"]] == [0]
+    assert [item["snr_db"] for item in missing["receptions"]] == [None]
+
+
+def test_a_sender_has_the_newest_of_its_short_names(api: Api) -> None:
+    store_channel(api.bench)
+    hear(api.bench, body="Hello")
+    for short_name in ("ZED", "ABLE"):
+        api.bench.clock.advance(10)
+        api.bench.observe(
+            sender=SENDER,
+            text=None,
+            port=4,
+            packet_type="nodeinfo",
+            node_claim=NodeClaim(SENDER, "Fictional node", short_name),
+        )
+        api.bench.project()
+        sender = api.get(f"/conversations/{CHANNEL_ID}/messages")["messages"][0]["sender"]
+        assert (sender["name"], sender["short_name"]) == ("Fictional node", short_name)
+
+
+def test_replies_count_without_stored_text_and_between_other_people_they_do_not(api: Api) -> None:
+    own = RADIO_NODES[RADIO_A]
+    store_channel(api.bench, enabled=False)
+    hear(api.bench, BROKER, sender=own, packet_id=9970, body="Mine")
+    hear(api.bench, packet_id=9971, body="Theirs")
+    hear(api.bench, packet_id=9972, body="To me", reply_to=9970)
+    # More answers between other people than the limit do not hide the one to this person.
+    for index in range(MAX_UNREAD + 1):
+        hear(api.bench, packet_id=10_000 + index, body="To them", reply_to=9971, project=False)
+    api.bench.project()
+    hear(api.bench, packet_id=9973, body="To me again", reply_to=9970)
+    assert api.conversation(CHANNEL_ID)["unread"] == 0
+    first = next(row for row in messages(api.bench) if row.packet_id == 9972)
+    found = api.conversation(CHANNEL_ID)["replies_to_you"]
+    assert (found["count"], found["next_id"]) == (2, first.id)
+    newest, other = api.get(f"/conversations/{CHANNEL_ID}/messages")["messages"][:2]
+    assert (newest["packet_id"], newest["to_you"], other["to_you"]) == (9973, True, False)
 
 
 def test_unread_total_counts_beyond_page_limit_and_excludes_tapbacks(api: Api) -> None:

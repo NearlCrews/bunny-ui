@@ -128,10 +128,10 @@ test("jumps from an unloaded reply quote via around, keeps position across live 
   );
   await expect(unreceivedMsg.locator(".reply-quote-btn")).toHaveCount(0);
 
-  // Unloaded parent renders interactive Load and jump button.
+  // The quote of a parent that is not loaded yet leads to it as well.
   const replyMsg = page.locator("#msg-message-150");
   const quoteBtn = replyMsg.locator(".reply-quote-btn");
-  await expect(quoteBtn).toContainText("Load and jump");
+  await expect(quoteBtn).toBeEnabled();
   await expect(quoteBtn).toContainText(
     "Footbridge planks at Maple Creek looked loose",
   );
@@ -177,7 +177,85 @@ test("jumps from an unloaded reply quote via around, keeps position across live 
   ).toHaveCount(0);
 });
 
-test("filters a busy channel to one reply chain via Reply chains menu or Follow chip and returns to All", async ({
+test("shows the name of a mentioned radio everywhere, and keeps the ID in what it copies, sends, and finds", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const copied: string[] = [];
+    Object.assign(window, { copied });
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text: string) => void copied.push(text) },
+      configurable: true,
+    });
+  });
+  const { service } = await setupService(page);
+  const text = "@!AAAA0002 can you ask @!cccc0009 to call @!aaaa0001?";
+  const shown =
+    "@Fictional Valley can you ask @!cccc0009 to call @Fictional Ridge?";
+  service.messages[CHANNEL] = [
+    message(1, { text }),
+    message(2, {
+      sender: valley,
+      answers_packet: true,
+      reply_to: "message-1",
+      text: "I can.",
+    }),
+  ];
+  service.update(CHANNEL, {
+    nodes: [valley],
+    unread: 0,
+    read_sequence: 2,
+    latest: {
+      sender: ridge,
+      outgoing: false,
+      origin: "radio",
+      text,
+      text_state: "stored",
+    },
+  });
+  await openChannel(page);
+
+  const first = page.locator("#msg-message-1");
+  await expect(first.locator(".message-text")).toHaveText(shown);
+  await expect(first.locator(".messages-mention")).toHaveText([
+    "@Fictional Valley",
+    "@Fictional Ridge",
+  ]);
+  await expect(
+    page.getByRole("link", { name: /Fictional trail/ }),
+  ).toContainText(`Fictional Ridge: ${shown}`);
+  await expect(page.locator("#msg-message-2 .reply-quote-btn")).toContainText(
+    shown,
+  );
+
+  await first.hover();
+  await first.getByRole("button", { name: "Copy", exact: true }).click();
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { copied: string[] }).copied,
+    ),
+  ).toEqual([text]);
+  await first.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(page.locator(".messages-reply")).toContainText(shown);
+  await page.getByRole("button", { name: "Remove reply" }).click();
+
+  // The opening words are those of the name and not of the ID.
+  await first.getByRole("button", { name: "1 reply" }).click();
+  await expect(page.locator(".chain-banner-title")).toContainText(
+    "Fictional Ridge: @Fictional Valley can… (2 messages)",
+  );
+  await page.getByRole("button", { name: "Show all" }).click();
+
+  // The server looks at the stored text, so a match in the ID marks the whole name.
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("searchbox").fill("aaaa0001");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".search-results mark.messages-hit")).toHaveText(
+    "@Fictional Ridge",
+  );
+});
+
+test("shows one exchange from the answered message, and returns with Show all or Escape", async ({
   page,
 }) => {
   await stopLiveUpdates(page);
@@ -224,44 +302,47 @@ test("filters a busy channel to one reply chain via Reply chains menu or Follow 
 
   await openChannel(page);
 
-  const chainsToggle = page.getByRole("button", { name: "Reply chains (2)" });
-  await expect(chainsToggle).toBeVisible();
-  await chainsToggle.click();
-
-  const menu = page.locator(".chain-menu");
-  await expect(menu).toContainText("Fictional Ridge: North ridge repeater…");
-  await expect(menu).toContainText("Fictional Valley: Footbridge planks at…");
-  await expect(menu).toContainText("Linked by single Meshtastic reply IDs.");
-  await expect(menu).toContainText("Showing chains in loaded messages.");
-
-  // Escape closes menu and restores focus to Reply chains toggle.
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await expect(chainsToggle).toBeFocused();
-
-  // Follow chip on chain root filters the visible messages.
-  const followChip = page
+  // Only an answered message that is loaded offers its exchange.
+  await expect(page.locator(".chain-link-btn")).toHaveCount(1);
+  const replies = page
     .locator("#msg-message-51")
-    .getByRole("button", { name: "Follow 2 replies" });
-  await expect(followChip).toBeVisible();
-  await followChip.click();
+    .getByRole("button", { name: "2 replies" });
+  await replies.click();
 
-  await expect(page.locator(".chain-banner")).toContainText(
-    "Linked by single Meshtastic reply IDs. Full channel order is unchanged.",
+  const banner = page.locator(".chain-banner");
+  await expect(banner).toContainText(
+    "Fictional Ridge: North ridge repeater… (3 messages)",
   );
-  await expect(page.locator("#msg-message-51")).toBeVisible();
-  await expect(page.locator("#msg-message-52")).toBeVisible();
-  await expect(page.locator("#msg-message-54")).toBeVisible();
-  await expect(page.locator("#msg-message-53")).toHaveCount(0);
-  await expect(page.locator("#msg-message-55")).toHaveCount(0);
+  await expect(banner).toContainText("Only loaded messages are shown.");
+  for (const shown of [51, 52, 54])
+    await expect(page.locator(`#msg-message-${shown}`)).toBeVisible();
+  for (const hidden of [53, 55])
+    await expect(page.locator(`#msg-message-${hidden}`)).toHaveCount(0);
 
   const showAll = page.getByRole("button", { name: "Show all", exact: true });
   await expect(showAll).toBeFocused();
   await showAll.click();
-
   await expect(page.locator("#msg-message-53")).toBeVisible();
   await expect(page.locator("#msg-message-55")).toBeVisible();
-  await expect(chainsToggle).toBeFocused();
+  await expect(replies).toBeFocused();
+  await expect(replies).toBeInViewport();
+
+  // An open menu takes the first Escape, and the exchange the next one.
+  await page.keyboard.press("Enter");
+  await expect(showAll).toBeFocused();
+  const more = page.getByRole("button", {
+    name: "Insert emoji, quick reply, or mention",
+  });
+  await more.click();
+  await page.keyboard.press("Escape");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(banner).toBeVisible();
+  // The tip of a button under the pointer takes Escape as well.
+  await page.mouse.move(0, 0);
+  await showAll.focus();
+  await page.keyboard.press("Escape");
+  await expect(banner).toHaveCount(0);
+  await expect(replies).toBeFocused();
 });
 
 test("searches via POST body privately, filters, pages, highlights safely, and steps Prev and Next across two conversations including own messages", async ({
@@ -397,7 +478,7 @@ test("searches via POST body privately, filters, pages, highlights safely, and s
   expect(search.requests.at(-1)?.body.until).toBeNull();
 
   await page.getByLabel("Date", { exact: true }).selectOption("1d");
-  const todayReq = search.requests.at(-1)?.body;
+  const since = () => search.requests.at(-1)?.body.since;
   const expectedMidnight = await page.evaluate(() => {
     const now = new Date();
     return new Date(
@@ -406,11 +487,12 @@ test("searches via POST body privately, filters, pages, highlights safely, and s
       now.getDate(),
     ).toISOString();
   });
-  expect(todayReq?.since).toBe(expectedMidnight);
-  expect(todayReq?.until).toBeTruthy();
+  await expect.poll(since).toBe(expectedMidnight);
+  expect(search.requests.at(-1)?.body.until).toBeTruthy();
 
   await page.getByLabel("Date", { exact: true }).selectOption("7d");
-  expect(search.requests.at(-1)?.body.since).toBeTruthy();
+  await expect.poll(since).not.toBe(expectedMidnight);
+  expect(since()).toBeTruthy();
   await page.getByLabel("Date", { exact: true }).selectOption("30d");
 
   // Narrow by Conversation filter.
@@ -485,7 +567,7 @@ test("searches via POST body privately, filters, pages, highlights safely, and s
   ).toHaveAttribute("aria-pressed", "true");
 });
 
-test("keeps hidden messages unread while a reply chain is focused and returns to the chain's last message on Show all", async ({
+test("keeps hidden messages unread while one exchange is shown, and returns to the answered message", async ({
   page,
 }) => {
   await controlEvents(page);
@@ -519,13 +601,8 @@ test("keeps hidden messages unread while a reply chain is focused and returns to
   service.writes.length = 0;
 
   // Focus the mid-history chain (only 2 messages visible, so filtered bottom is on screen).
-  const chainsToggle = page.getByRole("button", { name: "Reply chains (1)" });
-  await chainsToggle.click();
-  await page
-    .locator(".chain-menu-item", {
-      hasText: "Fictional Ridge: Mid-history chain root…",
-    })
-    .click();
+  const reply = page.getByRole("button", { name: "1 reply", exact: true });
+  await reply.click();
   await expect(page.locator("#msg-message-20")).toBeVisible();
   await expect(page.locator("#msg-message-22")).toBeVisible();
   await expect(page.locator("#msg-message-50")).toHaveCount(0);
@@ -543,14 +620,14 @@ test("keeps hidden messages unread while a reply chain is focused and returns to
     0,
   );
 
-  // Show all restores the full list positioned at the chain's last message (message-22), not at the top.
+  // Show all restores the full list at the answered message, not at the top or the end.
   await page.getByRole("button", { name: "Show all", exact: true }).click();
-  await expect(chainsToggle).toBeFocused();
+  await expect(reply).toBeFocused();
   await expect(page.locator("#msg-message-51")).toBeAttached();
 
   const positions = await page.evaluate(() => {
     const scroll = document.querySelector<HTMLElement>(".messages-scroll");
-    const last = document.getElementById("msg-message-22");
+    const last = document.getElementById("msg-message-20");
     if (!scroll || !last) return null;
     const sRect = scroll.getBoundingClientRect();
     const lRect = last.getBoundingClientRect();
@@ -975,7 +1052,7 @@ test("clears open thread text immediately on Delete all messages and clears copi
     "Replying to Fictional Ridge",
   );
   await expect(page.locator(".messages-reply-snippet")).toHaveCount(0);
-  await expect(page.locator("#msg-message-2 .reply-quote-body")).toContainText(
+  await expect(page.locator("#msg-message-2 .reply-quote-btn")).toContainText(
     "Text deleted",
   );
   await expect(page.locator(".search-hit-reply")).toContainText("Text deleted");

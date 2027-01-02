@@ -121,6 +121,18 @@ class ObservationHistoryRow(Base):
     native_key: Mapped[str | None] = mapped_column(String(64))
 
 
+def measured_snr(row: ObservationHistoryRow) -> float | None:
+    """Return the signal-to-noise ratio of a packet, or none when no radio measured one.
+
+    A Meshtastic packet has no sign for a missing ratio and then says 0. Only a signal
+    strength beside it shows that the 0 was measured.
+    """
+    snr: float | None = row.payload["snr_db"]
+    if snr == 0 and row.payload["rssi_dbm"] is None and "snr_presence_implicit" in row.notes:
+        return None
+    return snr
+
+
 class LogicalPacketRow(Base):
     __tablename__ = "logical_packet"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)

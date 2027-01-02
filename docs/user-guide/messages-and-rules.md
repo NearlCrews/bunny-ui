@@ -4,15 +4,30 @@
 
 Open **Messages** to see your Meshtastic channels and direct conversations. On wide screens, the conversation list stays beside the open conversation. The **Messages** menu item shows a badge with your unread count whenever unread messages are waiting.
 
-- Use **All**, **Unread**, **For you**, and **Direct** to filter the list. Conversations where the other radio wrote last or replied to your message appear first under **For you**.
+- Use **All**, **Unread**, and **For you** to filter the list. **For you** shows the conversations with replies to you, and the direct ones with something new from the other person.
 - Open an unread conversation to start at the **New messages** divider instead of jumping past unread text. If every unread message fits on screen, the conversation is marked read once the view settles while the **New messages** divider stays visible until you leave. Longer unread conversations stay unread until you scroll to the real end, send a message, or select **Mark read**.
-- Use **Next unread** in a conversation header to jump to the next unread conversation, or **Mark all read** in the list header to mark everything currently listed as read.
+- Use **Next unread** in a conversation header to jump to the next unread conversation. On a phone, it says **Next**. To mark everything currently listed as read, select the **Unread** filter and then **Mark all read**. It is also under **For you** while replies wait.
+- On a wide screen, drag the edge between the messages and the map to change the width. Double-click it to go back to the normal width.
+
+## Find replies to you
+
+A reply to you answers one of your messages or mentions one of your radios. It has a mark at its left edge. When replies wait, **1 reply to you** or a higher number stands above the text field. Select it to go to the oldest one, and again for the next one. A reply that you had on your screen for a second no longer counts, and neither does one in a conversation that you marked as read. Replies that you read only in a phone app still count here.
 
 ## Follow a reply chain
 
 A reply shows the message it answers. Select that quote to go to the message, and **Return to reply** to come back.
 
-When a conversation has replies, **Reply chains** lists each exchange with its number of messages. Choose one to read only that exchange, and select **Show all** to see the complete conversation again.
+A message with answers says how many, such as **2 replies**. Select that to read only this exchange, and **Show all** to see the complete conversation again.
+
+## See how well a message was heard
+
+The line below a message from another radio says how it reached you:
+
+- **direct**: your radio heard the sender itself. **2 hops**: two other radios passed the message on.
+- **5.5 dB** and the bars: how clearly your radio heard it, where a higher number is better. With hops, this is the signal of the last radio that passed the message on, and not of the sender.
+- **MQTT**: the message came over the internet, so there is no signal to show.
+
+BunnyUI leaves out what your radio did not report. Select **Details** for every reception of the message.
 
 ## React, reply, and copy
 
@@ -24,7 +39,7 @@ Point at a message for **React**, **Reply**, **Copy**, and **Details**. On a tou
 2. Enter words, a person, a date, or a conversation. You can combine them.
 3. Select a match to open it in its conversation, then use **Prev** and **Next** for the others. **Back to results** returns to the list.
 
-Your server runs the search on the text that it saved. Text that expired, was deleted, or arrived on a channel without saving cannot be found. The results name the channels that do not save text.
+Your server runs the search on the text that it saved. Text that expired, was deleted, or arrived on a channel without saving cannot be found. A search for the name of a mentioned radio does not find the mention, because the message holds the ID of the radio. The results name the channels that do not save text.
 
 ## Send a message
 

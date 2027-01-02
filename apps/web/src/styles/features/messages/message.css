@@ -1,0 +1,174 @@
+.message {
+  --message-width: 33rem;
+  --message-foot-height: 1.75rem;
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  column-gap: var(--space-2);
+  justify-items: start;
+  inline-size: 100%;
+  overflow-wrap: anywhere;
+  scroll-margin-block: var(--space-1);
+}
+.message > * {
+  grid-column: 2;
+}
+.message-own {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: end;
+}
+.message-own > * {
+  grid-column: 1;
+}
+.message-grouped {
+  margin-block-start: calc(-1 * var(--space-2));
+}
+.message:has(.message-rx-bar, .message-rx-tray, .message-drawer)
+  + .message-grouped {
+  margin-block-start: 0;
+}
+/* The name stands beside the circle, so the circle says nothing that is not also text. */
+.message-mark {
+  grid-area: 1 / 1 / span 2;
+  display: grid;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  overflow: hidden;
+  border-radius: var(--radius-round);
+  background: var(--color-radio-1-surface);
+  color: var(--color-radio-1-text);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.message-mark[data-tone="1"] {
+  background: var(--color-radio-2-surface);
+  color: var(--color-radio-2-text);
+}
+.message-mark[data-tone="2"] {
+  background: var(--color-radio-3-surface);
+  color: var(--color-radio-3-text);
+}
+.message-mark[data-tone="3"] {
+  background: var(--color-radio-4-surface);
+  color: var(--color-radio-4-text);
+}
+.message-mark[data-tone="4"] {
+  background: var(--color-radio-5-surface);
+  color: var(--color-radio-5-text);
+}
+.message-mark[data-tone="5"] {
+  background: var(--color-radio-6-surface);
+  color: var(--color-radio-6-text);
+}
+.message-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.message-sender {
+  font-size: var(--typography-role-caption-size);
+  font-weight: 600;
+}
+.message-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-round);
+  background: var(--color-background-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+  font-weight: 500;
+}
+.message-tag-selected {
+  border-color: var(--color-selection-indicator);
+  background: var(--color-selection-surface);
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+.message-bubble {
+  max-inline-size: min(92%, var(--message-width));
+  margin-block-start: 2px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--color-background-raised);
+}
+.message-own > .message-bubble {
+  max-inline-size: min(84%, var(--message-width));
+  background: var(--color-selection-surface);
+}
+/* This one answers an own message or mentions an own radio. */
+.message-to-you > .message-bubble {
+  box-shadow: inset 3px 0 0 var(--color-selection-indicator);
+}
+.message-highlighted > .message-bubble {
+  outline: var(--stroke-selected) solid var(--color-selection-indicator);
+  /* The history clips what reaches past its edge. */
+  outline-offset: calc(-1 * var(--stroke-selected));
+}
+.message-text {
+  white-space: pre-wrap;
+}
+.messages-mention {
+  color: var(--color-text-link);
+  font-weight: 600;
+}
+.message-meta,
+.message-info {
+  display: flex;
+  align-items: center;
+  gap: 0 var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--typography-role-caption-size);
+  font-variant-numeric: tabular-nums;
+}
+/* What is too long wraps here, so the button for the actions never stands alone. */
+.message-info {
+  flex-wrap: wrap;
+  min-inline-size: 0;
+}
+/* The bars stay beside their text. */
+.message-bars + .message-time {
+  max-inline-size: calc(100% - 18px - var(--space-2));
+}
+.message-time time {
+  white-space: nowrap;
+}
+.message-bars {
+  --bar: linear-gradient(var(--color-signal-3) 0 0);
+  --bar-off: linear-gradient(var(--color-border-subtle) 0 0);
+  flex: none;
+  inline-size: 18px;
+  block-size: 12px;
+  background:
+    var(--bar) 0 100% / 3px 4px,
+    var(--bar-2, var(--bar)) 5px 100% / 3px 6px,
+    var(--bar-3, var(--bar)) 10px 100% / 3px 9px,
+    var(--bar-4, var(--bar)) 15px 100% / 3px 12px;
+  background-repeat: no-repeat;
+}
+.message-bars:not([data-strength="strong"]) {
+  --bar-4: var(--bar-off);
+}
+.message-bars[data-strength="faint"] {
+  --bar-2: var(--bar-off);
+  --bar-3: var(--bar-off);
+}
+@media (forced-colors: active) {
+  .message-bars {
+    forced-color-adjust: none;
+    --bar: linear-gradient(CanvasText 0 0);
+    --bar-off: linear-gradient(transparent 0 0);
+  }
+  .message-bubble,
+  .message-mark,
+  .message-tag {
+    border: 1px solid CanvasText;
+  }
+  .message-to-you > .message-bubble {
+    border-inline-start-width: 4px;
+  }
+}

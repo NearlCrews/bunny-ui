@@ -8,7 +8,7 @@ Each value is the lowest one over all backgrounds of its pair. The generator ref
 | --- | --- | --- | --- |
 | Primary text | 12.72:1 on `background.active` | 8.99:1 on `background.hover` | 4.5:1 |
 | Secondary text | 6.18:1 on `background.active` | 4.96:1 on `background.hover` | 4.5:1 |
-| Link | 6.62:1 on `background.hover` | 6.01:1 on `background.hover` | 4.5:1 |
+| Link | 6.60:1 on `selection.surface` | 6.01:1 on `background.hover` | 4.5:1 |
 | Danger text | 6.95:1 on `danger.surface` | 6.65:1 on `background.raised` | 4.5:1 |
 | Attention text | 6.65:1 on `attention.surface` | 7.72:1 on `attention.surface` | 4.5:1 |
 | Label on a main action | 8.14:1 on `action.fill` | 6.06:1 on `action.active` | 4.5:1 |
@@ -42,3 +42,9 @@ Each value is the lowest one over all backgrounds of its pair. The generator ref
 | Signal step 3 | 5.37:1 on `map.water` | 5.49:1 on `map.water` | 3:1 |
 | Signal step 4 | 6.88:1 on `map.water` | 7.38:1 on `map.water` | 3:1 |
 | Signal step 5 | 8.59:1 on `map.water` | 9.79:1 on `map.water` | 3:1 |
+| Letters in circle 1 of a radio | 5.74:1 on `radio.1.surface` | 5.09:1 on `radio.1.surface` | 4.5:1 |
+| Letters in circle 2 of a radio | 6.04:1 on `radio.2.surface` | 5.83:1 on `radio.2.surface` | 4.5:1 |
+| Letters in circle 3 of a radio | 6.63:1 on `radio.3.surface` | 5.17:1 on `radio.3.surface` | 4.5:1 |
+| Letters in circle 4 of a radio | 5.66:1 on `radio.4.surface` | 4.79:1 on `radio.4.surface` | 4.5:1 |
+| Letters in circle 5 of a radio | 6.48:1 on `radio.5.surface` | 5.82:1 on `radio.5.surface` | 4.5:1 |
+| Letters in circle 6 of a radio | 6.70:1 on `radio.6.surface` | 7.56:1 on `radio.6.surface` | 4.5:1 |

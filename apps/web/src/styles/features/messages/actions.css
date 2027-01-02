@@ -1,28 +1,25 @@
 .message-foot {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  inline-size: 100%;
-  margin-block-start: var(--space-1);
-}
-.message-meta {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
-  color: var(--color-text-secondary);
-  font-size: var(--typography-role-caption-size);
-  font-variant-numeric: tabular-nums;
+  gap: 2px var(--space-2);
+  inline-size: 100%;
+  margin-block-start: 2px;
+  max-inline-size: var(--message-width);
 }
-.message-own .message-meta {
+.message-own > .message-foot {
   justify-content: flex-end;
-  text-align: end;
 }
 .message-more-trigger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   min-inline-size: var(--size-controlTouch);
   min-block-size: var(--size-controlTouch);
+  /* Its picture ends at the edge of the messages, and the rest lies in the margin. */
+  margin-inline-end: calc(-1 * var(--space-4));
   padding: 0 var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-control);
@@ -40,10 +37,8 @@
   flex-wrap: wrap;
   gap: var(--space-1);
   max-inline-size: 100%;
-  margin-block-start: var(--space-1);
-}
-.message-own .message-actions {
-  justify-content: flex-end;
+  border-radius: var(--radius-control);
+  background: var(--color-background-raised);
 }
 .message-act-btn {
   display: inline-flex;
@@ -53,9 +48,9 @@
   min-inline-size: var(--size-controlTouch);
   min-block-size: var(--size-controlTouch);
   padding: 0 var(--space-2);
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--color-background-surface);
+  background: transparent;
   color: var(--color-text-primary);
   font-size: var(--typography-role-caption-size);
   font-weight: 600;
@@ -63,43 +58,20 @@
 }
 .message-act-btn:disabled {
   color: var(--color-text-disabled);
-  border-color: var(--color-border-disabled);
   cursor: default;
-}
-.message-act-btn[aria-expanded="true"],
-.message-act-btn.is-active {
-  background: var(--color-selection-surface);
-  border-color: var(--color-selection-indicator);
 }
 .message-act-btn:hover:not(:disabled) {
   background: var(--color-background-hover);
 }
 @media (min-width: 48rem) and (hover: hover) and (pointer: fine) {
+  /* The actions have their own place beside the time, so they never cover text. */
   .message-foot {
-    position: relative;
-    display: flex;
-    align-items: center;
-    min-block-size: var(--size-controlDefault);
+    --tool: 2rem;
+    min-block-size: var(--message-foot-height);
+    padding-inline-end: calc(4 * var(--tool) + var(--space-2));
   }
-  .message-meta {
-    inline-size: 100%;
-    padding-inline-end: calc(
-      4 *
-      var(--size-controlDefault) +
-      3 *
-      var(--space-1) +
-      var(--space-2)
-    );
-  }
-  .message-own .message-meta {
-    padding-inline-start: calc(
-      4 *
-      var(--size-controlDefault) +
-      3 *
-      var(--space-1) +
-      var(--space-2)
-    );
-    padding-inline-end: 0;
+  .message-own > .message-foot {
+    padding-inline: calc(4 * var(--tool) + var(--space-2)) 0;
   }
   .message-more-trigger {
     display: none;
@@ -115,18 +87,17 @@
   .message-actions {
     position: absolute;
     z-index: 1;
-    inset-block-start: 50%;
+    inset-block-end: 0;
     inset-inline: auto 0;
-    margin-block-start: 0;
-    transform: translateY(-50%);
+    gap: 0;
   }
   .message-own .message-actions {
     inset-inline: 0 auto;
   }
   .message-act-btn {
-    inline-size: var(--size-controlDefault);
-    min-inline-size: var(--size-controlDefault);
-    min-block-size: var(--size-controlDefault);
+    inline-size: var(--tool);
+    min-inline-size: 0;
+    min-block-size: var(--message-foot-height);
     padding: 0;
   }
   .message-act-btn[data-tip]::after {
@@ -157,10 +128,6 @@
   align-items: center;
   gap: var(--space-1);
   max-inline-size: 100%;
-  margin-block-start: var(--space-2);
-}
-.message-own > .message-rx-bar {
-  justify-content: flex-end;
 }
 .message-rx-pill {
   display: inline-flex;
@@ -170,29 +137,31 @@
   min-inline-size: var(--size-controlTouch);
   min-block-size: var(--size-controlTouch);
   padding: 0 var(--space-3);
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid transparent;
   border-radius: var(--radius-round);
-  background: var(--color-background-surface);
+  background: var(--color-background-raised);
   color: var(--color-text-primary);
   font-size: var(--typography-role-bodySmall-size);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
+@media (hover: hover) and (pointer: fine) {
+  .message-rx-pill {
+    min-inline-size: 0;
+    min-block-size: var(--message-foot-height);
+    padding-inline: var(--space-2);
+  }
+}
 .message-rx-pill.is-mine {
-  border-color: var(--color-selection-indicator);
   background: var(--color-selection-surface);
   font-weight: 600;
 }
 .message-rx-pill.is-failed {
-  border-color: var(--color-border-danger);
   color: var(--color-text-danger);
   font-weight: 600;
 }
 .message-rx-failed-label {
   font-size: var(--typography-role-caption-size);
-}
-.message-rx-pill[aria-expanded="true"] {
-  border-color: var(--color-border-focus);
 }
 .message-rx-pill:hover {
   background: var(--color-background-hover);
@@ -209,7 +178,6 @@
   inline-size: 100%;
   margin-block-start: var(--space-2);
   padding: var(--space-2);
-  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-panel);
   background: var(--color-background-raised);
 }
@@ -237,7 +205,6 @@
   cursor: default;
 }
 .message-quick-rx-btn[aria-pressed="true"] {
-  border-color: var(--color-selection-indicator);
   background: var(--color-selection-surface);
 }
 .message-quick-rx-dot {
@@ -256,8 +223,6 @@
   background: var(--color-background-hover);
 }
 .message-quick-rx-more {
-  border-style: dashed;
-  border-color: var(--color-border-control);
   color: var(--color-text-link);
 }
 .message-airtime-line {

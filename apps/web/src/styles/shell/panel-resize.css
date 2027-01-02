@@ -1,0 +1,49 @@
+/* The message page can take more of a wide window, and always leaves 20rem of map.
+   A smaller window narrows the panel again without a script. */
+.app-panel-resize {
+  display: none;
+}
+@media (min-width: 73.75rem) {
+  .app-shell:has(.app-panel-resize) {
+    --panel-wide: clamp(
+      var(--layout-panelWide),
+      var(--panel-chosen, 0px),
+      100vw -
+      20rem -
+      var(--panel-inset)
+    );
+  }
+  /* It stands almost outside of the panel, so the scroll bar beside it stays free. */
+  .app-panel-resize {
+    position: absolute;
+    inset-block-start: calc(50% - 2.5rem);
+    inset-inline-start: calc(100% - 0.25rem);
+    display: block;
+    inline-size: 1.5rem;
+    block-size: 5rem;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+  .app-panel-resize::before {
+    position: absolute;
+    inset-block: 0.875rem;
+    inset-inline-start: 0;
+    inline-size: 0.5625rem;
+    border-radius: var(--radius-round);
+    background: var(--color-selection-indicator);
+    content: "";
+  }
+  .app-panel-resize:is(:hover, :active)::before {
+    inset-block: var(--space-2);
+  }
+}
+@media (pointer: coarse) {
+  .app-panel-resize {
+    inline-size: var(--size-controlTouch);
+  }
+}
+@media (forced-colors: active) {
+  .app-panel-resize::before {
+    background: ButtonText;
+  }
+}

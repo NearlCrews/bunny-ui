@@ -39,6 +39,8 @@ TABLE_NAMES = (
 MAX_BODY = 240
 # A message that nobody can read, or a reaction, is not worth a count.
 UNREAD = text("counts_as_unread AND text_state = 'stored' AND NOT tapback")
+# A reply is worth a look even when its text is not stored.
+RECEIVED = text("counts_as_unread AND NOT tapback")
 
 
 class MessagePolicyRow(Base):
@@ -116,6 +118,12 @@ class MessageRow(Base):
             postgresql_where=UNREAD,
         ),
         Index(
+            "ix_message_received",
+            "conversation_id",
+            "sequence",
+            postgresql_where=RECEIVED,
+        ),
+        Index(
             "ix_message_tapbacks",
             "conversation_id",
             "reply_to",
@@ -180,7 +188,7 @@ class MessageInputRow(Base):
 
 
 class MessageReadRow(Base):
-    """The last message that one account read in a conversation. It never moves back."""
+    """How far one account came in a conversation. Neither position ever moves back."""
 
     __tablename__ = "message_read"
     account_id: Mapped[str] = mapped_column(String(80), primary_key=True)
@@ -188,6 +196,10 @@ class MessageReadRow(Base):
         ForeignKey("conversation.id", ondelete="CASCADE"), primary_key=True
     )
     sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # Replies and mentions up to here were reviewed, whatever was read.
+    reviewed_sequence: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
 
 
 class DecodingJobRow(Base):

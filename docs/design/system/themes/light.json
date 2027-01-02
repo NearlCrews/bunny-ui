@@ -43,7 +43,8 @@
       "700": "#0b2f9c"
     },
     "copper": {
-      "600": "#a3590a"
+      "600": "#a3590a",
+      "700": "#8a4706"
     },
     "terrain": {
       "land": "#f7f5f0",
@@ -54,6 +55,17 @@
       "border": "#c3bcae",
       "place": "#55524a",
       "waterName": "#1f527a"
+    },
+    "violet": {
+      "700": "#6f3585"
+    },
+    "tint": {
+      "blue": "#dfe8f1",
+      "amber": "#ebe6db",
+      "violet": "#ebe3ee",
+      "copper": "#efe5dc",
+      "jade": "#dce8e6",
+      "neutral": "#e6e6e6"
     }
   },
   "color": {
@@ -158,6 +170,32 @@
     },
     "overlay": {
       "scrim": "rgb(23 28 27 / 0.45)"
+    },
+    "radio": {
+      "1": {
+        "text": "{palette.ocean.650}",
+        "surface": "{palette.tint.blue}"
+      },
+      "2": {
+        "text": "{palette.ochre.700}",
+        "surface": "{palette.tint.amber}"
+      },
+      "3": {
+        "text": "{palette.violet.700}",
+        "surface": "{palette.tint.violet}"
+      },
+      "4": {
+        "text": "{palette.copper.700}",
+        "surface": "{palette.tint.copper}"
+      },
+      "5": {
+        "text": "{palette.leaf.700}",
+        "surface": "{palette.tint.jade}"
+      },
+      "6": {
+        "text": "{palette.ink.700}",
+        "surface": "{palette.tint.neutral}"
+      }
     }
   },
   "shadow": {

@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { tick } from "svelte";
-  import { dateTime } from "../../shared/format";
+  import { type Snippet, tick } from "svelte";
+  import { dateTime, pluralize } from "../../shared/format";
   import type { Message, MessageReaction } from "../../shared/messages-api";
   import Button from "../../ui/Button.svelte";
   import Icon from "../../ui/Icon.svelte";
@@ -23,18 +23,19 @@
 
   let {
     message,
-    reactions,
-    trayOpen = $bindable(false),
+    trayOpen,
     context,
     store,
-    onclosereact,
+    onclosetray,
+    children,
   }: {
     message: Message;
-    reactions: readonly MessageReaction[];
-    trayOpen?: boolean;
+    trayOpen: boolean;
     context: MessageContext;
     store?: ThreadStore;
-    onclosereact?: () => void;
+    onclosetray: () => void;
+    /** What stands beside the reactions. */
+    children: Snippet;
   } = $props();
 
   const uid = $props.id();
@@ -44,6 +45,7 @@
   let customInput = $state<HTMLInputElement>();
   let whoCloseBtn = $state<HTMLButtonElement>();
 
+  const reactions = $derived(message.reactions);
   const groups = $derived(groupReactions(reactions));
   const quickOptions = $derived(
     QUICK_REACTIONS.map(([emoji, label]) => ({
@@ -55,6 +57,10 @@
   const whoGroup = $derived(
     whoKey ? (groups.find((item) => item.key === whoKey) ?? null) : null,
   );
+  const whoLabel = $derived(
+    whoGroup &&
+      `${whoGroup.label} ${whoGroup.failed ? "Not sent" : "Who reacted"}`,
+  );
   const customCheck = $derived(validateReactionInput(customRaw));
 
   $effect(() => {
@@ -65,25 +71,19 @@
   });
 
   function receptionSummary(item: MessageReaction): string {
-    const parts: string[] = [];
-    if (item.delivery) {
-      parts.push(deliveryLabel(item.delivery));
-      const detail = deliveryDetail(item.delivery);
-      if (detail) parts.push(detail);
-    }
-    const first = item.receptions[0];
-    if (first) {
-      const signal = receptionLine(first);
-      if (signal) parts.push(signal);
-    }
-    if (!parts.length) parts.push(dateTime(item.at));
-    return parts.join(" · ");
+    const { delivery, receptions } = item;
+    const parts = [
+      delivery && deliveryLabel(delivery),
+      delivery && deliveryDetail(delivery),
+      receptions[0] && receptionLine(receptions[0]),
+    ].filter(Boolean);
+    return parts.join(" · ") || dateTime(item.at);
   }
 
   async function sendEmoji(emoji: string): Promise<void> {
     if (hasOwnReaction(reactions, emoji)) {
       whoKey = `text:${emoji}`;
-      trayOpen = false;
+      onclosetray();
       store?.setStatus(`You already sent ${emoji}.`);
       await tick();
       whoCloseBtn?.focus();
@@ -93,18 +93,13 @@
     if (sent !== false) {
       customOpen = false;
       customRaw = "";
-      closeTray();
+      onclosetray();
     }
   }
 
   async function submitCustom(): Promise<void> {
     if (!customCheck.valid) return;
     await sendEmoji(customCheck.text);
-  }
-
-  function closeTray(): void {
-    trayOpen = false;
-    onclosereact?.();
   }
 
   function closeWho(): void {
@@ -121,37 +116,40 @@
   }
 </script>
 
-{#if groups.length}
-  <div class="message-rx-bar" role="group" aria-label="Reactions">
-    {#each groups as group (group.key)}
-      <button
-        type="button"
-        class={[
-          "message-rx-pill",
-          { "is-mine": group.mine, "is-failed": group.failed },
-        ]}
-        data-rx-pill={`${message.id}:${group.key}`}
-        aria-expanded={whoKey === group.key}
-        aria-label={group.failed
-          ? `${group.label}, not sent${group.items.length > 1 ? `, ${group.items.length} attempts` : ""}`
-          : `${group.label}, ${group.items.length} ${group.items.length === 1 ? "reaction" : "reactions"}${group.mine ? ", includes yours" : ""}`}
-        onclick={() => {
-          whoKey = whoKey === group.key ? null : group.key;
-        }}
-      >
-        <span>{group.label}</span>
-        {#if group.failed}
-          <span class="message-rx-failed-label">Not sent</span>
-        {:else}
-          <span>{group.items.length}</span>
-          {#if group.mine}
-            <span class="message-rx-self-dot" aria-hidden="true"></span>
+<div class="message-foot">
+  {#if groups.length}
+    <div class="message-rx-bar" role="group" aria-label="Reactions">
+      {#each groups as group (group.key)}
+        <button
+          type="button"
+          class={[
+            "message-rx-pill",
+            { "is-mine": group.mine, "is-failed": group.failed },
+          ]}
+          data-rx-pill={`${message.id}:${group.key}`}
+          aria-expanded={whoKey === group.key}
+          aria-label={group.failed
+            ? `${group.label}, not sent${group.items.length > 1 ? `, ${group.items.length} attempts` : ""}`
+            : `${group.label}, ${pluralize(group.items.length, "reaction")}${group.mine ? ", includes yours" : ""}`}
+          onclick={() => {
+            whoKey = whoKey === group.key ? null : group.key;
+          }}
+        >
+          <span>{group.label}</span>
+          {#if group.failed}
+            <span class="message-rx-failed-label">Not sent</span>
+          {:else}
+            <span>{group.items.length}</span>
+            {#if group.mine}
+              <span class="message-rx-self-dot" aria-hidden="true"></span>
+            {/if}
           {/if}
-        {/if}
-      </button>
-    {/each}
-  </div>
-{/if}
+        </button>
+      {/each}
+    </div>
+  {/if}
+  {@render children()}
+</div>
 
 {#if trayOpen}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape closes reaction tray) -->
@@ -159,7 +157,7 @@
     class="message-rx-tray"
     role="region"
     aria-label="Choose a reaction"
-    onkeydown={onEscape(closeTray)}
+    onkeydown={onEscape(onclosetray)}
   >
     <div class="message-rx-strip" role="group" aria-label="Quick reactions">
       {#each quickOptions as option (option.emoji)}
@@ -260,8 +258,8 @@
 
 {#if whoGroup}
   <MessageDrawer
-    label={`${whoGroup.label} ${whoGroup.failed ? "Not sent" : "Who reacted"}`}
-    title={`${whoGroup.label} ${whoGroup.failed ? "Not sent" : "Who reacted"} (${whoGroup.items.length})`}
+    label={whoLabel ?? ""}
+    title={`${whoLabel} (${whoGroup.items.length})`}
     closeLabel="Close who reacted"
     bind:closeBtn={whoCloseBtn}
     onclose={closeWho}

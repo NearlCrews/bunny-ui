@@ -2,6 +2,7 @@
   import type { MessageSender } from "../../shared/messages-api";
   import { byteLength } from "../../shared/text-limit";
   import { moveIndex, reasonLabel } from "./labels";
+  import { QUICK_REACTIONS } from "./reactions";
 
   export type ComposerMoreTab = "emoji" | "quick" | "mention";
 
@@ -12,12 +13,7 @@
   }
 
   export const COMPOSER_EMOJI = [
-    ["👍", "Thumbs up"],
-    ["👎", "Thumbs down"],
-    ["❤️", "Heart"],
-    ["😂", "Laughter"],
-    ["‼️", "Exclamation"],
-    ["❓", "Question"],
+    ...QUICK_REACTIONS,
     ["✅", "Check mark"],
     ["⛵", "Sailboat"],
     ["☀️", "Sun"],

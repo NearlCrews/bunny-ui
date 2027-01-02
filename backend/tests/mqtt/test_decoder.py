@@ -176,7 +176,7 @@ def test_ambiguous_configured_keys_reject_without_guessing() -> None:
 def test_optional_rssi_zero_and_absence_and_implicit_snr_caveat() -> None:
     mp = packet(portnums_pb2.TEXT_MESSAGE_APP, b"fictional body")
     missing = observation(broker(mp))
-    assert missing.rssi_dbm is None and missing.snr_db == 0
+    assert missing.rssi_dbm is None and missing.snr_db is None
     mp.rx_rssi = 0
     explicit = observation(broker(mp))
     assert explicit.rssi_dbm == 0 and explicit.snr_db == 0

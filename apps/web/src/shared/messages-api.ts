@@ -35,6 +35,8 @@ export type {
   MessageRetention,
   MessageSender,
   MessageSenders,
+  ReadPosition,
+  RepliesToYou,
 } from "../../../../contracts/foundation-client/types.gen";
 
 export interface ConversationListOptions {
@@ -102,10 +104,11 @@ export const messagesApi = {
       `/commands/${encodeURIComponent(commandId)}/cancel`,
       write("POST", undefined, key),
     ),
-  read: (id: string, sequence: number) =>
+  /** Reading does not review the replies to this person, so they have their own position. */
+  read: (id: string, sequence: number, reviewed?: number) =>
     request<ReadPosition>(
       `${conversationPath(id)}/read`,
-      write("PUT", { sequence }),
+      write("PUT", { sequence, reviewed_sequence: reviewed }),
     ),
   storeChannel: (
     id: string,
