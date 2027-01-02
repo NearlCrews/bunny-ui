@@ -19,7 +19,7 @@ const PROBLEMS: Record<string, string> = {
   exhausted:
     "The key reached its spending limit. Raise the limit at OpenRouter.",
   unreachable:
-    "OpenRouter could not be reached, so the key is not checked. BunnyUI tries again.",
+    "OpenRouter could not be reached, so the key is not checked. BunnyUI keeps trying.",
   unreadable: "The stored key cannot be read. Save it again.",
 };
 const REPLACE = new Set(["missing", "refused", "no_limit", "unreadable"]);

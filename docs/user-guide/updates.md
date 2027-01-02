@@ -45,4 +45,4 @@ BunnyUI gets the public list of its versions from GitHub. It asks while an admin
 
 To stop this, turn off **Look for new versions** on the same page. BunnyUI then asks nothing.
 
-If GitHub does not answer, the page says so. BunnyUI tries again later, and everything else works as before.
+If GitHub does not answer, the page says so. BunnyUI checks again later, and everything else works as before.

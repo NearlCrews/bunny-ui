@@ -138,7 +138,7 @@
       role="alert"
     >
       BunnyUI could not load every link of this radio, so some may be missing.
-      It tries again with the next update.
+      It will try again with the next update.
     </p>{/if}
   {@render graph()}
 {:else}

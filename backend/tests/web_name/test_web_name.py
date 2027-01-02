@@ -80,7 +80,7 @@ def test_only_a_name_of_a_tailnet_becomes_an_address(name: str) -> None:
         ("needs_approval", None, Step.WAIT, "administrator"),
         ("no_magic_dns", None, Step.WAIT, "MagicDNS"),
         ("no_https", None, Step.WAIT, "HTTPS certificates"),
-        ("no_certificate", None, Step.WAIT, "tries again in 5 minutes"),
+        ("no_certificate", None, Step.WAIT, "will try again in 5 minutes"),
         ("unavailable", "publisher_absent", Step.STOPPED, "starts it again"),
     ],
 )

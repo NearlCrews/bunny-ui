@@ -284,7 +284,7 @@
     streamStopped
       ? {
           text: "Live updates stopped",
-          detail: "BunnyUI tries again.",
+          detail: "Reconnecting…",
           onrefresh: refreshAll,
         }
       : // The steps say themselves how the new connection does.

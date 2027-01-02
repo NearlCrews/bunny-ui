@@ -153,8 +153,8 @@
       </p>
     </div>
     {#if updates.problem}<p>
-        BunnyUI could not get the list of versions from GitHub. It tries again
-        later.
+        BunnyUI could not get the list of versions from GitHub. It will check
+        again later.
       </p>{/if}
   {:else if working && !updates}<p class="metadata" role="status">Loading…</p>
   {:else if error}<div>

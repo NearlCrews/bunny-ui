@@ -169,10 +169,10 @@ _AGAIN = {
 }
 _CONNECTING = {
     "certificate": "Tailscale is getting a certificate for the address. This can take a minute.",
-    "tailscale_unreachable": "BunnyUI cannot reach Tailscale. It tries again by itself.",
-    "start_failed": "The Tailscale part of BunnyUI did not start. It tries again by itself.",
-    "rename_failed": "BunnyUI could not change the name in Tailscale. It tries again by itself.",
-    "listen_failed": "The address cannot open. BunnyUI tries again by itself.",
+    "tailscale_unreachable": "BunnyUI cannot reach Tailscale. It keeps trying.",
+    "start_failed": "The Tailscale part of BunnyUI did not start. BunnyUI keeps trying.",
+    "rename_failed": "BunnyUI could not change the name in Tailscale. It keeps trying.",
+    "listen_failed": "The address cannot open. BunnyUI keeps trying.",
     "page_not_ready": "The address is waiting for the BunnyUI page to start.",
 }
 
@@ -226,7 +226,7 @@ def describe(stored: StoredWebName | None, now: datetime, command: str | None) -
         wait = report.retry_at - now if report.retry_at is not None else timedelta()
         minutes = max(1, round(wait / timedelta(minutes=1)))
         when = "1 minute" if minutes == 1 else f"{minutes} minutes"
-        said = f"Tailscale could not get a certificate. BunnyUI tries again in {when}."
+        said = f"Tailscale could not get a certificate. BunnyUI will try again in {when}."
         return shown(Step.WAIT, "The certificate is not ready yet", said)
     name = full_name(report.full_name)
     if report.state != "ready" or name is None:

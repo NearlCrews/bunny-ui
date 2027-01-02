@@ -981,7 +981,7 @@ test("keeps the notice while a new attempt for live updates runs", async ({
   await stopLiveUpdates(page);
   await openMap(page);
   const notice = page.locator(".connection-notice");
-  const stopped = "Live updates stopped BunnyUI tries again.";
+  const stopped = "Live updates stopped Reconnecting…";
   await expect(notice).toContainText(stopped);
   // Hold the next attempt in the middle.
   let release = () => {};

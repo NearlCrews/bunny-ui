@@ -6,7 +6,7 @@ export interface SourceState {
   text: string;
 }
 
-const RETRY = "BunnyUI tries again by itself. The numbers below are older.";
+const RETRY = "BunnyUI keeps trying. The numbers below are older.";
 const STATES: Record<string, SourceState> = {
   connecting: {
     label: "Connecting",
@@ -24,7 +24,7 @@ const STATES: Record<string, SourceState> = {
   reconnecting: { label: "Connecting again", text: RETRY },
   contended: {
     label: "The connection keeps ending",
-    text: "Another app may be using the radio. BunnyUI waits before it tries again.",
+    text: "Another app may be using the radio. BunnyUI will reconnect after a short wait.",
   },
   capacity_wait: {
     label: "Waiting",

@@ -201,7 +201,7 @@
     <Field
       id="radio-handshake"
       label="Longest wait for the radio to answer, in seconds"
-      hint="When BunnyUI connects, and at each later check. After that, it tries again."
+      hint="Applies to the first connection and to each later check. After that, BunnyUI reconnects."
       bind:value={draft.handshake}
       maxlength={6}
       error={problems.handshake}
