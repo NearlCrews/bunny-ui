@@ -652,7 +652,7 @@ test("rounds a place exactly as the service does", async ({ page }) => {
         },
       },
     );
-    expect(removed.ok()).toBe(true);
+    expect(removed.status()).toBe(200);
   }
 });
 
