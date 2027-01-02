@@ -449,18 +449,64 @@ test("the button updates, waits for the restart, and offers the new version", as
   expect(starts).toHaveLength(1);
 });
 
+/** Press the button in a page whose clock stands still. */
+async function press(page: Page) {
+  await page.clock.install();
+  const opened = await open(page, withButton, "/settings/updates");
+  await page.route("**/api/v1/updates/start", (route) => {
+    opened.server.state = { ...withButton, run: running };
+    return route.fulfill({ status: 202, json: opened.server.state });
+  });
+  const update = { name: "Update", exact: true };
+  await opened.panel.getByRole("button", update).click();
+  await page.getByRole("dialog").getByRole("button", update).click();
+  await expect(opened.panel.locator("[aria-current=step]")).toBeVisible();
+  return opened;
+}
+
 test("an update that found nothing newer says so", async ({ page }) => {
-  const { panel, server } = await open(
-    page,
-    { ...withButton, run: running },
-    "/settings/updates",
-  );
-  await expect(panel.locator("[aria-current=step]")).toBeVisible();
+  const { panel, server } = await press(page);
   server.state = withButton;
+  await page.clock.runFor(6_000);
   await expect(panel.getByText("This is still BunnyUI 0.1.7")).toBeVisible();
   await expect(
     panel.getByRole("button", { name: "Update", exact: true }),
   ).toBeVisible();
+});
+
+test("a release that appears during the update changes nothing about it", async ({
+  page,
+}) => {
+  const { panel, server } = await press(page);
+  const next = { ...NEWEST, version: "0.1.9" };
+  const after = { ...withButton, installed: "0.1.8", releases: [next] };
+  server.state = { ...after, run: running };
+  const step = panel.locator("[aria-current=step]");
+  for (let poll = 0; poll < 2; poll += 1) {
+    await page.clock.runFor(6_000);
+    await expect(step).toHaveText("Start the connections to the radios");
+  }
+  server.state = after;
+  await page.clock.runFor(6_000);
+  await expect(panel.getByText("BunnyUI 0.1.8 is running")).toBeVisible();
+  await expect(panel.getByText("BunnyUI 0.1.9")).toBeVisible();
+  await expect(panel.getByText("This is still")).toHaveCount(0);
+
+  // A page that opens now cannot know which version ran before, so it claims nothing.
+  server.state = { ...after, run: running };
+  await Promise.all([
+    page.waitForEvent("load"),
+    panel.getByRole("button", { name: "Load the new version" }).click(),
+  ]);
+  await expect(step).toBeVisible();
+  server.state = { ...server.state, releases: [] };
+  await page.clock.runFor(6_000);
+  await expect(step).toHaveText("Start the connections to the radios");
+  server.state = after;
+  await page.clock.runFor(6_000);
+  await expect(step).toHaveCount(0);
+  await expect(panel.getByText("BunnyUI 0.1.9")).toBeVisible();
+  await expect(panel.getByText("This is still")).toHaveCount(0);
 });
 
 test("a start that is refused says why, and nothing waits", async ({
